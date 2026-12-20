@@ -1,10 +1,33 @@
 import type { ItemStatus, ReviewItem, ReviewResult } from '../types/review.ts';
 
+import { MAX_DRAFT_AGE_MS, MAX_DRAFT_BYTES, sanitizePlainText } from './schemas.ts';
+
 const DRAFT_STORAGE_KEY = 'briefready_draft_v1';
+
+function draftByteLength(value: string): number {
+  try {
+    return new TextEncoder().encode(value).byteLength;
+  } catch {
+    return value.length * 2;
+  }
+}
 
 export function saveDraftText(text: string): void {
   try {
-    localStorage.setItem(DRAFT_STORAGE_KEY, text);
+    const cleaned = sanitizePlainText(text);
+    if (!cleaned) {
+      localStorage.removeItem(DRAFT_STORAGE_KEY);
+      return;
+    }
+    const serialized = JSON.stringify({
+      version: 1,
+      savedAt: Date.now(),
+      text: cleaned,
+    });
+    if (draftByteLength(serialized) > MAX_DRAFT_BYTES) {
+      return;
+    }
+    localStorage.setItem(DRAFT_STORAGE_KEY, serialized);
   } catch {
     // Ignore storage quota or private browsing errors.
   }
@@ -12,8 +35,32 @@ export function saveDraftText(text: string): void {
 
 export function loadDraftText(): string {
   try {
-    return localStorage.getItem(DRAFT_STORAGE_KEY) ?? '';
+    const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!raw) return '';
+    if (draftByteLength(raw) > MAX_DRAFT_BYTES) {
+      clearDraftText();
+      return '';
+    }
+    // Support current versioned JSON envelope; discard invalid or expired values.
+    const parsed = JSON.parse(raw) as { version?: unknown; savedAt?: unknown; text?: unknown } | null;
+    if (
+      !parsed ||
+      parsed.version !== 1 ||
+      typeof parsed.savedAt !== 'number' ||
+      !Number.isFinite(parsed.savedAt) ||
+      typeof parsed.text !== 'string'
+    ) {
+      clearDraftText();
+      return '';
+    }
+    const now = Date.now();
+    if (now - parsed.savedAt > MAX_DRAFT_AGE_MS || parsed.savedAt > now + 60_000) {
+      clearDraftText();
+      return '';
+    }
+    return sanitizePlainText(parsed.text);
   } catch {
+    clearDraftText();
     return '';
   }
 }

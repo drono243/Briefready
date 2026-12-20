@@ -113,6 +113,7 @@ export function BriefPanel({
   const [downloaded, setDownloaded] = useState(false);
   const [fallbackText, setFallbackText] = useState<{ label: string; text: string } | null>(null);
   const timerRef = useRef<number | null>(null);
+  const downloadTimerRef = useRef<number | null>(null);
   const fallbackRef = useRef<HTMLTextAreaElement>(null);
 
   const fields = useMemo(() => buildBriefFields(items), [items]);
@@ -123,6 +124,7 @@ export function BriefPanel({
   useEffect(() => {
     return () => {
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      if (downloadTimerRef.current !== null) window.clearTimeout(downloadTimerRef.current);
     };
   }, []);
 
@@ -174,18 +176,23 @@ export function BriefPanel({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    const slug =
-      (title.trim() || DEFAULT_BRIEF_TITLE)
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '') || 'project-brief';
-    link.download = `${slug}.md`;
+    const rawSlug = (title.trim() || DEFAULT_BRIEF_TITLE)
+      .toLowerCase()
+      .replace(/[/\\:*?"<>|.\u0000-\u001f\u007f]+/g, '-')
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 77)
+      .replace(/-+$/g, '');
+    const safeName = `${rawSlug || 'project-brief'}.md`.slice(0, 80);
+    link.download = safeName;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+    if (downloadTimerRef.current !== null) window.clearTimeout(downloadTimerRef.current);
     setDownloaded(true);
-    window.setTimeout(() => setDownloaded(false), 2000);
+    downloadTimerRef.current = window.setTimeout(() => setDownloaded(false), 2000);
   };
 
   const handleAddSubmit = (e: FormEvent) => {

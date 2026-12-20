@@ -83,7 +83,7 @@ export function LandingClosing({
 
           <div className="flex items-center justify-between sm:justify-end gap-5">
             <p className="text-[13px] leading-[20px] text-ink-3">
-              Your request is sent only to review it, never stored, and no account is needed.
+              Files are read in your browser. Only the text is sent for review, never stored, and no account is needed.
             </p>
             <ThemeToggle theme={theme} onToggle={onToggleTheme} />
           </div>

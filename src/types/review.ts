@@ -124,7 +124,8 @@ export interface AppConfig {
   fileModel: string;
 }
 
-export const MAX_REQUEST_LENGTH = 4000;
+export const MAX_REQUEST_CHARS = 12000;
+export const MAX_REQUEST_LENGTH = MAX_REQUEST_CHARS;
 export const MIN_REQUEST_LENGTH = 20;
 
 export const ALLOWED_FILE_EXTENSIONS = ['.pdf', '.docx', '.xlsx', '.pptx'] as const;

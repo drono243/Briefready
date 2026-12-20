@@ -383,7 +383,7 @@ export function AskPanel({
           </div>
 
           <a
-            href={selectedCount === 0 ? undefined : whatsAppUrl}
+            href={selectedCount === 0 || !whatsAppUrl.startsWith('https://wa.me/') ? undefined : whatsAppUrl}
             target={selectedCount === 0 ? undefined : '_blank'}
             rel={selectedCount === 0 ? undefined : 'noopener noreferrer'}
             aria-disabled={selectedCount === 0}
@@ -400,7 +400,8 @@ export function AskPanel({
           </a>
 
           <a
-            href={selectedCount === 0 ? undefined : mailtoUrl}
+            href={selectedCount === 0 || !mailtoUrl.startsWith('mailto:') ? undefined : mailtoUrl}
+            rel={selectedCount === 0 ? undefined : 'noopener noreferrer'}
             aria-disabled={selectedCount === 0}
             onClick={(e) => {
               if (selectedCount === 0) e.preventDefault();

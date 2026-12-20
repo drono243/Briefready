@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  MAX_REQUEST_LENGTH,
+  MAX_REQUEST_CHARS,
   MIN_REQUEST_LENGTH,
   type AppConfig,
   type DecisionTopic,
@@ -207,9 +207,9 @@ export default function App() {
         return;
       }
 
-      if (candidate.length > MAX_REQUEST_LENGTH) {
+      if (candidate.length > MAX_REQUEST_CHARS) {
         setError({
-          message: `Shorten the request to ${MAX_REQUEST_LENGTH} characters or fewer (currently ${candidate.length}).`,
+          message: `Shorten the request to ${MAX_REQUEST_CHARS.toLocaleString('en-US')} characters or fewer (currently ${candidate.length.toLocaleString('en-US')}).`,
         });
         return;
       }
@@ -238,10 +238,29 @@ export default function App() {
         const payload = await response.json().catch(() => null);
 
         if (!response.ok) {
-          const message =
-            payload && typeof payload.error === 'string'
-              ? payload.error
-              : 'Could not review this request right now. Please try again.';
+          let message: string;
+          if (response.status === 429) {
+            if (payload && payload.code === 'DAILY_LIMIT') {
+              message = 'The review service has reached its daily limit. Please try again later.';
+            } else {
+              const headerSeconds = Number.parseInt(response.headers.get('Retry-After') ?? '', 10);
+              const bodySeconds =
+                payload && typeof payload.retryAfterSeconds === 'number'
+                  ? payload.retryAfterSeconds
+                  : NaN;
+              const waitSeconds = Number.isFinite(bodySeconds) && bodySeconds > 0
+                ? Math.ceil(bodySeconds)
+                : Number.isFinite(headerSeconds) && headerSeconds > 0
+                  ? headerSeconds
+                  : 60;
+              message = `Too many reviews right now. Please try again in ${waitSeconds} seconds.`;
+            }
+          } else {
+            message =
+              payload && typeof payload.error === 'string'
+                ? payload.error
+                : 'Could not review this request right now. Please try again.';
+          }
           setError({ message, canRetry: response.status >= 429 || response.status >= 500 });
           if (!keepWorkspace) setView('intake');
           setAnnouncement('');
@@ -508,10 +527,11 @@ export default function App() {
   }, [showWorkspaceShell]);
 
   return (
-    <div id="top" className="min-h-screen flex flex-col bg-canvas text-ink">
-      <div aria-live="polite" aria-atomic="true" className="sr-only">
-        {announcement}
-      </div>
+    <div id="app-shell" className="min-h-screen flex flex-col bg-canvas text-ink">
+      <div id="top" className="min-h-screen flex flex-col bg-canvas text-ink">
+        <div aria-live="polite" aria-atomic="true" className="sr-only">
+          {announcement}
+        </div>
 
       <Header
         showNewRequest={view === 'workspace'}
@@ -703,6 +723,7 @@ export default function App() {
         onClose={() => setHowOpen(false)}
         config={config}
       />
+      </div>
     </div>
   );
 }

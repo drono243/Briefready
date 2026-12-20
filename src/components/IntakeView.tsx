@@ -1,6 +1,14 @@
-import { useLayoutEffect, useRef, type KeyboardEvent } from 'react';
-import { MAX_REQUEST_LENGTH, SAMPLE_REQUESTS } from '../types/review.ts';
-import { ProofMarkIcon } from './ProofMarks.tsx';
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent,
+} from 'react';
+import { MAX_REQUEST_CHARS, SAMPLE_REQUESTS } from '../types/review.ts';
+import { ProofMarkIcon, UploadIcon } from './ProofMarks.tsx';
+import { UploadModal, type IncomingFileBatch } from './UploadModal.tsx';
 
 interface IntakeViewProps {
   text: string;
@@ -20,9 +28,19 @@ export function IntakeView({
   onRetry,
 }: IntakeViewProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const uploadButtonRef = useRef<HTMLButtonElement>(null);
+  const paperDragDepthRef = useRef(0);
+  const batchIdRef = useRef(0);
+  const pendingCaretAtEndRef = useRef(false);
+
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [incomingBatch, setIncomingBatch] = useState<IncomingFileBatch | null>(null);
+  const [paperDragOver, setPaperDragOver] = useState(false);
+  const [fileAnnouncement, setFileAnnouncement] = useState('');
 
   const length = text.length;
-  const isOverLimit = length > MAX_REQUEST_LENGTH;
+  const isOverLimit = length > MAX_REQUEST_CHARS;
+  const overBy = length - MAX_REQUEST_CHARS;
 
   // Auto-grow textarea between 220px and 55vh with no resize handle.
   useLayoutEffect(() => {
@@ -38,7 +56,9 @@ export function IntakeView({
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault();
-      onSubmit();
+      if (!isOverLimit) {
+        onSubmit();
+      }
     }
   };
 
@@ -47,11 +67,96 @@ export function IntakeView({
     textareaRef.current?.focus();
   };
 
+  const handleTrimToLimit = () => {
+    const trimmed = text.slice(0, MAX_REQUEST_CHARS);
+    onTextChange(trimmed);
+    window.requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(trimmed.length, trimmed.length);
+    });
+  };
+
+  const hasDraggedFiles = (event: DragEvent<HTMLElement>): boolean => {
+    return Array.from(event.dataTransfer?.types ?? []).includes('Files');
+  };
+
+  const handlePaperDragEnter = (event: DragEvent<HTMLDivElement>) => {
+    if (!hasDraggedFiles(event) || isLoading) return;
+    event.preventDefault();
+    paperDragDepthRef.current += 1;
+    setPaperDragOver(true);
+  };
+
+  const handlePaperDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!hasDraggedFiles(event) || isLoading) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handlePaperDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    if (!hasDraggedFiles(event)) return;
+    event.preventDefault();
+    paperDragDepthRef.current = Math.max(0, paperDragDepthRef.current - 1);
+    if (paperDragDepthRef.current === 0) {
+      setPaperDragOver(false);
+    }
+  };
+
+  const handlePaperDrop = (event: DragEvent<HTMLDivElement>) => {
+    if (!hasDraggedFiles(event) || isLoading) return;
+    event.preventDefault();
+    paperDragDepthRef.current = 0;
+    setPaperDragOver(false);
+    const files = event.dataTransfer.files;
+    if (!files || files.length === 0) return;
+    batchIdRef.current += 1;
+    setIncomingBatch({
+      id: batchIdRef.current,
+      file: files[0],
+      multipleDropped: files.length > 1,
+    });
+    setUploadOpen(true);
+  };
+
+  const handleOpenUpload = () => {
+    setIncomingBatch(null);
+    setUploadOpen(true);
+  };
+
+  const handleCloseUpload = useCallback(() => {
+    setUploadOpen(false);
+  }, []);
+
+  const handleUseText = useCallback(
+    (extractedText: string, sourceFileName: string) => {
+      pendingCaretAtEndRef.current = true;
+      onTextChange(extractedText);
+      setFileAnnouncement(`Text from ${sourceFileName} added`);
+    },
+    [onTextChange]
+  );
+
+  const handleAfterUseText = useCallback(() => {
+    if (!pendingCaretAtEndRef.current) return;
+    pendingCaretAtEndRef.current = false;
+    const el = textareaRef.current;
+    if (!el) return;
+    el.focus();
+    const end = el.value.length;
+    el.setSelectionRange(end, end);
+  }, []);
+
   return (
     <section
       id="hero-intake"
       className="w-full max-w-[1280px] mx-auto px-5 sm:px-8 lg:px-12 pt-8 sm:pt-12 pb-10 min-h-[calc(100vh-88px)] scroll-mt-[96px]"
     >
+      <div aria-live="polite" aria-atomic="true" className="sr-only">
+        {fileAnnouncement}
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-6 items-start">
         {/* Left 5 columns: Two-tone light-weight display headline + Example bento tile */}
         <div className="lg:col-span-5 space-y-8">
@@ -105,22 +210,43 @@ export function IntakeView({
 
         {/* Right 7 columns: Ruled Paper input tile + 3 sample rows */}
         <div className="lg:col-span-7 space-y-6">
-          <div className="card-surface rounded-[24px] p-6 sm:p-8 flex flex-col">
-            <div className="flex items-baseline justify-between gap-4 mb-4">
+          <div
+            onDragEnter={handlePaperDragEnter}
+            onDragOver={handlePaperDragOver}
+            onDragLeave={handlePaperDragLeave}
+            onDrop={handlePaperDrop}
+            className={`card-surface rounded-[24px] p-6 sm:p-8 flex flex-col transition-colors duration-150 ${
+              paperDragOver ? 'border-dashed border-line-strong' : ''
+            }`}
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-3 mb-4">
               <label
                 htmlFor="client-request-input"
                 className="text-[15px] leading-[22px] font-medium text-ink"
               >
                 Client request
               </label>
-              <span
-                className={`type-mono-counter ${
-                  isOverLimit ? 'text-ink font-medium' : 'text-ink-3'
-                }`}
-                aria-live="polite"
-              >
-                {length} / {MAX_REQUEST_LENGTH}
-              </span>
+              <div className="flex flex-wrap items-baseline gap-3">
+                {isOverLimit && (
+                  <button
+                    type="button"
+                    onClick={handleTrimToLimit}
+                    className="text-[13px] leading-[20px] font-medium text-ink underline underline-offset-4 hover:opacity-80 cursor-pointer"
+                  >
+                    Keep the first {MAX_REQUEST_CHARS.toLocaleString('en-US')} characters
+                  </button>
+                )}
+                <span
+                  className={`type-mono-counter ${
+                    isOverLimit ? 'text-ink font-medium' : 'text-ink-3'
+                  }`}
+                  aria-live="polite"
+                >
+                  {isOverLimit
+                    ? `Over by ${overBy.toLocaleString('en-US')} ${overBy === 1 ? 'character' : 'characters'}`
+                    : `${length.toLocaleString('en-US')} / ${MAX_REQUEST_CHARS.toLocaleString('en-US')}`}
+                </span>
+              </div>
             </div>
 
             <textarea
@@ -130,7 +256,7 @@ export function IntakeView({
               onChange={(e) => onTextChange(e.target.value)}
               onKeyDown={handleKeyDown}
               disabled={isLoading}
-              placeholder="Paste the client's email or chat message here..."
+              placeholder="Paste the client's email or chat message here, or drop a file..."
               className="paper-ruled w-full min-h-[220px] resize-none rounded-[12px] border border-line bg-surface-raised px-4 py-3 text-[16px] leading-[28px] text-ink placeholder:text-ink-3 transition-colors duration-200 focus:border-line-strong disabled:opacity-60"
             />
 
@@ -155,14 +281,26 @@ export function IntakeView({
             )}
 
             <div className="mt-5 pt-5 border-t border-line flex flex-wrap items-center justify-between gap-4">
-              <button
-                type="button"
-                onClick={() => onSubmit()}
-                disabled={isLoading}
-                className="min-h-[44px] px-6 rounded-full bg-primary-fill text-primary-text text-[14px] font-medium whitespace-nowrap cursor-pointer transition-opacity duration-200 hover:opacity-90 disabled:opacity-50"
-              >
-                {isLoading ? 'Reading...' : 'Review request'}
-              </button>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => onSubmit()}
+                  disabled={isLoading || isOverLimit}
+                  className="min-h-[44px] px-6 rounded-full bg-primary-fill text-primary-text text-[14px] font-medium whitespace-nowrap cursor-pointer transition-opacity duration-200 hover:opacity-90 disabled:opacity-50 disabled:cursor-default"
+                >
+                  {isLoading ? 'Reading...' : 'Review request'}
+                </button>
+                <button
+                  ref={uploadButtonRef}
+                  type="button"
+                  onClick={handleOpenUpload}
+                  disabled={isLoading}
+                  className="min-h-[44px] px-5 rounded-full border border-line-strong bg-transparent text-ink text-[14px] font-medium inline-flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors duration-200 hover:bg-surface-raised disabled:opacity-50"
+                >
+                  <UploadIcon size={16} />
+                  Upload file
+                </button>
+              </div>
               <span className="text-[13px] leading-[20px] text-ink-3">
                 Ctrl or Cmd + Enter
               </span>
@@ -204,6 +342,17 @@ export function IntakeView({
           </div>
         </div>
       </div>
+
+      <UploadModal
+        open={uploadOpen}
+        hasExistingText={text.trim().length > 0}
+        incomingBatch={incomingBatch}
+        openerRef={uploadButtonRef}
+        onClose={handleCloseUpload}
+        onUseText={handleUseText}
+        onAfterUseText={handleAfterUseText}
+      />
     </section>
   );
 }
+

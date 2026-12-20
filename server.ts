@@ -1,222 +1,570 @@
 import 'dotenv/config';
-import express, { type Request, type Response } from 'express';
+import crypto from 'crypto';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
-  ALLOWED_MIME_TYPES,
-  MAX_REQUEST_LENGTH,
+  MAX_REQUEST_CHARS,
   MIN_REQUEST_LENGTH,
 } from './src/types/review.ts';
 import {
-  analyzeDocumentWithGemini,
-  askDocumentQuestion,
+  ReviewRequestBodySchema,
+  sanitizePlainText,
+} from './src/lib/schemas.ts';
+import {
+  DelimiterCollisionError,
   checkGeminiHealth,
   getFileModelName,
   getReviewModelName,
   runReviewPipeline,
 } from './server/gemini.ts';
-import { checkRateLimit } from './server/rateLimit.ts';
+import {
+  acquireReviewLimit,
+  checkHealthRateLimit,
+  hashClientIp,
+} from './server/rateLimit.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB decoded
-const VALID_MIME_SET = new Set(Object.values(ALLOWED_MIME_TYPES));
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 
-const app = express();
-app.set('trust proxy', 1);
-app.use(express.json({ limit: '16mb' }));
+// Strict Content-Security-Policy applied in production only so the AI Studio preview iframe works.
+// Note: script-src contains NO 'unsafe-inline'. React inline style attributes require style-src-attr 'unsafe-inline'.
+const PRODUCTION_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "style-src 'self' https://fonts.googleapis.com",
+  "style-src-attr 'unsafe-inline'",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data:",
+  "connect-src 'self'",
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+  'upgrade-insecure-requests',
+].join('; ');
+
+function parseAllowedOrigins(): Set<string> {
+  const set = new Set<string>();
+  const candidates = [
+    ...(process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(',') : []),
+    process.env.APP_URL ?? '',
+  ];
+  for (const part of candidates) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    try {
+      set.add(new URL(trimmed).origin);
+    } catch {
+      // Ignore malformed origin entries.
+    }
+  }
+  return set;
+}
+
+const EXTRA_ALLOWED_ORIGINS = parseAllowedOrigins();
+
+interface ApiRequest extends Request {
+  requestId?: string;
+  startTimeMs?: number;
+}
 
 function getClientIp(req: Request): string {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0].trim();
-  }
+  // Express resolves req.ip using `trust proxy: 1` (single trusted proxy hop only).
   return req.ip || req.socket.remoteAddress || 'unknown';
 }
 
-function sanitizeFileName(raw: string): string {
-  const base = path.basename(raw || 'document');
-  return base.replace(/[^\w.\- ()]/g, '_').slice(0, 120) || 'document';
+const VALID_HOST_PATTERN = /^(?:\[[0-9a-f:]+\]|[a-z0-9.-]+)(?::\d{1,5})?$/i;
+
+function isOriginAllowed(originHeader: string, req: Request): boolean {
+  let parsedOrigin: string;
+  try {
+    parsedOrigin = new URL(originHeader).origin;
+  } catch {
+    return false;
+  }
+
+  if (EXTRA_ALLOWED_ORIGINS.has(parsedOrigin)) {
+    return true;
+  }
+
+  const candidateHosts = new Set<string>();
+  const host = req.get('host')?.trim();
+  if (host && VALID_HOST_PATTERN.test(host)) {
+    candidateHosts.add(host);
+  }
+  // Behind a single trusted reverse proxy (`trust proxy: 1`), Host may be rewritten
+  // to the upstream address while X-Forwarded-Host carries the public host.
+  const forwardedHost = req.get('x-forwarded-host')?.split(',')[0]?.trim();
+  if (forwardedHost && VALID_HOST_PATTERN.test(forwardedHost)) {
+    candidateHosts.add(forwardedHost);
+  }
+
+  if (candidateHosts.size === 0) return false;
+
+  const proto = req.protocol;
+  const forwardedProto = req.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+  const candidateProtos = new Set<string>([proto]);
+  if (forwardedProto === 'http' || forwardedProto === 'https') {
+    candidateProtos.add(forwardedProto);
+  }
+  // Handle HTTPS behind single TLS-terminating proxy if protocol header was absent.
+  if (proto === 'http') {
+    candidateProtos.add('https');
+  }
+
+  for (const candidateHost of candidateHosts) {
+    for (const candidateProto of candidateProtos) {
+      if (parsedOrigin === `${candidateProto}://${candidateHost}`) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
-function isValidBase64(data: string): boolean {
-  if (!data || typeof data !== 'string') return false;
-  return /^[A-Za-z0-9+/=\r\n]+$/.test(data);
+function logApiEvent(params: {
+  requestId: string;
+  route: string;
+  status: number;
+  durationMs: number;
+  inputLength: number;
+  ipHash: string;
+  errorClass?: string;
+}): void {
+  const entry: Record<string, string | number> = {
+    requestId: params.requestId,
+    route: params.route,
+    status: params.status,
+    durationMs: params.durationMs,
+    inputLength: params.inputLength,
+    ipHash: params.ipHash,
+  };
+  if (params.errorClass) {
+    entry.errorClass = params.errorClass;
+  }
+  console.log(JSON.stringify(entry));
 }
 
-app.get('/api/config', (_req: Request, res: Response) => {
+const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+
+// Production-only security headers so the AI Studio preview iframe continues to render.
+if (IS_PRODUCTION) {
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('Content-Security-Policy', PRODUCTION_CSP);
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader(
+      'Permissions-Policy',
+      'camera=(), microphone=(), geolocation=(), payment=(), usb=()'
+    );
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    next();
+  });
+}
+
+// Attach request id, no-store cache policy, Origin check, and OPTIONS handling on all /api routes.
+app.use('/api', (req: ApiRequest, res: Response, next: NextFunction) => {
+  const requestId = crypto.randomUUID();
+  req.requestId = requestId;
+  req.startTimeMs = Date.now();
+  res.setHeader('X-Request-Id', requestId);
+  res.setHeader('Cache-Control', 'no-store');
+
+  const origin = req.headers.origin;
+  if (typeof origin === 'string' && origin.trim() !== '') {
+    if (!isOriginAllowed(origin.trim(), req)) {
+      logApiEvent({
+        requestId,
+        route: `${req.baseUrl}${req.path}`,
+        status: 403,
+        durationMs: 0,
+        inputLength: 0,
+        ipHash: hashClientIp(getClientIp(req)),
+        errorClass: 'OriginForbiddenError',
+      });
+      res.status(403).json({
+        error: 'Origin not allowed.',
+        code: 'ORIGIN_FORBIDDEN',
+        requestId,
+      });
+      return;
+    }
+  }
+
+  // Answer preflight OPTIONS with no permissive CORS headers.
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+
+  next();
+});
+
+// Enforce JSON Content-Type strictly on POST /api/review before body parsing.
+app.use('/api/review', (req: ApiRequest, res: Response, next: NextFunction) => {
+  if (req.method === 'POST') {
+    const contentType = req.headers['content-type'] ?? '';
+    const mediaType = contentType.split(';')[0]?.trim().toLowerCase();
+    if (mediaType !== 'application/json') {
+      const requestId = req.requestId ?? crypto.randomUUID();
+      logApiEvent({
+        requestId,
+        route: '/api/review',
+        status: 415,
+        durationMs: Date.now() - (req.startTimeMs ?? Date.now()),
+        inputLength: 0,
+        ipHash: hashClientIp(getClientIp(req)),
+        errorClass: 'UnsupportedMediaTypeError',
+      });
+      res.status(415).json({
+        error: 'Content-Type must be application/json.',
+        code: 'UNSUPPORTED_MEDIA_TYPE',
+        requestId,
+      });
+      return;
+    }
+  }
+  next();
+});
+
+// Strictly cap JSON payloads at 64 KB.
+app.use(express.json({ limit: '64kb', strict: true }));
+
+// Catch body-parser errors (413 oversized, 400 malformed JSON) cleanly with no stack traces.
+app.use(
+  (
+    err: { status?: number; statusCode?: number; type?: string; name?: string },
+    req: ApiRequest,
+    res: Response,
+    next: NextFunction
+  ) => {
+    if (!err) {
+      next();
+      return;
+    }
+    const requestId = req.requestId ?? crypto.randomUUID();
+    const ipHash = hashClientIp(getClientIp(req));
+    const durationMs = Date.now() - (req.startTimeMs ?? Date.now());
+
+    if (err.type === 'entity.too.large' || err.status === 413) {
+      logApiEvent({
+        requestId,
+        route: req.path,
+        status: 413,
+        durationMs,
+        inputLength: 0,
+        ipHash,
+        errorClass: 'PayloadTooLargeError',
+      });
+      res.status(413).json({
+        error: `Request body is too large. Shorten the request to ${MAX_REQUEST_CHARS.toLocaleString('en-US')} characters or fewer.`,
+        code: 'BODY_TOO_LARGE',
+        requestId,
+      });
+      return;
+    }
+
+    if (err.type === 'entity.parse.failed' || err instanceof SyntaxError || err.status === 400) {
+      logApiEvent({
+        requestId,
+        route: req.path,
+        status: 400,
+        durationMs,
+        inputLength: 0,
+        ipHash,
+        errorClass: 'InvalidJsonError',
+      });
+      res.status(400).json({
+        error: 'Request body must be valid JSON.',
+        code: 'INVALID_JSON',
+        requestId,
+      });
+      return;
+    }
+
+    logApiEvent({
+      requestId,
+      route: req.path,
+      status: 500,
+      durationMs,
+      inputLength: 0,
+      ipHash,
+      errorClass: err.name || 'InternalError',
+    });
+    res.status(500).json({
+      error: 'Could not process this request right now. Please try again.',
+      code: 'SERVER_ERROR',
+      requestId,
+    });
+  }
+);
+
+app.get('/api/config', (req: ApiRequest, res: Response) => {
+  const requestId = req.requestId ?? crypto.randomUUID();
+  logApiEvent({
+    requestId,
+    route: '/api/config',
+    status: 200,
+    durationMs: Date.now() - (req.startTimeMs ?? Date.now()),
+    inputLength: 0,
+    ipHash: hashClientIp(getClientIp(req)),
+  });
   res.json({
     reviewModel: getReviewModelName(),
     fileModel: getFileModelName(),
   });
 });
 
-app.get('/api/health', async (_req: Request, res: Response) => {
-  const health = await checkGeminiHealth();
-  res.status(health.ok ? 200 : 503).json(health);
-});
-
-app.post('/api/review', async (req: Request, res: Response) => {
-  const rate = checkRateLimit(getClientIp(req));
+app.get('/api/health', async (req: ApiRequest, res: Response) => {
+  const requestId = req.requestId ?? crypto.randomUUID();
+  const ip = getClientIp(req);
+  const ipHash = hashClientIp(ip);
+  const rate = checkHealthRateLimit(ip);
   if (!rate.allowed) {
     res.setHeader('Retry-After', String(rate.retryAfterSeconds));
+    logApiEvent({
+      requestId,
+      route: '/api/health',
+      status: 429,
+      durationMs: Date.now() - (req.startTimeMs ?? Date.now()),
+      inputLength: 0,
+      ipHash,
+      errorClass: 'RateLimitError',
+    });
     res.status(429).json({
-      error: `Too many requests in one minute. Please wait ${rate.retryAfterSeconds} seconds and try again.`,
-      code: 'RATE_LIMITED',
-      retryAfterSeconds: rate.retryAfterSeconds,
+      ok: false,
+      requestId,
     });
     return;
   }
 
-  const rawText = typeof req.body?.text === 'string' ? req.body.text : '';
-  const text = rawText.trim();
+  const health = await checkGeminiHealth();
+  const status = health.ok ? 200 : 503;
+  logApiEvent({
+    requestId,
+    route: '/api/health',
+    status,
+    durationMs: Date.now() - (req.startTimeMs ?? Date.now()),
+    inputLength: 0,
+    ipHash,
+    errorClass: health.ok ? undefined : 'HealthCheckError',
+  });
+
+  if (IS_PRODUCTION) {
+    res.status(status).json({ ok: health.ok });
+    return;
+  }
+  res.status(status).json(health);
+});
+
+app.post('/api/review', async (req: ApiRequest, res: Response) => {
+  const requestId = req.requestId ?? crypto.randomUUID();
+  const startMs = req.startTimeMs ?? Date.now();
+  const ip = getClientIp(req);
+  const ipHash = hashClientIp(ip);
+
+  // Strict schema check before touching rate-limit quota on obviously malformed requests.
+  const parsedBody = ReviewRequestBodySchema.safeParse(req.body);
+  if (!parsedBody.success) {
+    logApiEvent({
+      requestId,
+      route: '/api/review',
+      status: 400,
+      durationMs: Date.now() - startMs,
+      inputLength: 0,
+      ipHash,
+      errorClass: 'SchemaValidationError',
+    });
+    res.status(400).json({
+      error: 'Request must contain only a text field.',
+      code: 'INVALID_BODY',
+      requestId,
+    });
+    return;
+  }
+
+  const text = sanitizePlainText(parsedBody.data.text).trim();
+  const inputLength = text.length;
 
   if (!text) {
+    logApiEvent({
+      requestId,
+      route: '/api/review',
+      status: 400,
+      durationMs: Date.now() - startMs,
+      inputLength: 0,
+      ipHash,
+      errorClass: 'EmptyInputError',
+    });
     res.status(400).json({
       error: 'Paste a client request before starting the review.',
       code: 'EMPTY',
+      requestId,
     });
     return;
   }
 
   if (text.length < MIN_REQUEST_LENGTH) {
+    logApiEvent({
+      requestId,
+      route: '/api/review',
+      status: 400,
+      durationMs: Date.now() - startMs,
+      inputLength,
+      ipHash,
+      errorClass: 'TooShortError',
+    });
     res.status(400).json({
       error: `Add a little more context. Requests must be at least ${MIN_REQUEST_LENGTH} characters (currently ${text.length}).`,
       code: 'TOO_SHORT',
+      requestId,
     });
     return;
   }
 
-  if (text.length > MAX_REQUEST_LENGTH) {
+  if (text.length > MAX_REQUEST_CHARS) {
+    logApiEvent({
+      requestId,
+      route: '/api/review',
+      status: 400,
+      durationMs: Date.now() - startMs,
+      inputLength,
+      ipHash,
+      errorClass: 'TooLongError',
+    });
     res.status(400).json({
-      error: `Shorten the request to ${MAX_REQUEST_LENGTH} characters or fewer (currently ${text.length}).`,
+      error: `Shorten the request to ${MAX_REQUEST_CHARS.toLocaleString('en-US')} characters or fewer (currently ${text.length.toLocaleString('en-US')}).`,
       code: 'TOO_LONG',
+      requestId,
+    });
+    return;
+  }
+
+  const { decision, release } = acquireReviewLimit(ip);
+  if (!decision.allowed) {
+    res.setHeader('Retry-After', String(decision.retryAfterSeconds));
+    const isDaily = decision.code === 'DAILY_LIMIT';
+    logApiEvent({
+      requestId,
+      route: '/api/review',
+      status: 429,
+      durationMs: Date.now() - startMs,
+      inputLength,
+      ipHash,
+      errorClass: isDaily ? 'DailyCapError' : 'RateLimitError',
+    });
+    res.status(429).json({
+      error: isDaily
+        ? 'The review service has reached its daily limit. Please try again later.'
+        : `Too many reviews right now. Please try again in ${decision.retryAfterSeconds} seconds.`,
+      code: decision.code,
+      retryAfterSeconds: decision.retryAfterSeconds,
+      requestId,
     });
     return;
   }
 
   try {
     const result = await runReviewPipeline(text);
+    logApiEvent({
+      requestId,
+      route: '/api/review',
+      status: 200,
+      durationMs: Date.now() - startMs,
+      inputLength,
+      ipHash,
+    });
     res.json(result);
   } catch (err) {
-    console.error('[BriefReady] Unexpected /api/review error:', err);
+    if (err instanceof DelimiterCollisionError) {
+      logApiEvent({
+        requestId,
+        route: '/api/review',
+        status: 400,
+        durationMs: Date.now() - startMs,
+        inputLength,
+        ipHash,
+        errorClass: err.name,
+      });
+      res.status(400).json({
+        error: 'This request contains a reserved marker and could not be reviewed.',
+        code: 'INVALID_INPUT',
+        requestId,
+      });
+      return;
+    }
+
+    const errorClass = err instanceof Error ? err.name : 'UnknownError';
+    logApiEvent({
+      requestId,
+      route: '/api/review',
+      status: 500,
+      durationMs: Date.now() - startMs,
+      inputLength,
+      ipHash,
+      errorClass,
+    });
     res.status(500).json({
       error: 'Could not review this request right now. Please try again.',
       code: 'SERVER_ERROR',
+      requestId,
     });
+  } finally {
+    release();
   }
 });
 
-app.post('/api/analyze-file', async (req: Request, res: Response) => {
-  const rate = checkRateLimit(getClientIp(req));
-  if (!rate.allowed) {
-    res.setHeader('Retry-After', String(rate.retryAfterSeconds));
-    res.status(429).json({
-      error: `Too many requests in one minute. Please wait ${rate.retryAfterSeconds} seconds and try again.`,
-      code: 'RATE_LIMITED',
-    });
-    return;
-  }
-
-  const fileName = sanitizeFileName(String(req.body?.fileName ?? ''));
-  const mimeType = String(req.body?.mimeType ?? '').trim();
-  const base64Data = String(req.body?.data ?? '').replace(/\s+/g, '');
-
-  if (!VALID_MIME_SET.has(mimeType)) {
-    res.status(400).json({
-      error: 'Upload a PDF (.pdf), Word (.docx), Excel (.xlsx), or PowerPoint (.pptx) file.',
-      code: 'UNSUPPORTED_FILE_TYPE',
-    });
-    return;
-  }
-
-  if (!isValidBase64(base64Data)) {
-    res.status(400).json({
-      error: 'The uploaded file could not be read. Try selecting it again.',
-      code: 'INVALID_FILE',
-    });
-    return;
-  }
-
-  const estimatedBytes = Math.floor((base64Data.length * 3) / 4);
-  if (estimatedBytes > MAX_UPLOAD_BYTES) {
-    res.status(400).json({
-      error: 'Choose a file smaller than 10 MB.',
-      code: 'FILE_TOO_LARGE',
-    });
-    return;
-  }
-
-  try {
-    const analysis = await analyzeDocumentWithGemini({
-      fileName,
-      mimeType,
-      base64Data,
-    });
-    res.json(analysis);
-  } catch (err) {
-    console.error('[BriefReady] /api/analyze-file error:', err);
-    res.status(502).json({
-      error:
-        'Could not read this document right now. PDF files are supported most reliably; you can also paste the request text directly.',
-      code: 'FILE_ANALYSIS_FAILED',
-    });
-  }
+// Return JSON 404 for any unknown /api route (unused upload/QA routes removed).
+app.all('/api/*', (req: ApiRequest, res: Response) => {
+  const requestId = req.requestId ?? crypto.randomUUID();
+  logApiEvent({
+    requestId,
+    route: req.path,
+    status: 404,
+    durationMs: Date.now() - (req.startTimeMs ?? Date.now()),
+    inputLength: 0,
+    ipHash: hashClientIp(getClientIp(req)),
+    errorClass: 'NotFoundError',
+  });
+  res.status(404).json({
+    error: 'Not found.',
+    code: 'NOT_FOUND',
+    requestId,
+  });
 });
 
-app.post('/api/ask-file', async (req: Request, res: Response) => {
-  const rate = checkRateLimit(getClientIp(req));
-  if (!rate.allowed) {
-    res.setHeader('Retry-After', String(rate.retryAfterSeconds));
-    res.status(429).json({
-      error: `Too many requests in one minute. Please wait ${rate.retryAfterSeconds} seconds and try again.`,
-      code: 'RATE_LIMITED',
-    });
-    return;
-  }
-
-  const fileName = sanitizeFileName(String(req.body?.fileName ?? ''));
-  const mimeType = String(req.body?.mimeType ?? '').trim();
-  const base64Data = String(req.body?.data ?? '').replace(/\s+/g, '');
-  const question = String(req.body?.question ?? '').trim();
-
-  if (!VALID_MIME_SET.has(mimeType) || !isValidBase64(base64Data)) {
-    res.status(400).json({
-      error: 'Attach a valid PDF, Word, Excel, or PowerPoint file before asking a question.',
-      code: 'INVALID_FILE',
-    });
-    return;
-  }
-
-  if (question.length < 3 || question.length > 500) {
-    res.status(400).json({
-      error: 'Enter a question between 3 and 500 characters.',
-      code: 'INVALID_QUESTION',
-    });
-    return;
-  }
-
-  try {
-    const answer = await askDocumentQuestion({
-      fileName,
-      mimeType,
-      base64Data,
-      question,
-    });
-    res.json(answer);
-  } catch (err) {
-    console.error('[BriefReady] /api/ask-file error:', err);
-    res.status(502).json({
-      error: 'Could not answer that question from the file right now. Please try again.',
-      code: 'FILE_QA_FAILED',
+// Final fallback error handler: never leak stack traces or internal details.
+app.use((err: unknown, req: ApiRequest, res: Response, _next: NextFunction) => {
+  const requestId = req.requestId ?? crypto.randomUUID();
+  const errorClass = err instanceof Error ? err.name : 'UnknownError';
+  logApiEvent({
+    requestId,
+    route: req.path,
+    status: 500,
+    durationMs: Date.now() - (req.startTimeMs ?? Date.now()),
+    inputLength: 0,
+    ipHash: hashClientIp(getClientIp(req)),
+    errorClass,
+  });
+  if (!res.headersSent) {
+    res.status(500).json({
+      error: 'Something went wrong. Please try again.',
+      code: 'SERVER_ERROR',
+      requestId,
     });
   }
 });
 
 async function startServer() {
-  if (process.env.NODE_ENV === 'production') {
+  if (IS_PRODUCTION) {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
     app.get('*', (_req, res) => {
@@ -231,12 +579,18 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`BriefReady server listening on http://localhost:${PORT}`);
+  const server = app.listen(PORT, '0.0.0.0', () => {
+    console.log(JSON.stringify({ event: 'server_started', port: PORT, prod: IS_PRODUCTION }));
   });
+
+  // Explicit HTTP server timeouts to defend against slowloris and hung connections.
+  server.requestTimeout = 30_000;
+  server.headersTimeout = 10_000;
+  server.keepAliveTimeout = 5_000;
 }
 
 startServer().catch((err) => {
-  console.error('Failed to start BriefReady server:', err);
+  const errorClass = err instanceof Error ? err.name : 'StartupError';
+  console.error(JSON.stringify({ event: 'server_start_failed', errorClass }));
   process.exit(1);
 });

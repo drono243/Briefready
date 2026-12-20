@@ -133,7 +133,7 @@ export function HowItDecidesSheet({ open, onClose, config }: HowItDecidesSheetPr
               Reviews run on the server using <span className="text-ink-2">{config.reviewModel}</span>. If the review service is temporarily unavailable, backup pattern rules flag missing decisions and vague words so you can keep working.
             </p>
             <p>
-              Requests are processed once per review and never saved to a database or user account. Your unsubmitted draft stays in this browser only until you clear or review it.
+              Files are read in your browser. Only the text is sent for review, processed once, and never saved to a database or user account. Your unsubmitted draft text stays in this browser only until you clear or review it.
             </p>
           </div>
         </div>
