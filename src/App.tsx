@@ -42,6 +42,8 @@ import { IntakeView } from './components/IntakeView.tsx';
 import { VerdictTile } from './components/VerdictTile.tsx';
 import { DecisionsGrid } from './components/DecisionsGrid.tsx';
 import { AnnotatedPaper } from './components/AnnotatedPaper.tsx';
+import { LandingSections } from './landing/LandingSections.tsx';
+import { scrollToTopAndFocusInput } from './landing/gsapSetup.ts';
 import {
   NotesRail,
   filterNoteItems,
@@ -106,6 +108,8 @@ export default function App() {
   const [draftSaved, setDraftSaved] = useState<boolean>(() => Boolean(initialDraft));
   const [isRerunning, setIsRerunning] = useState(false);
   const [removedUndo, setRemovedUndo] = useState<RemovedItemUndo | null>(null);
+  const [scrolled, setScrolled] = useState(false);
+  const [heroExited, setHeroExited] = useState(false);
 
   const inFlightRef = useRef(false);
   const undoTimerRef = useRef<number | null>(null);
@@ -124,6 +128,15 @@ export default function App() {
     };
     media.addEventListener('change', handleSystemChange);
     return () => media.removeEventListener('change', handleSystemChange);
+  }, []);
+
+  useEffect(() => {
+    const onScroll = () => {
+      setScrolled(window.scrollY > 8);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
   useEffect(() => {
@@ -465,6 +478,35 @@ export default function App() {
 
   const showWorkspaceShell = view === 'loading' || (view === 'workspace' && review !== null);
 
+  // Track when the hero leaves the viewport so Header fades in the "Try it" pill.
+  useEffect(() => {
+    if (showWorkspaceShell) {
+      setHeroExited(false);
+      return;
+    }
+    const hero = document.getElementById('hero-intake');
+    if (!hero) return;
+
+    if (typeof IntersectionObserver !== 'undefined') {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          setHeroExited(!entry.isIntersecting && entry.boundingClientRect.top < 0);
+        },
+        { threshold: 0, rootMargin: '-72px 0px 0px 0px' }
+      );
+      observer.observe(hero);
+      return () => observer.disconnect();
+    }
+
+    const onScroll = () => {
+      setHeroExited(hero.getBoundingClientRect().bottom <= 72);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [showWorkspaceShell]);
+
   return (
     <div id="top" className="min-h-screen flex flex-col bg-canvas text-ink">
       <div aria-live="polite" aria-atomic="true" className="sr-only">
@@ -477,21 +519,31 @@ export default function App() {
         onOpenHowItDecides={() => setHowOpen(true)}
         theme={theme}
         onToggleTheme={handleToggleTheme}
+        scrolled={scrolled}
+        showTryIt={!showWorkspaceShell && heroExited}
+        onTryIt={scrollToTopAndFocusInput}
       />
 
-      <main className="flex-1 w-full" aria-busy={view === 'loading'}>
+      <main className="flex-1 w-full pt-[88px]" aria-busy={view === 'loading'}>
         {!showWorkspaceShell ? (
-          <IntakeView
-            text={text}
-            onTextChange={(value) => {
-              setText(value);
-              if (error) setError(null);
-            }}
-            onSubmit={submitReview}
-            isLoading={false}
-            error={error}
-            onRetry={() => submitReview()}
-          />
+          <>
+            <IntakeView
+              text={text}
+              onTextChange={(value) => {
+                setText(value);
+                if (error) setError(null);
+              }}
+              onSubmit={submitReview}
+              isLoading={false}
+              error={error}
+              onRetry={() => submitReview()}
+            />
+            <LandingSections
+              theme={theme}
+              onToggleTheme={handleToggleTheme}
+              onOpenHowItDecides={() => setHowOpen(true)}
+            />
+          </>
         ) : (
           <section className="w-full max-w-[1280px] mx-auto px-4 sm:px-8 lg:px-12 pt-6 sm:pt-8 pb-12">
             {/*
@@ -552,7 +604,7 @@ export default function App() {
               {/* Row 2 on desktop: real grid container scopes lg:sticky Paper strictly to this row */}
               <div className="contents lg:grid lg:grid-cols-12 lg:gap-8 lg:items-start lg:order-2">
                 {/* Paper: Mobile #2, Desktop Row 2 left 7 cols (sticky within Row 2 only) */}
-                <div className="order-2 lg:order-none lg:col-span-7 lg:sticky lg:top-6 min-w-0">
+                <div className="order-2 lg:order-none lg:col-span-7 lg:sticky lg:top-[88px] min-w-0">
                   <AnnotatedPaper
                     requestText={review ? review.requestText : text}
                     items={review ? review.items : []}
@@ -644,7 +696,7 @@ export default function App() {
         )}
       </main>
 
-      <Footer />
+      {showWorkspaceShell && <Footer />}
 
       <HowItDecidesSheet
         open={howOpen}

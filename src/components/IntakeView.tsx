@@ -48,8 +48,11 @@ export function IntakeView({
   };
 
   return (
-    <section className="w-full max-w-[1280px] mx-auto px-4 sm:px-8 lg:px-12 pt-8 sm:pt-12 pb-12">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
+    <section
+      id="hero-intake"
+      className="w-full max-w-[1280px] mx-auto px-5 sm:px-8 lg:px-12 pt-8 sm:pt-12 pb-10 min-h-[calc(100vh-88px)] scroll-mt-[96px]"
+    >
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-6 items-start">
         {/* Left 5 columns: Two-tone light-weight display headline + Example bento tile */}
         <div className="lg:col-span-5 space-y-8">
           <div>
@@ -189,6 +192,15 @@ export function IntakeView({
                 </button>
               ))}
             </div>
+          </div>
+
+          <div>
+            <a
+              href="#how-it-works"
+              className="inline-flex items-center min-h-[40px] text-[14px] leading-[20px] text-ink-2 underline underline-offset-4 hover:text-ink transition-colors duration-200"
+            >
+              See how it works
+            </a>
           </div>
         </div>
       </div>

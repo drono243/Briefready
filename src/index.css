@@ -27,6 +27,9 @@ html[data-theme="light"] {
   --scrollbar-thumb-hover: #777169;
   --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.06);
   --wavy-url: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='5' viewBox='0 0 12 5'%3E%3Cpath d='M0 3.2 Q3 0.6 6 3.2 T12 3.2' fill='none' stroke='%23000000' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  --capsule-bg: rgba(253, 252, 252, 0.82);
+  --capsule-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
+  --capsule-scrim: rgba(253, 252, 252, 0.4);
 }
 
 html[data-theme="dark"] {
@@ -52,6 +55,9 @@ html[data-theme="dark"] {
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.34);
   --shadow-popover: 0 16px 40px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --wavy-url: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='5' viewBox='0 0 12 5'%3E%3Cpath d='M0 3.2 Q3 0.6 6 3.2 T12 3.2' fill='none' stroke='%23f5f3f1' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  --capsule-bg: rgba(20, 20, 19, 0.78);
+  --capsule-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --capsule-scrim: rgba(11, 11, 10, 0.4);
 }
 
 @theme {
@@ -172,6 +178,25 @@ html.theme-transition *::after {
       var(--ruled-line) 28px
     );
     background-position: 0 28px;
+  }
+
+  /* Frosted floating capsule surface (blur allowed ONLY on capsule and dropdown rows) */
+  .capsule-surface {
+    background-color: var(--capsule-bg);
+    border: 1px solid var(--line);
+    box-shadow: var(--capsule-shadow);
+    backdrop-filter: blur(14px) saturate(1.1);
+    -webkit-backdrop-filter: blur(14px) saturate(1.1);
+  }
+
+  @supports not (backdrop-filter: blur(1px)) {
+    .capsule-surface {
+      background-color: var(--surface);
+    }
+  }
+
+  .capsule-surface-scrolled {
+    border-color: var(--line-strong);
   }
 }
 
@@ -319,6 +344,55 @@ html.theme-transition *::after {
   }
 }
 
+@keyframes navRowEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes navRowExit {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@keyframes navThumbRedraw {
+  0% {
+    stroke-dashoffset: 24;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-nav-row-enter {
+  animation: navRowEnter 200ms ease-out both;
+}
+
+.animate-nav-row-exit {
+  animation: navRowExit 120ms ease-in both;
+}
+
+.nav-thumb-line {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 0;
+}
+
+.nav-stack-row:hover .nav-thumb-line,
+.nav-stack-row:focus-visible .nav-thumb-line {
+  animation: navThumbRedraw 200ms ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -333,7 +407,11 @@ html.theme-transition *::after {
   .animate-mark-unclear,
   .animate-row-enter,
   .animate-menu-enter,
-  .animate-skeleton {
+  .animate-skeleton,
+  .animate-nav-row-enter,
+  .animate-nav-row-exit,
+  .nav-stack-row:hover .nav-thumb-line,
+  .nav-stack-row:focus-visible .nav-thumb-line {
     animation: none !important;
   }
   * {

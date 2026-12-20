@@ -1,0 +1,276 @@
+{
+  "requestText": "Hi! Need a modern website for my bakery with a menu page and a contact form. We will send the photos ourselves. Would like it live ASAP, budget is around 40k.",
+  "items": [
+    {
+      "id": "item-1",
+      "status": "confirmed",
+      "category": "Deliverable",
+      "label": "Website",
+      "quote": "website",
+      "start": 18,
+      "end": 25,
+      "reason": "The client explicitly requested a website.",
+      "topic": "pages",
+      "origin": "model"
+    },
+    {
+      "id": "item-3",
+      "status": "confirmed",
+      "category": "Business Type",
+      "label": "Bakery",
+      "quote": "bakery",
+      "start": 33,
+      "end": 39,
+      "reason": "The client stated the website is for a bakery.",
+      "topic": "goal",
+      "origin": "model"
+    },
+    {
+      "id": "item-4",
+      "status": "confirmed",
+      "category": "Page",
+      "label": "Menu page",
+      "quote": "menu page",
+      "start": 47,
+      "end": 56,
+      "reason": "The client explicitly requested a menu page.",
+      "topic": "pages",
+      "origin": "model"
+    },
+    {
+      "id": "item-5",
+      "status": "confirmed",
+      "category": "Feature",
+      "label": "Contact form",
+      "quote": "contact form",
+      "start": 63,
+      "end": 75,
+      "reason": "The client explicitly requested a contact form.",
+      "topic": "features",
+      "origin": "model"
+    },
+    {
+      "id": "item-6",
+      "status": "confirmed",
+      "category": "Asset Responsibility",
+      "label": "Send the photos ourselves",
+      "quote": "We will send the photos ourselves.",
+      "start": 77,
+      "end": 111,
+      "reason": "The client stated they will provide the photos themselves.",
+      "topic": "assets",
+      "origin": "model"
+    },
+    {
+      "id": "item-2",
+      "status": "unclear",
+      "category": "Style",
+      "label": "Modern",
+      "quote": "modern",
+      "start": 11,
+      "end": 17,
+      "reason": "The term modern is a vague adjective without objective design criteria.",
+      "topic": "goal",
+      "origin": "model"
+    },
+    {
+      "id": "item-7",
+      "status": "unclear",
+      "category": "Timeline",
+      "label": "ASAP",
+      "quote": "ASAP",
+      "start": 131,
+      "end": 135,
+      "reason": "ASAP is a vague timeline lacking a specific completion date.",
+      "topic": "timeline",
+      "origin": "model"
+    },
+    {
+      "id": "item-8",
+      "status": "unclear",
+      "category": "Budget",
+      "label": "40k",
+      "quote": "40k",
+      "start": 154,
+      "end": 157,
+      "reason": "The budget is stated without a currency symbol.",
+      "topic": "budget",
+      "origin": "model"
+    },
+    {
+      "id": "missing-13",
+      "status": "missing",
+      "category": "Process",
+      "label": "Approval",
+      "quote": null,
+      "start": null,
+      "end": null,
+      "reason": "Approval process is not mentioned.",
+      "topic": "approval",
+      "origin": "model"
+    },
+    {
+      "id": "missing-9",
+      "status": "missing",
+      "category": "Scope",
+      "label": "Audience",
+      "quote": null,
+      "start": null,
+      "end": null,
+      "reason": "No target audience is mentioned.",
+      "topic": "audience",
+      "origin": "model"
+    },
+    {
+      "id": "missing-10",
+      "status": "missing",
+      "category": "Responsibilities",
+      "label": "Content",
+      "quote": null,
+      "start": null,
+      "end": null,
+      "reason": "No specific text content details are provided.",
+      "topic": "content",
+      "origin": "model"
+    },
+    {
+      "id": "missing-14",
+      "status": "missing",
+      "category": "Process",
+      "label": "Definition of done",
+      "quote": null,
+      "start": null,
+      "end": null,
+      "reason": "Definition of done is not mentioned.",
+      "topic": "definition of done",
+      "origin": "model"
+    },
+    {
+      "id": "missing-11",
+      "status": "missing",
+      "category": "Technical",
+      "label": "Hosting",
+      "quote": null,
+      "start": null,
+      "end": null,
+      "reason": "Hosting details are not mentioned.",
+      "topic": "hosting",
+      "origin": "model"
+    },
+    {
+      "id": "missing-12",
+      "status": "missing",
+      "category": "Technical",
+      "label": "Maintenance",
+      "quote": null,
+      "start": null,
+      "end": null,
+      "reason": "Maintenance is not mentioned.",
+      "topic": "maintenance",
+      "origin": "model"
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-1",
+      "text": "What specific currency does the 40k budget refer to?",
+      "priority": 1,
+      "topic": "budget",
+      "itemIds": [
+        "item-8"
+      ]
+    },
+    {
+      "id": "q-2",
+      "text": "What exact target date do you mean by ASAP?",
+      "priority": 1,
+      "topic": "timeline",
+      "itemIds": [
+        "item-7"
+      ]
+    },
+    {
+      "id": "q-3",
+      "text": "Are there any other pages or features needed beyond the menu page and contact form?",
+      "priority": 1,
+      "topic": "pages",
+      "itemIds": [
+        "item-4",
+        "item-5"
+      ]
+    },
+    {
+      "id": "q-11",
+      "text": "What checks must pass for the project to be accepted as complete?",
+      "priority": 1,
+      "topic": "definition of done",
+      "itemIds": [
+        "missing-14"
+      ]
+    },
+    {
+      "id": "q-4",
+      "text": "When will you provide the photos and text content for the website?",
+      "priority": 2,
+      "topic": "assets",
+      "itemIds": [
+        "item-6"
+      ]
+    },
+    {
+      "id": "q-7",
+      "text": "Who will write and deliver the final page text?",
+      "priority": 2,
+      "topic": "content",
+      "itemIds": [
+        "missing-10"
+      ]
+    },
+    {
+      "id": "q-8",
+      "text": "Do you already have a domain and hosting account, or should those be set up?",
+      "priority": 2,
+      "topic": "hosting",
+      "itemIds": [
+        "missing-11"
+      ]
+    },
+    {
+      "id": "q-9",
+      "text": "Who will handle updates, fixes, and backups after launch?",
+      "priority": 2,
+      "topic": "maintenance",
+      "itemIds": [
+        "missing-12"
+      ]
+    },
+    {
+      "id": "q-10",
+      "text": "Who gives final approval at each review step?",
+      "priority": 2,
+      "topic": "approval",
+      "itemIds": [
+        "missing-13"
+      ]
+    },
+    {
+      "id": "q-5",
+      "text": "Do you have specific design references or examples in mind for what you consider a modern style?",
+      "priority": 3,
+      "topic": "goal",
+      "itemIds": [
+        "item-2"
+      ]
+    },
+    {
+      "id": "q-6",
+      "text": "Who are the primary visitors or users for this project?",
+      "priority": 3,
+      "topic": "audience",
+      "itemIds": [
+        "missing-9"
+      ]
+    }
+  ],
+  "partial": false
+}
