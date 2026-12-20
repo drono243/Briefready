@@ -1,0 +1,342 @@
+@import "tailwindcss";
+
+/*
+  BriefReady Dual-Theme Token System
+  All colors live on html[data-theme]. No hex values inside components.
+*/
+html[data-theme="light"] {
+  color-scheme: light;
+  --bg: #fdfcfc;
+  --surface: #f5f3f1;
+  --surface-raised: #fdfcfc;
+  --surface-sunk: #ebe8e4;
+  --line: #ebe8e4;
+  --line-strong: #d9d4ce;
+  --text: #000000;
+  --text-2: #44403b;
+  --text-3: #777169;
+  --primary-fill: #000000;
+  --primary-text: #fdfcfc;
+  --mark-confirmed: rgba(0, 0, 0, 0.05);
+  --mark-unclear: rgba(0, 0, 0, 0.09);
+  --mark-underline: #000000;
+  --card-inset: none;
+  --ruled-line: rgba(0, 0, 0, 0.04);
+  --backdrop: rgba(0, 0, 0, 0.25);
+  --scrollbar-thumb: #d9d4ce;
+  --scrollbar-thumb-hover: #777169;
+  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.06);
+  --wavy-url: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='5' viewBox='0 0 12 5'%3E%3Cpath d='M0 3.2 Q3 0.6 6 3.2 T12 3.2' fill='none' stroke='%23000000' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b0b0a;
+  --surface: #141413;
+  --surface-raised: #1b1a19;
+  --surface-sunk: #0f0f0e;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --text: #f5f3f1;
+  --text-2: #c9c4bc;
+  --text-3: #8f8981;
+  --primary-fill: #f5f3f1;
+  --primary-text: #0b0b0a;
+  --mark-confirmed: rgba(255, 255, 255, 0.07);
+  --mark-unclear: rgba(255, 255, 255, 0.12);
+  --mark-underline: #f5f3f1;
+  --card-inset: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --ruled-line: rgba(255, 255, 255, 0.04);
+  --backdrop: rgba(0, 0, 0, 0.64);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.18);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.34);
+  --shadow-popover: 0 16px 40px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --wavy-url: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='5' viewBox='0 0 12 5'%3E%3Cpath d='M0 3.2 Q3 0.6 6 3.2 T12 3.2' fill='none' stroke='%23f5f3f1' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+
+@theme {
+  --font-display: "Hanken Grotesk", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --color-canvas: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-sunk: var(--surface-sunk);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--text);
+  --color-ink-2: var(--text-2);
+  --color-ink-3: var(--text-3);
+  --color-primary-fill: var(--primary-fill);
+  --color-primary-text: var(--primary-text);
+}
+
+@layer base {
+  html {
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--bg);
+    color: var(--text);
+    margin: 0;
+    min-height: 100vh;
+    overflow-x: clip;
+    font-size: 15px;
+    line-height: 24px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  ::selection {
+    background-color: var(--mark-unclear);
+    color: var(--text);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
+  }
+
+  /* Thin custom scrollbars matching active theme */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-thumb-hover);
+  }
+}
+
+/* Applied briefly ONLY during an explicit theme toggle */
+html.theme-transition,
+html.theme-transition *,
+html.theme-transition *::before,
+html.theme-transition *::after {
+  transition:
+    background-color 250ms ease-out,
+    color 250ms ease-out,
+    border-color 250ms ease-out,
+    fill 250ms ease-out,
+    stroke 250ms ease-out !important;
+}
+
+@layer components {
+  /* Surface elevation helper with dark-mode 1px inner top highlight */
+  .card-surface {
+    background-color: var(--surface);
+    border: 1px solid var(--line);
+    box-shadow: var(--card-inset);
+  }
+
+  .card-raised {
+    background-color: var(--surface-raised);
+    border: 1px solid var(--line);
+    box-shadow: var(--card-inset);
+  }
+
+  .card-popover {
+    background-color: var(--surface-raised);
+    border: 1px solid var(--line-strong);
+    box-shadow: var(--shadow-popover);
+  }
+
+  /* Subtle ruled notebook lines aligned to 28px line-height */
+  .paper-ruled {
+    background-image: repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 27px,
+      var(--ruled-line) 27px,
+      var(--ruled-line) 28px
+    );
+    background-position: 0 28px;
+  }
+}
+
+/* Display and body typography helpers */
+.type-display {
+  font-family: var(--font-display);
+  font-weight: 300;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.type-mono-counter {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Proofreader marks on paper */
+.mark-confirmed {
+  background-color: var(--mark-confirmed);
+  background-image: linear-gradient(to right, var(--mark-underline), var(--mark-underline));
+  background-repeat: no-repeat;
+  background-position: 0 100%;
+  background-size: 100% 1.5px;
+  padding: 1px 3px 3px 3px;
+  border-radius: 4px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  transition: opacity 200ms ease-out, background-color 200ms ease-out;
+}
+
+.mark-confirmed[data-active="true"] {
+  background-color: var(--mark-unclear);
+}
+
+.mark-unclear {
+  background-color: var(--mark-unclear);
+  background-image: var(--wavy-url);
+  background-repeat: repeat-x;
+  background-position: 0 100%;
+  background-size: 12px 5px;
+  padding: 1px 3px 5px 3px;
+  border-radius: 4px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  transition: opacity 200ms ease-out, background-color 200ms ease-out;
+}
+
+.mark-unclear[data-active="true"] {
+  outline: 1px solid var(--line-strong);
+}
+
+.mark-dimmed {
+  opacity: 0.28;
+  background-color: transparent;
+}
+
+/* Staggered animations (300ms marks, 40ms stagger, 200ms UI, 120ms menu) */
+@keyframes drawUnderline {
+  from {
+    background-size: 0% 1.5px;
+  }
+  to {
+    background-size: 100% 1.5px;
+  }
+}
+
+@keyframes drawWavy {
+  from {
+    clip-path: inset(0 100% 0 0);
+    opacity: 0.4;
+  }
+  to {
+    clip-path: inset(0 0% 0 0);
+    opacity: 1;
+  }
+}
+
+@keyframes rowFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes menuEnter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes skeletonPulse {
+  0%, 100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+.animate-mark-confirmed {
+  animation: drawUnderline 300ms ease-out both;
+}
+
+.animate-mark-unclear {
+  animation: drawWavy 300ms ease-out both;
+}
+
+.animate-row-enter {
+  animation: rowFadeUp 200ms ease-out both;
+}
+
+.animate-menu-enter {
+  animation: menuEnter 120ms ease-out both;
+}
+
+.animate-skeleton {
+  animation: skeletonPulse 1400ms ease-in-out infinite;
+}
+
+/* Touch devices always show row "..." button */
+.row-menu-trigger {
+  opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .row-menu-trigger {
+    opacity: 0;
+  }
+  .group:hover .row-menu-trigger,
+  .group:focus-within .row-menu-trigger,
+  .row-menu-trigger[aria-expanded="true"],
+  .row-menu-trigger:focus-visible {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  html.theme-transition,
+  html.theme-transition *,
+  html.theme-transition *::before,
+  html.theme-transition *::after {
+    transition: none !important;
+  }
+  .animate-mark-confirmed,
+  .animate-mark-unclear,
+  .animate-row-enter,
+  .animate-menu-enter,
+  .animate-skeleton {
+    animation: none !important;
+  }
+  * {
+    transition-duration: 0.01ms !important;
+  }
+}

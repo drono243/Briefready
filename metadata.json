@@ -1,0 +1,6 @@
+{
+  "name": "BriefReady",
+  "description": "Review a client request before replying. Sorts every point into Confirmed, Unclear, or Missing using only the client's exact words.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
