@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ItemStatus } from '../types/review.ts';
-import { CheckSmallIcon, EditIcon, ProofMarkIcon, TrashIcon } from './ProofMarks.tsx';
+import { CheckSmallIcon, EditIcon, HistoryIcon, ProofMarkIcon, TrashIcon } from './ProofMarks.tsx';
 
 interface NoteMenuPortalProps {
   open: boolean;
@@ -10,6 +10,7 @@ interface NoteMenuPortalProps {
   onClose: () => void;
   onSetStatus: (status: 'confirmed' | 'unclear') => void;
   onEditLabel: () => void;
+  onSeeHistory?: () => void;
   onRemove: () => void;
 }
 
@@ -18,7 +19,7 @@ interface MenuItemDef {
   label: string;
   action: () => void;
   checked?: boolean;
-  kind: 'confirmed' | 'unclear' | 'edit' | 'remove';
+  kind: 'confirmed' | 'unclear' | 'edit' | 'history' | 'remove';
 }
 
 export function NoteMenuPortal({
@@ -28,6 +29,7 @@ export function NoteMenuPortal({
   onClose,
   onSetStatus,
   onEditLabel,
+  onSeeHistory,
   onRemove,
 }: NoteMenuPortalProps) {
   const menuRef = useRef<HTMLDivElement>(null);
@@ -65,6 +67,19 @@ export function NoteMenuPortal({
         onEditLabel();
       },
     },
+    ...(onSeeHistory
+      ? [
+          {
+            id: 'see-history',
+            label: 'See history',
+            kind: 'history' as const,
+            action: () => {
+              onClose();
+              onSeeHistory();
+            },
+          },
+        ]
+      : []),
     {
       id: 'remove',
       label: 'Remove',
@@ -76,6 +91,8 @@ export function NoteMenuPortal({
     },
   ];
 
+  const actionCount = actions.length;
+
   useLayoutEffect(() => {
     if (!open || !anchorEl) {
       setCoords(null);
@@ -85,7 +102,7 @@ export function NoteMenuPortal({
     const updatePosition = () => {
       const rect = anchorEl.getBoundingClientRect();
       const menuWidth = 240;
-      const estimatedHeight = 192;
+      const estimatedHeight = actionCount * 42 + 28;
       const margin = 8;
 
       let left = rect.right - menuWidth;
@@ -113,7 +130,7 @@ export function NoteMenuPortal({
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', updatePosition, true);
     };
-  }, [open, anchorEl]);
+  }, [open, anchorEl, actionCount]);
 
   useEffect(() => {
     if (!open) return;
@@ -142,14 +159,14 @@ export function NoteMenuPortal({
       } else if (event.key === 'ArrowDown') {
         event.preventDefault();
         setActiveIndex((prev) => {
-          const next = (prev + 1) % actions.length;
+          const next = (prev + 1) % actionCount;
           itemRefs.current[next]?.focus();
           return next;
         });
       } else if (event.key === 'ArrowUp') {
         event.preventDefault();
         setActiveIndex((prev) => {
-          const next = (prev - 1 + actions.length) % actions.length;
+          const next = (prev - 1 + actionCount) % actionCount;
           itemRefs.current[next]?.focus();
           return next;
         });
@@ -159,7 +176,7 @@ export function NoteMenuPortal({
         itemRefs.current[0]?.focus();
       } else if (event.key === 'End') {
         event.preventDefault();
-        const last = actions.length - 1;
+        const last = actionCount - 1;
         setActiveIndex(last);
         itemRefs.current[last]?.focus();
       }
@@ -171,7 +188,7 @@ export function NoteMenuPortal({
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [open, anchorEl, onClose, actions.length]);
+  }, [open, anchorEl, onClose, actionCount]);
 
   if (!open || !coords) return null;
 
@@ -199,6 +216,7 @@ export function NoteMenuPortal({
             <ProofMarkIcon status="unclear" size={15} className="text-ink-2" />
           )}
           {item.kind === 'edit' && <EditIcon size={15} className="text-ink-2" />}
+          {item.kind === 'history' && <HistoryIcon size={15} className="text-ink-2" />}
           {item.kind === 'remove' && <TrashIcon size={15} className="text-ink-2" />}
           <span className="truncate">{item.label}</span>
         </span>
@@ -227,10 +245,10 @@ export function NoteMenuPortal({
       </div>
       <div className="my-1.5 h-px bg-line mx-2" role="separator" />
       <div className="flex flex-col gap-0.5">
-        {renderRow(actions[2], 2)}
-        {renderRow(actions[3], 3)}
+        {actions.slice(2).map((item, offset) => renderRow(item, offset + 2))}
       </div>
     </div>,
     document.body
   );
 }
+

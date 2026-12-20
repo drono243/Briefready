@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "lockedItems": [
+    {
+      "id": "item-1",
+      "label": "Menu page",
+      "topic": "pages",
+      "quote": "menu page"
+    },
+    {
+      "id": "item-2",
+      "label": "Contact form",
+      "topic": "features",
+      "quote": "contact form"
+    },
+    {
+      "id": "item-3",
+      "label": "Client supplies photos",
+      "topic": "assets",
+      "quote": "We will send the photos ourselves"
+    },
+    {
+      "id": "fu-n-reply-1-1",
+      "label": "No online ordering",
+      "topic": "features",
+      "quote": "no online ordering"
+    }
+  ],
+  "notAgreedTopics": ["Hosting", "Maintenance"],
+  "chatPreviewStart": "Here is what we have agreed for the website:\n- Menu page\n- Contact form\n- Client supplies photos\n- No online ordering\n\nNot agreed yet: Hosting, Maintenance",
+  "checkMessage": "Can you also add online ordering and a Hindi version?",
+  "partial": false,
+  "results": [
+    {
+      "id": "sc-1",
+      "ask": "Add online ordering",
+      "quote": "online ordering",
+      "start": 17,
+      "end": 32,
+      "verdict": "changes",
+      "relatedItemId": "fu-n-reply-1-1",
+      "lockedQuote": "no online ordering",
+      "lockedLabel": "No online ordering",
+      "topic": "features",
+      "reason": "This request contradicts the locked scope item excluding online ordering."
+    },
+    {
+      "id": "sc-2",
+      "ask": "Add a Hindi version",
+      "quote": "Hindi version",
+      "start": 39,
+      "end": 52,
+      "verdict": "new",
+      "relatedItemId": null,
+      "lockedQuote": null,
+      "lockedLabel": null,
+      "topic": "content",
+      "reason": "This is a new concrete addition not present in the locked scope."
+    }
+  ]
+}

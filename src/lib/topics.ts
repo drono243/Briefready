@@ -1,4 +1,9 @@
-import { DECISION_TOPICS, type DecisionTopic, type ReviewItem } from '../types/review.ts';
+import {
+  DECISION_TOPICS,
+  type DecisionTopic,
+  type ReviewConflict,
+  type ReviewItem,
+} from '../types/review.ts';
 
 export const BLOCKER_TOPICS: DecisionTopic[] = [
   'pages',
@@ -46,34 +51,56 @@ export interface TopicDecision {
   topic: DecisionTopic;
   name: string;
   state: TopicState;
-  stateLabel: 'Settled' | 'Vague' | 'Not mentioned';
+  stateLabel: 'Settled' | 'Vague' | 'Not mentioned' | 'Conflict';
   isBlocker: boolean;
+  hasConflict?: boolean;
 }
 
 export function isBlockerTopic(topic: DecisionTopic): boolean {
   return BLOCKER_SET.has(topic);
 }
 
-export function computeTopicDecisions(items: ReviewItem[]): TopicDecision[] {
+export function computeTopicDecisions(
+  items: ReviewItem[],
+  conflicts?: ReviewConflict[]
+): TopicDecision[] {
+  const openConflictTopics = new Set<DecisionTopic>(
+    (conflicts ?? []).filter((c) => c.status === 'open').map((c) => c.topic)
+  );
+
   return DECISION_TOPICS.map((topic) => {
     const related = items.filter((item) => item.topic === topic);
+    const hasConflict = openConflictTopics.has(topic);
     const hasUnclear = related.some((item) => item.status === 'unclear');
     const hasConfirmed = related.some((item) => item.status === 'confirmed');
-    const state: TopicState = hasUnclear ? 'vague' : hasConfirmed ? 'settled' : 'missing';
-    const stateLabel =
-      state === 'settled' ? 'Settled' : state === 'vague' ? 'Vague' : 'Not mentioned';
+    const state: TopicState = hasConflict
+      ? 'vague'
+      : hasUnclear
+        ? 'vague'
+        : hasConfirmed
+          ? 'settled'
+          : 'missing';
+    const stateLabel: TopicDecision['stateLabel'] = hasConflict
+      ? 'Conflict'
+      : state === 'settled'
+        ? 'Settled'
+        : state === 'vague'
+          ? 'Vague'
+          : 'Not mentioned';
     return {
       topic,
       name: DISPLAY_TOPIC_NAMES[topic],
       state,
       stateLabel,
       isBlocker: isBlockerTopic(topic),
+      hasConflict,
     };
   });
 }
 
 export interface VerdictSummary {
   blockerCount: number;
+  conflictCount: number;
   headline: string;
   support: string;
   statsLine: string;
@@ -84,7 +111,10 @@ export interface VerdictSummary {
   missingCount: number;
 }
 
-export function computeVerdict(decisions: TopicDecision[]): VerdictSummary {
+export function computeVerdict(
+  decisions: TopicDecision[],
+  openConflictCount = 0
+): VerdictSummary {
   const settledCount = decisions.filter((d) => d.state === 'settled').length;
   const vagueCount = decisions.filter((d) => d.state === 'vague').length;
   const missingCount = decisions.filter((d) => d.state === 'missing').length;
@@ -93,10 +123,15 @@ export function computeVerdict(decisions: TopicDecision[]): VerdictSummary {
   const blockers = decisions.filter((d) => d.isBlocker && d.state !== 'settled');
   const blockerCount = blockers.length;
   const names = blockers.map((b) => b.name.toLowerCase());
+  const conflictLabel =
+    openConflictCount === 1
+      ? '1 conflict to settle.'
+      : `${openConflictCount} conflicts to settle.`;
 
-  if (blockerCount === 0) {
+  if (blockerCount === 0 && openConflictCount === 0) {
     return {
       blockerCount: 0,
+      conflictCount: 0,
       headline: 'Ready to scope.',
       support: 'Scope, dates and budget are all stated. Check the vague wording before you quote.',
       statsLine,
@@ -108,13 +143,30 @@ export function computeVerdict(decisions: TopicDecision[]): VerdictSummary {
     };
   }
 
+  if (blockerCount === 0 && openConflictCount > 0) {
+    return {
+      blockerCount: 0,
+      conflictCount: openConflictCount,
+      headline: 'Nearly ready to quote.',
+      support: `${conflictLabel} Settle the conflicting lines before you quote.`,
+      statsLine,
+      ctaLabel: 'Show what blocks a quote',
+      ctaMode: 'blockers',
+      settledCount,
+      vagueCount,
+      missingCount,
+    };
+  }
+
   if (blockerCount <= 2) {
     const noun = blockerCount === 1 ? 'decision' : 'decisions';
     const listText = names.join(' and ');
+    const baseSupport = `${blockerCount} ${noun} still change your price or deadline: ${listText}.`;
     return {
       blockerCount,
+      conflictCount: openConflictCount,
       headline: 'Nearly ready to quote.',
-      support: `${blockerCount} ${noun} still change your price or deadline: ${listText}.`,
+      support: openConflictCount > 0 ? `${baseSupport} ${conflictLabel}` : baseSupport,
       statsLine,
       ctaLabel: 'Show what blocks a quote',
       ctaMode: 'blockers',
@@ -129,10 +181,12 @@ export function computeVerdict(decisions: TopicDecision[]): VerdictSummary {
     blockerCount === 3
       ? `${names[0]}, ${names[1]} and ${names[2]}.`
       : `${firstThree}, and more.`;
+  const baseSupport = `${blockerCount} decisions that set your price or deadline were never made: ${listText}`;
   return {
     blockerCount,
+    conflictCount: openConflictCount,
     headline: 'Too open to quote yet.',
-    support: `${blockerCount} decisions that set your price or deadline were never made: ${listText}`,
+    support: openConflictCount > 0 ? `${baseSupport} ${conflictLabel}` : baseSupport,
     statsLine,
     ctaLabel: 'Show what blocks a quote',
     ctaMode: 'blockers',

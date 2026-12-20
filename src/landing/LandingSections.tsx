@@ -3,6 +3,7 @@ import type { ThemeMode } from '../lib/theme.ts';
 import { ensureGsapRegistered, ScrollTrigger } from './gsapSetup.ts';
 import { LandingStory } from './LandingStory.tsx';
 import { LandingBento } from './LandingBento.tsx';
+import { LandingFollowup } from './LandingFollowup.tsx';
 import { LandingTrust } from './LandingTrust.tsx';
 import { LandingClosing } from './LandingClosing.tsx';
 
@@ -51,6 +52,7 @@ export function LandingSections({
     <div className="w-full">
       <LandingStory />
       <LandingBento />
+      <LandingFollowup />
       <LandingTrust />
       <LandingClosing
         theme={theme}

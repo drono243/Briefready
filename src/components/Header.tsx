@@ -7,6 +7,9 @@ interface HeaderProps {
   showNewRequest: boolean;
   onNewRequest: () => void;
   onOpenHowItDecides: () => void;
+  onOpenFollowupComposer?: () => void;
+  onOpenConflicts?: () => void;
+  onOpenScope?: () => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
   scrolled?: boolean;
@@ -14,7 +17,12 @@ interface HeaderProps {
   onTryIt?: () => void;
 }
 
-type SpySectionId = 'hero-intake' | 'how-it-works' | 'what-you-get' | 'trust';
+type SpySectionId =
+  | 'hero-intake'
+  | 'how-it-works'
+  | 'what-you-get'
+  | 'after-the-first-reply'
+  | 'trust';
 
 function MorphMenuIcon({ open }: { open: boolean }) {
   return (
@@ -33,7 +41,11 @@ function MorphMenuIcon({ open }: { open: boolean }) {
   );
 }
 
-function RowThumbnail({ kind }: { kind: 'try' | 'story' | 'bento' | 'trust' | 'rules' }) {
+function RowThumbnail({
+  kind,
+}: {
+  kind: 'try' | 'story' | 'bento' | 'followup' | 'conflicts' | 'scope' | 'trust' | 'rules';
+}) {
   if (kind === 'try') {
     return (
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -64,6 +76,47 @@ function RowThumbnail({ kind }: { kind: 'try' | 'story' | 'bento' | 'trust' | 'r
         <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
         <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
         <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
+      </svg>
+    );
+  }
+
+  if (kind === 'followup') {
+    return (
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect x="3" y="4" width="12" height="13" rx="2.5" stroke="currentColor" strokeWidth="1.5" opacity="0.55" />
+        <path
+          className="nav-thumb-line"
+          d="M5.5 9.5C6.8 8.3 8 8.3 9.2 9.5C10.4 10.7 11.4 10.7 12.5 9.5"
+          stroke="currentColor"
+          strokeWidth="1.3"
+          strokeLinecap="round"
+          opacity="0.7"
+        />
+        <rect x="9" y="7" width="12" height="13" rx="2.5" fill="var(--surface-sunk)" stroke="currentColor" strokeWidth="1.5" />
+        <path className="nav-thumb-line" d="M12 12H18" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        <path className="nav-thumb-line" d="M12 15.5H16.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (kind === 'conflicts') {
+    return (
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path className="nav-thumb-line" d="M4.5 7.5H11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        <path className="nav-thumb-line" d="M4.5 10.5H11" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+        <path className="nav-thumb-line" d="M13 13.5H19.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        <path className="nav-thumb-line" d="M13 16.5H19.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+        <path d="M11 9L13 15" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" opacity="0.6" />
+      </svg>
+    );
+  }
+
+  if (kind === 'scope') {
+    return (
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M8.5 10.5V8.5a3.5 3.5 0 0 1 7 0v2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        <rect x="6.5" y="10.5" width="11" height="7" rx="2" stroke="currentColor" strokeWidth="1.5" />
+        <path className="nav-thumb-line" d="M5.5 20.5H18.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
       </svg>
     );
   }
@@ -105,11 +158,36 @@ interface NavRowItem {
   id: string;
   label: string;
   description: string;
-  kind: 'try' | 'story' | 'bento' | 'trust' | 'rules';
+  kind: 'try' | 'story' | 'bento' | 'followup' | 'conflicts' | 'scope' | 'trust' | 'rules';
   href?: string;
   spyId?: SpySectionId;
   primary?: boolean;
 }
+
+export const NAV_FEATURE_ROWS: NavRowItem[] = [
+  {
+    id: 'row-followup',
+    label: 'Follow-up update',
+    description: 'Update the brief from a reply',
+    kind: 'followup',
+    href: '#after-the-first-reply',
+    spyId: 'after-the-first-reply',
+  },
+  {
+    id: 'row-conflicts',
+    label: 'Conflict warnings',
+    description: 'Catch requests that clash',
+    kind: 'conflicts',
+    href: '#tile-conflicts',
+  },
+  {
+    id: 'row-scope-lock',
+    label: 'Scope lock',
+    description: 'Lock it, then check changes',
+    kind: 'scope',
+    href: '#tile-scope-lock',
+  },
+];
 
 const NAV_ROWS: NavRowItem[] = [
   {
@@ -137,6 +215,7 @@ const NAV_ROWS: NavRowItem[] = [
     href: '#what-you-get',
     spyId: 'what-you-get',
   },
+  ...NAV_FEATURE_ROWS,
   {
     id: 'row-trust',
     label: 'Why you can trust it',
@@ -157,6 +236,9 @@ export function Header({
   showNewRequest,
   onNewRequest,
   onOpenHowItDecides,
+  onOpenFollowupComposer,
+  onOpenConflicts,
+  onOpenScope,
   theme,
   onToggleTheme,
   scrolled = false,
@@ -326,7 +408,13 @@ export function Header({
       return;
     }
 
-    const ids: SpySectionId[] = ['hero-intake', 'how-it-works', 'what-you-get', 'trust'];
+    const ids: SpySectionId[] = [
+      'hero-intake',
+      'how-it-works',
+      'what-you-get',
+      'after-the-first-reply',
+      'trust',
+    ];
     const elements = ids
       .map((id) => document.getElementById(id))
       .filter((el): el is HTMLElement => Boolean(el));
@@ -394,6 +482,33 @@ export function Header({
   const handleRowActivate = (row: NavRowItem) => {
     if (row.kind === 'rules') {
       closeMenu(false, () => onOpenHowItDecides());
+      return;
+    }
+
+    if (row.kind === 'followup') {
+      if (showNewRequest && onOpenFollowupComposer) {
+        closeMenu(false, () => onOpenFollowupComposer());
+      } else {
+        closeMenu(false, () => scrollToSectionId('after-the-first-reply'));
+      }
+      return;
+    }
+
+    if (row.kind === 'conflicts') {
+      if (onOpenConflicts) {
+        closeMenu(false, () => onOpenConflicts());
+      } else {
+        closeMenu(false, () => scrollToSectionId('tile-conflicts'));
+      }
+      return;
+    }
+
+    if (row.kind === 'scope') {
+      if (onOpenScope) {
+        closeMenu(false, () => onOpenScope());
+      } else {
+        closeMenu(false, () => scrollToSectionId('tile-scope-lock'));
+      }
       return;
     }
 

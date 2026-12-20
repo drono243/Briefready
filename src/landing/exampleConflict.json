@@ -1,0 +1,42 @@
+{
+  "requestText": "We want a simple site, just a landing page, but customers should be able to create accounts, pay online and chat with support. Launch before Diwali. Keep it minimal but premium.",
+  "conflict": {
+    "id": "conflict-1",
+    "kind": "scope",
+    "topic": "pages",
+    "a": {
+      "sourceId": "request",
+      "start": 23,
+      "end": 42,
+      "quote": "just a landing page"
+    },
+    "b": {
+      "sourceId": "request",
+      "start": 76,
+      "end": 125,
+      "quote": "create accounts, pay online and chat with support"
+    },
+    "reason": "A single landing page usually does not include user accounts, online payments, and support chat infrastructure.",
+    "questionId": "q-conflict-1",
+    "status": "open",
+    "previousItemStatuses": {
+      "item-1": "confirmed",
+      "item-3": "confirmed",
+      "item-4": "confirmed",
+      "item-5": "confirmed"
+    }
+  },
+  "question": {
+    "id": "q-conflict-1",
+    "text": "You mentioned “just a landing page” and also “create accounts, pay online and chat with support”. Which should we plan for?",
+    "priority": 1,
+    "topic": "pages",
+    "itemIds": [
+      "item-1",
+      "item-3",
+      "item-4",
+      "item-5"
+    ],
+    "fromConflict": true
+  }
+}

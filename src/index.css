@@ -250,6 +250,45 @@ html.theme-transition *::after {
   outline: 1px solid var(--line-strong);
 }
 
+.mark-conflict {
+  background-color: var(--mark-unclear);
+  background-image:
+    linear-gradient(to right, var(--mark-underline), var(--mark-underline)),
+    linear-gradient(to right, var(--mark-underline), var(--mark-underline));
+  background-repeat: no-repeat;
+  background-position: 0 calc(100% - 3px), 0 100%;
+  background-size: 100% 1px, 100% 1px;
+  padding: 1px 3px 5px 3px;
+  border-radius: 4px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  transition: opacity 200ms ease-out, background-color 200ms ease-out;
+}
+
+.mark-conflict[data-active="true"] {
+  outline: 1px solid var(--text);
+  outline-offset: 1px;
+}
+
+.conflict-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text);
+  background-color: var(--surface-sunk);
+  border: 1px solid var(--line-strong);
+  border-radius: 9999px;
+  padding: 0 5px;
+  margin-left: 3px;
+  vertical-align: super;
+  user-select: none;
+}
+
 .mark-dimmed {
   opacity: 0.28;
   background-color: transparent;

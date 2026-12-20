@@ -46,6 +46,48 @@ export const TOPIC_LABELS: Record<DecisionTopic, string> = {
   'definition of done': 'Definition of done',
 };
 
+export type ReviewSourceKind = 'request' | 'reply';
+
+export interface ReviewSource {
+  id: string;
+  kind: ReviewSourceKind;
+  label: string;
+  text: string;
+  addedAt: number;
+}
+
+export interface ItemHistoryEntry {
+  at: number;
+  from: ItemStatus | null;
+  to: ItemStatus;
+  sourceId: string;
+  quote: string | null;
+  by: 'model' | 'user';
+}
+
+export type ConflictKind = 'scope' | 'value' | 'exclusion';
+
+export type ConflictStatus = 'open' | 'resolved' | 'dismissed';
+
+export interface ConflictSide {
+  sourceId: string;
+  start: number;
+  end: number;
+  quote: string;
+}
+
+export interface ReviewConflict {
+  id: string;
+  kind: ConflictKind;
+  topic: DecisionTopic;
+  a: ConflictSide;
+  b: ConflictSide;
+  reason: string;
+  questionId: string;
+  status: ConflictStatus;
+  previousItemStatuses?: Record<string, ItemStatus>;
+}
+
 export interface ReviewItem {
   id: string;
   status: ItemStatus;
@@ -58,6 +100,10 @@ export interface ReviewItem {
   topic: DecisionTopic;
   origin: ItemOrigin;
   edited?: boolean;
+  sourceId?: string;
+  history?: ItemHistoryEntry[];
+  conflictId?: string;
+  resolvedByUser?: boolean;
 }
 
 export interface ReviewQuestion {
@@ -66,12 +112,131 @@ export interface ReviewQuestion {
   priority: 1 | 2 | 3;
   topic: DecisionTopic;
   itemIds: string[];
+  fromConflict?: boolean;
 }
 
 export interface ReviewResult {
   requestText: string;
   items: ReviewItem[];
   questions: ReviewQuestion[];
+  partial: boolean;
+  partialReason?: string;
+  sources?: ReviewSource[];
+  conflicts?: ReviewConflict[];
+  scope?: ReviewScope;
+}
+
+export interface ScopeLockedItem {
+  id: string;
+  label: string;
+  topic: DecisionTopic;
+  quote: string | null;
+  sourceId: string;
+}
+
+export interface ScopeVersion {
+  version: number;
+  lockedAt: number;
+  items: ScopeLockedItem[];
+  notAgreed: DecisionTopic[];
+  message: string;
+  clientConfirmedAt: number | null;
+}
+
+export interface ScopePendingItem {
+  label: string;
+  topic: DecisionTopic;
+  quote: string;
+  sourceText: string;
+}
+
+export interface ReviewScope {
+  versions: ScopeVersion[];
+  pending: ScopePendingItem[];
+}
+
+export type ScopeCheckVerdict = 'inside' | 'new' | 'changes' | 'unclear';
+
+export interface ScopeCheckItem {
+  id: string;
+  ask: string;
+  quote: string;
+  start: number;
+  end: number;
+  verdict: ScopeCheckVerdict;
+  relatedItemId: string | null;
+  lockedQuote?: string | null;
+  lockedLabel?: string | null;
+  topic: DecisionTopic;
+  reason: string;
+}
+
+export interface ScopeCheckResponse {
+  items: ScopeCheckItem[];
+  droppedCount: number;
+  partial: boolean;
+  partialReason?: string;
+}
+
+export interface LastScopeCheckState {
+  newText: string;
+  version: number;
+  checkedAt: number;
+  items: ScopeCheckItem[];
+  leftOutIds: string[];
+  partial: boolean;
+  partialReason?: string;
+}
+
+export interface FollowupProposedUpdate {
+  id: string;
+  kind: 'update';
+  itemId: string;
+  label: string;
+  topic: DecisionTopic;
+  fromStatus: ItemStatus;
+  toStatus: 'confirmed' | 'unclear';
+  quote: string;
+  start: number;
+  end: number;
+  oldQuote: string | null;
+  oldSourceId: string;
+  reason: string;
+  isContradiction: boolean;
+  sourceId: string;
+}
+
+export interface FollowupProposedNewItem {
+  id: string;
+  kind: 'new';
+  status: 'confirmed' | 'unclear';
+  category: string;
+  label: string;
+  topic: DecisionTopic;
+  quote: string;
+  start: number;
+  end: number;
+  reason: string;
+  sourceId: string;
+}
+
+export type FollowupProposal = FollowupProposedUpdate | FollowupProposedNewItem;
+
+export interface FollowupResponse {
+  updates: FollowupProposedUpdate[];
+  newItems: FollowupProposedNewItem[];
+  conflicts?: ReviewConflict[];
+  droppedCount: number;
+  partial: boolean;
+  partialReason?: string;
+}
+
+export interface PendingFollowupState {
+  sourceId: string;
+  sourceLabel: string;
+  proposals: FollowupProposal[];
+  conflicts?: ReviewConflict[];
+  droppedCount: number;
   partial: boolean;
   partialReason?: string;
 }
@@ -127,6 +292,12 @@ export interface AppConfig {
 export const MAX_REQUEST_CHARS = 12000;
 export const MAX_REQUEST_LENGTH = MAX_REQUEST_CHARS;
 export const MIN_REQUEST_LENGTH = 20;
+export const MAX_REPLIES = 6;
+export const MAX_REPLY_CHARS = 6000;
+export const MAX_FOLLOWUP_ITEMS = 60;
+export const MAX_SCOPE_VERSIONS = 5;
+export const MAX_SCOPE_CHECK_CHARS = 6000;
+export const MAX_SCOPE_LOCKED_ITEMS = 60;
 
 export const ALLOWED_FILE_EXTENSIONS = ['.pdf', '.docx', '.xlsx', '.pptx'] as const;
 

@@ -6,6 +6,7 @@ interface VerdictTileProps {
   partial: boolean;
   isRerunning?: boolean;
   questionCount?: number;
+  latestReplyLabel?: string | null;
   onOpenAsk?: () => void;
   onPrimaryAction: () => void;
   onRunAgain: () => void;
@@ -17,6 +18,7 @@ export function VerdictTile({
   partial,
   isRerunning = false,
   questionCount = 0,
+  latestReplyLabel = null,
   onOpenAsk,
   onPrimaryAction,
   onRunAgain,
@@ -44,6 +46,7 @@ export function VerdictTile({
           </p>
           <p className="mt-3 text-[13px] leading-[20px] text-ink-3">
             {verdict.statsLine}
+            {latestReplyLabel ? ` \u00B7 Updated with ${latestReplyLabel}` : ''}
           </p>
         </div>
 

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import type { ReviewItem } from '../types/review.ts';
+import type { ReviewConflict, ReviewItem, ReviewSource } from '../types/review.ts';
+import { getSourceLabel } from '../lib/followup.ts';
 import {
   DEFAULT_BRIEF_TITLE,
   buildBriefFields,
@@ -15,7 +16,9 @@ import { CheckSmallIcon, CopyIcon, DownloadIcon, PlusIcon, TrashIcon } from './P
 
 interface BriefPanelProps {
   requestText: string;
+  sources?: ReviewSource[];
   items: ReviewItem[];
+  conflicts?: ReviewConflict[];
   title: string;
   onTitleChange: (title: string) => void;
   overrides: BriefOverrides;
@@ -95,7 +98,9 @@ async function writeClipboard(value: string): Promise<boolean> {
 
 export function BriefPanel({
   requestText,
+  sources,
   items,
+  conflicts,
   title,
   onTitleChange,
   overrides,
@@ -116,8 +121,8 @@ export function BriefPanel({
   const downloadTimerRef = useRef<number | null>(null);
   const fallbackRef = useRef<HTMLTextAreaElement>(null);
 
-  const fields = useMemo(() => buildBriefFields(items), [items]);
-  const tbcSummary = useMemo(() => buildToBeConfirmedSummary(items), [items]);
+  const fields = useMemo(() => buildBriefFields(items, conflicts), [items, conflicts]);
+  const tbcSummary = useMemo(() => buildToBeConfirmedSummary(items, conflicts), [items, conflicts]);
 
   const titleIsEdited = title !== DEFAULT_BRIEF_TITLE;
 
@@ -405,27 +410,50 @@ export function BriefPanel({
                   }`}
                 />
 
-                {!isOverridden && field.hasConfirmed && field.supportingQuotes.length > 0 && (
+                {!isOverridden && field.hasConfirmed && field.supportingQuoteRefs.length > 0 && (
                   <div className="space-y-1">
-                    {field.supportingQuotes.map((quote) => (
+                    {field.supportingQuoteRefs.map((ref) => (
                       <p
-                        key={quote}
+                        key={`${ref.sourceId}-${ref.quote}`}
                         className="text-[13px] leading-[19px] text-ink-3"
                       >
-                        &ldquo;{quote}&rdquo;
+                        &ldquo;{ref.quote}&rdquo;
+                        {ref.sourceId !== 'request' && (
+                          <span className="ml-1.5 text-[12px] text-ink-3">
+                            ({getSourceLabel(ref.sourceId, sources)})
+                          </span>
+                        )}
                       </p>
                     ))}
                   </div>
                 )}
 
-                {!isOverridden && !field.hasConfirmed && field.unclearLines.length > 0 && (
+                {!isOverridden && field.hasConflict && field.conflictLines && field.conflictLines.length > 0 && (
                   <div className="space-y-1">
-                    {field.unclearLines.map((line) => (
+                    {field.conflictLines.map((line, idx) => (
                       <p
-                        key={line}
+                        key={`conflict-${field.key}-${idx}`}
                         className="text-[13px] leading-[19px] text-ink-2"
                       >
                         {line}
+                      </p>
+                    ))}
+                  </div>
+                )}
+
+                {!isOverridden && !field.hasConfirmed && !field.hasConflict && field.unclearQuoteRefs.length > 0 && (
+                  <div className="space-y-1">
+                    {field.unclearQuoteRefs.map((ref) => (
+                      <p
+                        key={`${ref.sourceId}-${ref.quote}`}
+                        className="text-[13px] leading-[19px] text-ink-2"
+                      >
+                        Client said: &ldquo;{ref.quote}&rdquo;, which needs clarifying
+                        {ref.sourceId !== 'request' && (
+                          <span className="ml-1.5 text-[12px] text-ink-3">
+                            ({getSourceLabel(ref.sourceId, sources)})
+                          </span>
+                        )}
                       </p>
                     ))}
                   </div>
@@ -465,7 +493,11 @@ export function BriefPanel({
                     <span className="text-ink truncate">{entry.name}</span>
                   </span>
                   <span className="text-[13px] leading-[18px] text-ink-3 shrink-0">
-                    {entry.state === 'unclear' ? 'Unclear' : 'Not mentioned'}
+                    {entry.state === 'conflict'
+                      ? 'Conflict'
+                      : entry.state === 'unclear'
+                        ? 'Unclear'
+                        : 'Not mentioned'}
                   </span>
                 </li>
               ))}

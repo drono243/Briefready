@@ -11,6 +11,7 @@ export interface AskQuestionState {
   itemIds: string[];
   selected: boolean;
   edited?: boolean;
+  fromConflict?: boolean;
 }
 
 export const PRIORITY_META: Record<1 | 2 | 3, { code: string; title: string; subtitle: string }> = {
@@ -32,7 +33,9 @@ export function initAskQuestions(questions: ReviewQuestion[]): AskQuestionState[
   let selectedCount = 0;
 
   return sorted.map((q) => {
-    const canSelect = (q.priority === 1 || q.priority === 2) && selectedCount < MAX_INITIAL_SELECTED;
+    const canSelect =
+      q.fromConflict ||
+      ((q.priority === 1 || q.priority === 2) && selectedCount < MAX_INITIAL_SELECTED);
     if (canSelect) selectedCount++;
     return {
       id: q.id,
@@ -41,6 +44,7 @@ export function initAskQuestions(questions: ReviewQuestion[]): AskQuestionState[
       topic: q.topic,
       itemIds: q.itemIds,
       selected: canSelect,
+      ...(q.fromConflict ? { fromConflict: true } : {}),
     };
   });
 }
@@ -50,6 +54,7 @@ export function initAskQuestions(questions: ReviewQuestion[]): AskQuestionState[
  */
 export function isQuestionResolved(question: AskQuestionState, items: ReviewItem[]): boolean {
   if (items.length === 0) return false;
+  if (question.fromConflict) return false;
 
   if (question.itemIds.length > 0) {
     const linked = items.filter((item) => question.itemIds.includes(item.id));

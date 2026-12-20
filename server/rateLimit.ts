@@ -117,13 +117,18 @@ export function checkHealthRateLimit(ip: string): RateLimitDecision {
 /**
  * Checks per-IP minute (12), per-IP hour (60), global daily cap (DAILY_REVIEW_CAP),
  * and per-IP concurrency (max 2 in flight). Records usage atomically when allowed.
+ * `units` scales quota usage for larger payloads (e.g. per 6,000 characters).
  * Note: in-memory state is per server instance.
  */
-export function acquireReviewLimit(ip: string): {
+export function acquireReviewLimit(
+  ip: string,
+  units = 1
+): {
   decision: RateLimitDecision;
   release: () => void;
 } {
   const noop = () => {};
+  const safeUnits = Math.max(1, Math.min(20, Math.floor(units) || 1));
   const now = Date.now();
   const key = ip || 'unknown';
 
@@ -134,7 +139,7 @@ export function acquireReviewLimit(ip: string): {
   }
 
   // 1. Check global daily cap.
-  if (dailyCount >= getDailyReviewCap()) {
+  if (dailyCount + safeUnits > getDailyReviewCap()) {
     return {
       decision: {
         allowed: false,
@@ -161,12 +166,13 @@ export function acquireReviewLimit(ip: string): {
   // 3. Check minute and hour sliding windows without consuming if either rejects.
   const minCutoff = now - MINUTE_WINDOW_MS;
   const minRecent = (minuteStore.get(key) ?? []).filter((ts) => ts > minCutoff);
-  if (minRecent.length >= MINUTE_MAX) {
+  if (minRecent.length + safeUnits > MINUTE_MAX) {
     minuteStore.set(key, minRecent);
+    const oldest = minRecent[0] ?? now;
     return {
       decision: {
         allowed: false,
-        retryAfterSeconds: Math.max(1, Math.ceil((minRecent[0] + MINUTE_WINDOW_MS - now) / 1000)),
+        retryAfterSeconds: Math.max(1, Math.ceil((oldest + MINUTE_WINDOW_MS - now) / 1000)),
         code: 'RATE_LIMITED',
       },
       release: noop,
@@ -175,12 +181,13 @@ export function acquireReviewLimit(ip: string): {
 
   const hourCutoff = now - HOUR_WINDOW_MS;
   const hourRecent = (hourStore.get(key) ?? []).filter((ts) => ts > hourCutoff);
-  if (hourRecent.length >= HOUR_MAX) {
+  if (hourRecent.length + safeUnits > HOUR_MAX) {
     hourStore.set(key, hourRecent);
+    const oldest = hourRecent[0] ?? now;
     return {
       decision: {
         allowed: false,
-        retryAfterSeconds: Math.max(1, Math.ceil((hourRecent[0] + HOUR_WINDOW_MS - now) / 1000)),
+        retryAfterSeconds: Math.max(1, Math.ceil((oldest + HOUR_WINDOW_MS - now) / 1000)),
         code: 'RATE_LIMITED',
       },
       release: noop,
@@ -188,11 +195,13 @@ export function acquireReviewLimit(ip: string): {
   }
 
   // Record counters now that all limits passed.
-  minRecent.push(now);
-  hourRecent.push(now);
+  for (let i = 0; i < safeUnits; i++) {
+    minRecent.push(now);
+    hourRecent.push(now);
+  }
   minuteStore.set(key, minRecent);
   hourStore.set(key, hourRecent);
-  dailyCount += 1;
+  dailyCount += safeUnits;
   inFlightStore.set(key, activeCount + 1);
 
   let released = false;

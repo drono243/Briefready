@@ -4,11 +4,16 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
+  MAX_REPLIES,
+  MAX_REPLY_CHARS,
   MAX_REQUEST_CHARS,
+  MAX_SCOPE_CHECK_CHARS,
   MIN_REQUEST_LENGTH,
 } from './src/types/review.ts';
 import {
+  FollowupRequestBodySchema,
   ReviewRequestBodySchema,
+  ScopeCheckRequestBodySchema,
   sanitizePlainText,
 } from './src/lib/schemas.ts';
 import {
@@ -16,7 +21,9 @@ import {
   checkGeminiHealth,
   getFileModelName,
   getReviewModelName,
+  runFollowupPipeline,
   runReviewPipeline,
+  runScopeCheckPipeline,
 } from './server/gemini.ts';
 import {
   acquireReviewLimit,
@@ -208,34 +215,39 @@ app.use('/api', (req: ApiRequest, res: Response, next: NextFunction) => {
   next();
 });
 
-// Enforce JSON Content-Type strictly on POST /api/review before body parsing.
-app.use('/api/review', (req: ApiRequest, res: Response, next: NextFunction) => {
-  if (req.method === 'POST') {
-    const contentType = req.headers['content-type'] ?? '';
-    const mediaType = contentType.split(';')[0]?.trim().toLowerCase();
-    if (mediaType !== 'application/json') {
-      const requestId = req.requestId ?? crypto.randomUUID();
-      logApiEvent({
-        requestId,
-        route: '/api/review',
-        status: 415,
-        durationMs: Date.now() - (req.startTimeMs ?? Date.now()),
-        inputLength: 0,
-        ipHash: hashClientIp(getClientIp(req)),
-        errorClass: 'UnsupportedMediaTypeError',
-      });
-      res.status(415).json({
-        error: 'Content-Type must be application/json.',
-        code: 'UNSUPPORTED_MEDIA_TYPE',
-        requestId,
-      });
-      return;
+// Enforce JSON Content-Type strictly on POST /api/review, /api/followup, and /api/scope-check before body parsing.
+for (const apiPath of ['/api/review', '/api/followup', '/api/scope-check'] as const) {
+  app.use(apiPath, (req: ApiRequest, res: Response, next: NextFunction) => {
+    if (req.method === 'POST') {
+      const contentType = req.headers['content-type'] ?? '';
+      const mediaType = contentType.split(';')[0]?.trim().toLowerCase();
+      if (mediaType !== 'application/json') {
+        const requestId = req.requestId ?? crypto.randomUUID();
+        logApiEvent({
+          requestId,
+          route: apiPath,
+          status: 415,
+          durationMs: Date.now() - (req.startTimeMs ?? Date.now()),
+          inputLength: 0,
+          ipHash: hashClientIp(getClientIp(req)),
+          errorClass: 'UnsupportedMediaTypeError',
+        });
+        res.status(415).json({
+          error: 'Content-Type must be application/json.',
+          code: 'UNSUPPORTED_MEDIA_TYPE',
+          requestId,
+        });
+        return;
+      }
     }
-  }
-  next();
-});
+    next();
+  });
+}
 
-// Strictly cap JSON payloads at 64 KB.
+// Allow up to 128 KB strictly on /api/followup (original + up to 6 replies + new reply + 60 compact items).
+app.use('/api/followup', express.json({ limit: '128kb', strict: true }));
+
+// Strictly cap JSON payloads at 64 KB on all other routes including /api/review.
 app.use(express.json({ limit: '64kb', strict: true }));
 
 // Catch body-parser errors (413 oversized, 400 malformed JSON) cleanly with no stack traces.
@@ -515,6 +527,373 @@ app.post('/api/review', async (req: ApiRequest, res: Response) => {
     if (!res.headersSent) {
       res.status(500).json({
         error: 'Could not review this request right now. Please try again.',
+        code: 'SERVER_ERROR',
+        requestId,
+      });
+    }
+  } finally {
+    release();
+  }
+});
+
+app.post('/api/followup', async (req: ApiRequest, res: Response) => {
+  const requestId = req.requestId ?? crypto.randomUUID();
+  const startMs = req.startTimeMs ?? Date.now();
+  const ip = getClientIp(req);
+  const ipHash = hashClientIp(ip);
+
+  const parsedBody = FollowupRequestBodySchema.safeParse(req.body);
+  if (!parsedBody.success) {
+    logApiEvent({
+      requestId,
+      route: '/api/followup',
+      status: 400,
+      durationMs: Date.now() - startMs,
+      inputLength: 0,
+      ipHash,
+      errorClass: 'SchemaValidationError',
+    });
+    res.status(400).json({
+      error: 'Follow-up payload is invalid.',
+      code: 'INVALID_BODY',
+      requestId,
+    });
+    return;
+  }
+
+  const originalText = sanitizePlainText(parsedBody.data.originalText).trim();
+  const newText = sanitizePlainText(parsedBody.data.newText).trim();
+  const replies = parsedBody.data.replies.map((r) => sanitizePlainText(r).trim());
+  const items = parsedBody.data.items.map((item) => ({
+    ...item,
+    label: sanitizePlainText(item.label).trim(),
+    quote: item.quote !== null ? sanitizePlainText(item.quote).trim() || null : null,
+  }));
+  const inputLength = newText.length;
+
+  if (!newText) {
+    logApiEvent({
+      requestId,
+      route: '/api/followup',
+      status: 400,
+      durationMs: Date.now() - startMs,
+      inputLength: 0,
+      ipHash,
+      errorClass: 'EmptyInputError',
+    });
+    res.status(400).json({
+      error: 'Paste the client reply before comparing it with the brief.',
+      code: 'EMPTY',
+      requestId,
+    });
+    return;
+  }
+
+  if (newText.length > MAX_REPLY_CHARS) {
+    logApiEvent({
+      requestId,
+      route: '/api/followup',
+      status: 400,
+      durationMs: Date.now() - startMs,
+      inputLength,
+      ipHash,
+      errorClass: 'TooLongError',
+    });
+    res.status(400).json({
+      error: `Shorten the reply to ${MAX_REPLY_CHARS.toLocaleString('en-US')} characters or fewer (currently ${newText.length.toLocaleString('en-US')}).`,
+      code: 'TOO_LONG',
+      requestId,
+    });
+    return;
+  }
+
+  if (replies.length >= MAX_REPLIES) {
+    logApiEvent({
+      requestId,
+      route: '/api/followup',
+      status: 400,
+      durationMs: Date.now() - startMs,
+      inputLength,
+      ipHash,
+      errorClass: 'TooManyRepliesError',
+    });
+    res.status(400).json({
+      error: `You can add up to ${MAX_REPLIES} client replies per request.`,
+      code: 'TOO_MANY_REPLIES',
+      requestId,
+    });
+    return;
+  }
+
+  if (
+    originalText.length > MAX_REQUEST_CHARS ||
+    replies.some((r) => r.length > MAX_REPLY_CHARS)
+  ) {
+    logApiEvent({
+      requestId,
+      route: '/api/followup',
+      status: 400,
+      durationMs: Date.now() - startMs,
+      inputLength,
+      ipHash,
+      errorClass: 'TooLongError',
+    });
+    res.status(400).json({
+      error: 'One of the previous messages exceeds the character limit.',
+      code: 'TOO_LONG',
+      requestId,
+    });
+    return;
+  }
+
+  // Count rate limits per 6,000 characters across the full comparison payload.
+  const totalChars =
+    originalText.length + newText.length + replies.reduce((sum, r) => sum + r.length, 0);
+  const rateUnits = Math.max(1, Math.ceil(totalChars / MAX_REPLY_CHARS));
+
+  const { decision, release } = acquireReviewLimit(ip, rateUnits);
+  if (!decision.allowed) {
+    res.setHeader('Retry-After', String(decision.retryAfterSeconds));
+    const isDaily = decision.code === 'DAILY_LIMIT';
+    logApiEvent({
+      requestId,
+      route: '/api/followup',
+      status: 429,
+      durationMs: Date.now() - startMs,
+      inputLength,
+      ipHash,
+      errorClass: isDaily ? 'DailyCapError' : 'RateLimitError',
+    });
+    res.status(429).json({
+      error: isDaily
+        ? 'The review service has reached its daily limit. Please try again later.'
+        : `Too many reviews right now. Please try again in ${decision.retryAfterSeconds} seconds.`,
+      code: decision.code,
+      retryAfterSeconds: decision.retryAfterSeconds,
+      requestId,
+    });
+    return;
+  }
+
+  const nextSourceId = `reply-${replies.length + 1}`;
+  try {
+    const result = await runFollowupPipeline({
+      originalText,
+      newText,
+      sourceId: nextSourceId,
+      items,
+      replies,
+    });
+    logApiEvent({
+      requestId,
+      route: '/api/followup',
+      status: 200,
+      durationMs: Date.now() - startMs,
+      inputLength,
+      ipHash,
+    });
+    res.json(result);
+  } catch (err) {
+    if (err instanceof DelimiterCollisionError) {
+      logApiEvent({
+        requestId,
+        route: '/api/followup',
+        status: 400,
+        durationMs: Date.now() - startMs,
+        inputLength,
+        ipHash,
+        errorClass: err.name,
+      });
+      res.status(400).json({
+        error: 'This reply contains a reserved marker and could not be checked.',
+        code: 'INVALID_INPUT',
+        requestId,
+      });
+      return;
+    }
+
+    const errorClass = err instanceof Error ? err.name : 'UnknownError';
+    logApiEvent({
+      requestId,
+      route: '/api/followup',
+      status: 500,
+      durationMs: Date.now() - startMs,
+      inputLength,
+      ipHash,
+      errorClass,
+    });
+    if (!res.headersSent) {
+      res.status(500).json({
+        error: 'Could not compare this reply right now. Please try again.',
+        code: 'SERVER_ERROR',
+        requestId,
+      });
+    }
+  } finally {
+    release();
+  }
+});
+
+app.post('/api/scope-check', async (req: ApiRequest, res: Response) => {
+  const requestId = req.requestId ?? crypto.randomUUID();
+  const startMs = req.startTimeMs ?? Date.now();
+  const ip = getClientIp(req);
+  const ipHash = hashClientIp(ip);
+
+  const parsedBody = ScopeCheckRequestBodySchema.safeParse(req.body);
+  if (!parsedBody.success) {
+    logApiEvent({
+      requestId,
+      route: '/api/scope-check',
+      status: 400,
+      durationMs: Date.now() - startMs,
+      inputLength: 0,
+      ipHash,
+      errorClass: 'SchemaValidationError',
+    });
+    res.status(400).json({
+      error: 'Scope check payload is invalid.',
+      code: 'INVALID_BODY',
+      requestId,
+    });
+    return;
+  }
+
+  const newText = sanitizePlainText(parsedBody.data.newText).trim();
+  const lockedItems = parsedBody.data.lockedItems.map((item) => ({
+    ...item,
+    label: sanitizePlainText(item.label).trim(),
+    quote: item.quote !== null ? sanitizePlainText(item.quote).trim() || null : null,
+  }));
+  const inputLength = newText.length;
+
+  if (!newText) {
+    logApiEvent({
+      requestId,
+      route: '/api/scope-check',
+      status: 400,
+      durationMs: Date.now() - startMs,
+      inputLength: 0,
+      ipHash,
+      errorClass: 'EmptyInputError',
+    });
+    res.status(400).json({
+      error: 'Paste a message from the client before checking against scope.',
+      code: 'EMPTY',
+      requestId,
+    });
+    return;
+  }
+
+  if (newText.length > MAX_SCOPE_CHECK_CHARS) {
+    logApiEvent({
+      requestId,
+      route: '/api/scope-check',
+      status: 400,
+      durationMs: Date.now() - startMs,
+      inputLength,
+      ipHash,
+      errorClass: 'TooLongError',
+    });
+    res.status(400).json({
+      error: `Shorten the message to ${MAX_SCOPE_CHECK_CHARS.toLocaleString('en-US')} characters or fewer (currently ${newText.length.toLocaleString('en-US')}).`,
+      code: 'TOO_LONG',
+      requestId,
+    });
+    return;
+  }
+
+  if (lockedItems.length === 0) {
+    logApiEvent({
+      requestId,
+      route: '/api/scope-check',
+      status: 400,
+      durationMs: Date.now() - startMs,
+      inputLength,
+      ipHash,
+      errorClass: 'NoLockedScopeError',
+    });
+    res.status(400).json({
+      error: 'Lock the scope first. Then you can check any new request against it.',
+      code: 'NO_LOCKED_SCOPE',
+      requestId,
+    });
+    return;
+  }
+
+  // Count rate limits per 6,000 characters.
+  const totalChars =
+    newText.length +
+    lockedItems.reduce((sum, item) => sum + item.label.length + (item.quote?.length ?? 0), 0);
+  const rateUnits = Math.max(1, Math.ceil(totalChars / MAX_SCOPE_CHECK_CHARS));
+
+  const { decision, release } = acquireReviewLimit(ip, rateUnits);
+  if (!decision.allowed) {
+    res.setHeader('Retry-After', String(decision.retryAfterSeconds));
+    const isDaily = decision.code === 'DAILY_LIMIT';
+    logApiEvent({
+      requestId,
+      route: '/api/scope-check',
+      status: 429,
+      durationMs: Date.now() - startMs,
+      inputLength,
+      ipHash,
+      errorClass: isDaily ? 'DailyCapError' : 'RateLimitError',
+    });
+    res.status(429).json({
+      error: isDaily
+        ? 'The review service has reached its daily limit. Please try again later.'
+        : `Too many reviews right now. Please try again in ${decision.retryAfterSeconds} seconds.`,
+      code: decision.code,
+      retryAfterSeconds: decision.retryAfterSeconds,
+      requestId,
+    });
+    return;
+  }
+
+  try {
+    const result = await runScopeCheckPipeline({ newText, lockedItems });
+    logApiEvent({
+      requestId,
+      route: '/api/scope-check',
+      status: 200,
+      durationMs: Date.now() - startMs,
+      inputLength,
+      ipHash,
+    });
+    res.json(result);
+  } catch (err) {
+    if (err instanceof DelimiterCollisionError) {
+      logApiEvent({
+        requestId,
+        route: '/api/scope-check',
+        status: 400,
+        durationMs: Date.now() - startMs,
+        inputLength,
+        ipHash,
+        errorClass: err.name,
+      });
+      res.status(400).json({
+        error: 'This message contains a reserved marker and could not be checked.',
+        code: 'INVALID_INPUT',
+        requestId,
+      });
+      return;
+    }
+
+    const errorClass = err instanceof Error ? err.name : 'UnknownError';
+    logApiEvent({
+      requestId,
+      route: '/api/scope-check',
+      status: 500,
+      durationMs: Date.now() - startMs,
+      inputLength,
+      ipHash,
+      errorClass,
+    });
+    if (!res.headersSent) {
+      res.status(500).json({
+        error: 'Could not check this message against the locked scope right now. Please try again.',
         code: 'SERVER_ERROR',
         requestId,
       });

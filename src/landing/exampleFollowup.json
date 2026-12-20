@@ -1,0 +1,57 @@
+{
+  "originalText": "Hi! Need a modern website for my bakery with a menu page and a contact form. We will send the photos ourselves. Would like it live ASAP, budget is around 40k.",
+  "replyText": "Budget is 40,000 rupees. We need it live by 15 January 2027. Just the menu page and the contact form, no online ordering.",
+  "partial": false,
+  "droppedCount": 0,
+  "updates": [
+    {
+      "id": "fu-u-reply-1-1",
+      "kind": "update",
+      "itemId": "item-8",
+      "label": "Budget is around 40k",
+      "topic": "budget",
+      "fromStatus": "unclear",
+      "toStatus": "confirmed",
+      "quote": "Budget is 40,000 rupees.",
+      "start": 0,
+      "end": 24,
+      "oldQuote": "budget is around 40k",
+      "oldSourceId": "request",
+      "reason": "The client confirmed the exact budget amount.",
+      "isContradiction": false,
+      "sourceId": "reply-1"
+    },
+    {
+      "id": "fu-u-reply-1-2",
+      "kind": "update",
+      "itemId": "item-7",
+      "label": "ASAP",
+      "topic": "timeline",
+      "fromStatus": "unclear",
+      "toStatus": "confirmed",
+      "quote": "We need it live by 15 January 2027.",
+      "start": 25,
+      "end": 60,
+      "oldQuote": "ASAP",
+      "oldSourceId": "request",
+      "reason": "The client provided a specific launch date instead of ASAP.",
+      "isContradiction": false,
+      "sourceId": "reply-1"
+    }
+  ],
+  "newItems": [
+    {
+      "id": "fu-n-reply-1-1",
+      "kind": "new",
+      "status": "confirmed",
+      "category": "Scope",
+      "label": "No online ordering",
+      "topic": "features",
+      "quote": "no online ordering",
+      "start": 102,
+      "end": 120,
+      "reason": "Client explicitly stated online ordering is excluded.",
+      "sourceId": "reply-1"
+    }
+  ]
+}

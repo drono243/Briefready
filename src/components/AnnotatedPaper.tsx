@@ -1,13 +1,33 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { DecisionTopic, ReviewItem } from '../types/review.ts';
+import type {
+  DecisionTopic,
+  ReviewConflict,
+  ReviewItem,
+  ReviewSource,
+} from '../types/review.ts';
+import { formatSourceTime, getFirstLine, getItemSourceId } from '../lib/followup.ts';
 import { buildAnnotatedSegments } from '../lib/workspaceState.ts';
 import { DISPLAY_TOPIC_NAMES, humanizeNoteLabel } from '../lib/topics.ts';
+import { shortenQuoteToWords } from '../lib/conflicts.ts';
 import { CloseIcon, ProofMarkIcon } from './ProofMarks.tsx';
 import { TooltipCard } from './Tooltip.tsx';
 
+export interface PaperScrollTarget {
+  sourceId: string;
+  itemId?: string;
+  start?: number;
+  end?: number;
+  nonce?: number;
+}
+
 interface AnnotatedPaperProps {
   requestText: string;
+  sources?: ReviewSource[];
   items: ReviewItem[];
+  conflicts?: ReviewConflict[];
+  activeConflictId?: string | null;
+  onHoverConflict?: (conflictId: string | null) => void;
+  onSelectConflict?: (conflictId: string) => void;
   isLoading: boolean;
   matchingItemIds: Set<string> | null;
   activeItemId: string | null;
@@ -15,12 +35,22 @@ interface AnnotatedPaperProps {
   onSelectMark: (itemId: string) => void;
   onHoverMark: (itemId: string | null) => void;
   onSelectMissingTopic: (topic: DecisionTopic) => void;
-  onCreateUserAnnotation: (start: number, end: number, status: 'confirmed' | 'unclear') => void;
+  onCreateUserAnnotation: (
+    start: number,
+    end: number,
+    status: 'confirmed' | 'unclear',
+    sourceId?: string
+  ) => void;
   scrollToItemId: string | null;
+  scrollTarget?: PaperScrollTarget | null;
   onScrollHandled: () => void;
+  onOpenReplyComposer?: () => void;
+  replyComposerOpen?: boolean;
+  replyComposerDisabled?: boolean;
 }
 
 interface SelectionPopover {
+  sourceId: string;
   start: number;
   end: number;
   top: number;
@@ -34,9 +64,100 @@ interface TooltipState {
   meta: string;
 }
 
+interface SheetHighlight {
+  sourceId: string;
+  start: number;
+  end: number;
+}
+
+interface ConflictSpanRef {
+  conflictId: string;
+  badge: string;
+  start: number;
+  end: number;
+  counterpartQuote: string;
+}
+
+function buildSegmentsWithOverlays(
+  text: string,
+  items: ReviewItem[],
+  highlight: SheetHighlight | null,
+  sourceId: string,
+  conflictSpans: ConflictSpanRef[]
+) {
+  const baseSegments = buildAnnotatedSegments(text, items);
+  const cuts = new Set<number>([0, text.length]);
+  for (const seg of baseSegments) {
+    cuts.add(seg.start);
+    cuts.add(seg.end);
+  }
+  if (
+    highlight &&
+    highlight.sourceId === sourceId &&
+    highlight.start >= 0 &&
+    highlight.end <= text.length &&
+    highlight.start < highlight.end
+  ) {
+    cuts.add(highlight.start);
+    cuts.add(highlight.end);
+  }
+  for (const cs of conflictSpans) {
+    if (cs.start >= 0 && cs.end <= text.length && cs.start < cs.end) {
+      cuts.add(cs.start);
+      cuts.add(cs.end);
+    }
+  }
+
+  const sortedCuts = Array.from(cuts).sort((a, b) => a - b);
+  const out: Array<{
+    start: number;
+    end: number;
+    text: string;
+    primaryStatus: (typeof baseSegments)[number]['primaryStatus'];
+    itemIds: string[];
+    orderIndex: number;
+    isProposalHighlight: boolean;
+    conflictRef: ConflictSpanRef | null;
+    showConflictBadge: boolean;
+  }> = [];
+
+  for (let i = 0; i < sortedCuts.length - 1; i++) {
+    const start = sortedCuts[i];
+    const end = sortedCuts[i + 1];
+    if (start >= end) continue;
+    const base = baseSegments.find((s) => s.start <= start && s.end >= end);
+    const isProposalHighlight = Boolean(
+      highlight &&
+        highlight.sourceId === sourceId &&
+        start >= highlight.start &&
+        end <= highlight.end
+    );
+    const conflictRef =
+      conflictSpans.find((cs) => cs.start <= start && cs.end >= end) ?? null;
+    const showConflictBadge = Boolean(conflictRef && end === conflictRef.end);
+    out.push({
+      start,
+      end,
+      text: text.slice(start, end),
+      primaryStatus: base?.primaryStatus ?? null,
+      itemIds: base?.itemIds ?? [],
+      orderIndex: base?.orderIndex ?? 0,
+      isProposalHighlight,
+      conflictRef,
+      showConflictBadge,
+    });
+  }
+  return out;
+}
+
 export function AnnotatedPaper({
   requestText,
+  sources,
   items,
+  conflicts,
+  activeConflictId = null,
+  onHoverConflict,
+  onSelectConflict,
   isLoading,
   matchingItemIds,
   activeItemId,
@@ -46,17 +167,90 @@ export function AnnotatedPaper({
   onSelectMissingTopic,
   onCreateUserAnnotation,
   scrollToItemId,
+  scrollTarget,
   onScrollHandled,
+  onOpenReplyComposer,
+  replyComposerOpen = false,
+  replyComposerDisabled = false,
 }: AnnotatedPaperProps) {
   const paperRef = useRef<HTMLDivElement>(null);
-  const textContainerRef = useRef<HTMLDivElement>(null);
+  const stackScrollRef = useRef<HTMLDivElement>(null);
+  const sheetTextRefs = useRef<Map<string, HTMLDivElement | null>>(new Map());
   const [popover, setPopover] = useState<SelectionPopover | null>(null);
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
+  const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>({});
+  const [proposalHighlight, setProposalHighlight] = useState<SheetHighlight | null>(null);
 
-  const segments = useMemo(
-    () => buildAnnotatedSegments(requestText, items),
-    [requestText, items]
-  );
+  const effectiveSources = useMemo<ReviewSource[]>(() => {
+    if (sources && sources.length > 0) return sources;
+    return [
+      {
+        id: 'request',
+        kind: 'request',
+        label: 'Original request',
+        text: requestText,
+        addedAt: 0,
+      },
+    ];
+  }, [sources, requestText]);
+
+  const isMultiSource = effectiveSources.length > 1;
+  const newestSourceId = effectiveSources[effectiveSources.length - 1]?.id ?? 'request';
+
+  // Auto-expand the newest sheet whenever a new reply is added.
+  useEffect(() => {
+    if (!isMultiSource) return;
+    setExpandedMap((prev) => {
+      if (prev[newestSourceId] === true) return prev;
+      return { ...prev, [newestSourceId]: true };
+    });
+  }, [isMultiSource, newestSourceId]);
+
+  const itemsBySource = useMemo(() => {
+    const map = new Map<string, ReviewItem[]>();
+    for (const s of effectiveSources) {
+      map.set(s.id, []);
+    }
+    for (const item of items) {
+      const sid = getItemSourceId(item);
+      const list = map.get(sid);
+      if (list) {
+        list.push(item);
+      } else {
+        const fallback = map.get('request') ?? [];
+        fallback.push(item);
+        map.set('request', fallback);
+      }
+    }
+    return map;
+  }, [effectiveSources, items]);
+
+  const conflictSpansBySource = useMemo(() => {
+    const map = new Map<string, ConflictSpanRef[]>();
+    const openConflicts = (conflicts ?? []).filter((c) => c.status === 'open');
+    openConflicts.forEach((c, idx) => {
+      const badge = `C${idx + 1}`;
+      const pushSide = (
+        sourceId: string,
+        start: number,
+        end: number,
+        counterpartQuote: string
+      ) => {
+        const list = map.get(sourceId) ?? [];
+        list.push({
+          conflictId: c.id,
+          badge,
+          start,
+          end,
+          counterpartQuote,
+        });
+        map.set(sourceId, list);
+      };
+      pushSide(c.a.sourceId || 'request', c.a.start, c.a.end, c.b.quote);
+      pushSide(c.b.sourceId || 'request', c.b.start, c.b.end, c.a.quote);
+    });
+    return map;
+  }, [conflicts]);
 
   const missingTopics = useMemo(() => {
     const seen = new Set<DecisionTopic>();
@@ -70,17 +264,103 @@ export function AnnotatedPaper({
     return list;
   }, [items]);
 
-  // Scroll the requested mark into view when the user clicks "Show in request" in Notes.
+  // Clear transient proposal highlight when clicking elsewhere in the paper or pressing Escape.
   useEffect(() => {
-    if (!scrollToItemId || !textContainerRef.current) return;
-    const target = textContainerRef.current.querySelector<HTMLElement>(
-      `[data-item-ids~="${scrollToItemId}"]`
-    );
-    if (target) {
-      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (!proposalHighlight) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setProposalHighlight(null);
+    };
+    const timer = window.setTimeout(() => setProposalHighlight(null), 5000);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [proposalHighlight]);
+
+  const scrollElementWithinPaper = (targetEl: HTMLElement | null) => {
+    if (!targetEl) return;
+    const container = stackScrollRef.current;
+    if (isMultiSource && container) {
+      const containerRect = container.getBoundingClientRect();
+      const targetRect = targetEl.getBoundingClientRect();
+      const nextTop =
+        container.scrollTop +
+        (targetRect.top - containerRect.top) -
+        container.clientHeight / 2 +
+        targetRect.height / 2;
+      container.scrollTo({ top: Math.max(0, nextTop), behavior: 'smooth' });
+      return;
     }
-    onScrollHandled();
-  }, [scrollToItemId, onScrollHandled]);
+    targetEl.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+  };
+
+  const onScrollHandledRef = useRef(onScrollHandled);
+  useEffect(() => {
+    onScrollHandledRef.current = onScrollHandled;
+  }, [onScrollHandled]);
+
+  // Handle legacy scrollToItemId and new source-aware scrollTarget.
+  useEffect(() => {
+    const activeTarget: PaperScrollTarget | null =
+      scrollTarget ??
+      (scrollToItemId
+        ? {
+            sourceId: (() => {
+              const found = items.find((i) => i.id === scrollToItemId);
+              return found ? getItemSourceId(found) : 'request';
+            })(),
+            itemId: scrollToItemId,
+          }
+        : null);
+
+    if (!activeTarget) return;
+
+    const targetSourceId = activeTarget.sourceId || 'request';
+    if (isMultiSource && targetSourceId !== newestSourceId) {
+      setExpandedMap((prev) => ({ ...prev, [targetSourceId]: true }));
+    }
+
+    if (
+      !activeTarget.itemId &&
+      typeof activeTarget.start === 'number' &&
+      typeof activeTarget.end === 'number'
+    ) {
+      setProposalHighlight({
+        sourceId: targetSourceId,
+        start: activeTarget.start,
+        end: activeTarget.end,
+      });
+    } else {
+      setProposalHighlight(null);
+    }
+
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        const container = sheetTextRefs.current.get(targetSourceId);
+        if (container) {
+          let el: HTMLElement | null = null;
+          if (activeTarget.itemId) {
+            el = container.querySelector<HTMLElement>(
+              `[data-item-ids~="${activeTarget.itemId}"]`
+            );
+          }
+          if (!el) {
+            el = container.querySelector<HTMLElement>('[data-proposal-highlight="true"]');
+          }
+          scrollElementWithinPaper(el ?? container);
+        }
+        onScrollHandledRef.current();
+      });
+    });
+
+    return () => {
+      cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrollToItemId, scrollTarget]);
 
   // Dismiss popover on Escape or outside click.
   useEffect(() => {
@@ -109,32 +389,37 @@ export function AnnotatedPaper({
     return () => window.removeEventListener('scroll', clear, true);
   }, [tooltip]);
 
-  const computeOffsetFromPoint = (node: Node, offset: number): number | null => {
-    const container = textContainerRef.current;
-    if (!container || !container.contains(node)) return null;
+  const computeOffsetFromPoint = (
+    container: HTMLDivElement,
+    node: Node,
+    offset: number
+  ): number | null => {
+    if (!container.contains(node)) return null;
     const range = document.createRange();
     range.setStart(container, 0);
     range.setEnd(node, offset);
     return range.toString().length;
   };
 
-  const handleMouseUp = () => {
+  const handleMouseUp = (sourceId: string, sourceText: string) => {
     if (isLoading) return;
+    const container = sheetTextRefs.current.get(sourceId);
+    if (!container) return;
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
       setPopover(null);
       return;
     }
     const range = sel.getRangeAt(0);
-    const startOffset = computeOffsetFromPoint(range.startContainer, range.startOffset);
-    const endOffset = computeOffsetFromPoint(range.endContainer, range.endOffset);
+    const startOffset = computeOffsetFromPoint(container, range.startContainer, range.startOffset);
+    const endOffset = computeOffsetFromPoint(container, range.endContainer, range.endOffset);
     if (startOffset === null || endOffset === null) {
       setPopover(null);
       return;
     }
     const rawStart = Math.min(startOffset, endOffset);
     const rawEnd = Math.max(startOffset, endOffset);
-    const slice = requestText.slice(rawStart, rawEnd);
+    const slice = sourceText.slice(rawStart, rawEnd);
     const trimmed = slice.trim();
     if (trimmed.length < 2) {
       setPopover(null);
@@ -155,6 +440,7 @@ export function AnnotatedPaper({
 
     setTooltip(null);
     setPopover({
+      sourceId,
       start,
       end,
       top,
@@ -164,7 +450,7 @@ export function AnnotatedPaper({
 
   const applySelection = (status: 'confirmed' | 'unclear') => {
     if (!popover) return;
-    onCreateUserAnnotation(popover.start, popover.end, status);
+    onCreateUserAnnotation(popover.start, popover.end, status, popover.sourceId);
     window.getSelection()?.removeAllRanges();
     setPopover(null);
   };
@@ -179,19 +465,207 @@ export function AnnotatedPaper({
     });
   };
 
+  const showConflictTooltip = (el: HTMLElement, conflictRef: ConflictSpanRef) => {
+    if (popover) return;
+    setTooltip({
+      anchorRect: el.getBoundingClientRect(),
+      meta: `Conflict ${conflictRef.badge}`,
+      heading: `Conflicts with: \u2018${shortenQuoteToWords(conflictRef.counterpartQuote, 10)}\u2019`,
+      body: 'Both statements pull against each other. Neither side is assumed right.',
+    });
+  };
+
+  const renderAnnotatedText = (source: ReviewSource, sourceItems: ReviewItem[]) => {
+    const sourceConflictSpans = conflictSpansBySource.get(source.id) ?? [];
+    const segments = buildSegmentsWithOverlays(
+      source.text,
+      sourceItems,
+      proposalHighlight,
+      source.id,
+      sourceConflictSpans
+    );
+
+    return (
+      <div
+        ref={(el) => {
+          sheetTextRefs.current.set(source.id, el);
+        }}
+        onMouseUp={() => handleMouseUp(source.id, source.text)}
+        className="paper-ruled rounded-[12px] bg-surface-raised border border-line px-4 sm:px-6 py-5 text-[17px] leading-[28px] text-ink whitespace-pre-wrap break-words [overflow-wrap:anywhere] select-text"
+      >
+        {segments.map((seg, idx) => {
+          if (seg.conflictRef) {
+            const cRef = seg.conflictRef;
+            const isConflictActive = activeConflictId === cRef.conflictId;
+            return (
+              <mark
+                key={`conf-${cRef.conflictId}-${seg.start}-${seg.end}-${idx}`}
+                data-conflict-id={cRef.conflictId}
+                data-item-ids={seg.itemIds.length > 0 ? seg.itemIds.join(' ') : undefined}
+                data-proposal-highlight={seg.isProposalHighlight ? 'true' : undefined}
+                data-active={isConflictActive ? 'true' : 'false'}
+                role="button"
+                tabIndex={0}
+                onClick={() => {
+                  setTooltip(null);
+                  onSelectConflict?.(cRef.conflictId);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setTooltip(null);
+                    onSelectConflict?.(cRef.conflictId);
+                  }
+                }}
+                onMouseEnter={(e) => {
+                  onHoverConflict?.(cRef.conflictId);
+                  showConflictTooltip(e.currentTarget, cRef);
+                }}
+                onMouseLeave={() => {
+                  onHoverConflict?.(null);
+                  setTooltip(null);
+                }}
+                onFocus={(e) => {
+                  onHoverConflict?.(cRef.conflictId);
+                  showConflictTooltip(e.currentTarget, cRef);
+                }}
+                onBlur={() => {
+                  onHoverConflict?.(null);
+                  setTooltip(null);
+                }}
+                className="text-ink bg-transparent cursor-pointer mark-conflict"
+              >
+                {seg.text}
+                {seg.showConflictBadge && (
+                  <span className="conflict-badge" aria-label={`Conflict ${cRef.badge}`}>
+                    {cRef.badge}
+                  </span>
+                )}
+              </mark>
+            );
+          }
+
+          if (seg.isProposalHighlight && (!seg.primaryStatus || seg.itemIds.length === 0)) {
+            return (
+              <mark
+                key={`prop-${seg.start}-${seg.end}-${idx}`}
+                data-proposal-highlight="true"
+                data-active="true"
+                className="text-ink bg-surface-sunk rounded-[4px] px-0.5 mark-unclear"
+              >
+                {seg.text}
+              </mark>
+            );
+          }
+
+          if (!seg.primaryStatus || seg.itemIds.length === 0) {
+            return <span key={idx}>{seg.text}</span>;
+          }
+
+          const coveringItems = seg.itemIds
+            .map((id) => sourceItems.find((i) => i.id === id))
+            .filter((i): i is ReviewItem => Boolean(i));
+
+          const matchesFilter =
+            matchingItemIds === null || seg.itemIds.some((id) => matchingItemIds.has(id));
+
+          const isHighlighted =
+            seg.isProposalHighlight ||
+            (activeItemId !== null && seg.itemIds.includes(activeItemId)) ||
+            (hoveredItemId !== null && seg.itemIds.includes(hoveredItemId));
+
+          const primaryItemId =
+            coveringItems.find((i) => i.id === activeItemId)?.id ??
+            coveringItems.find((i) => i.id === hoveredItemId)?.id ??
+            coveringItems.find((i) => i.status === seg.primaryStatus)?.id ??
+            seg.itemIds[0];
+
+          const primaryItem = coveringItems.find((i) => i.id === primaryItemId);
+
+          const markClass =
+            seg.primaryStatus === 'confirmed'
+              ? 'mark-confirmed animate-mark-confirmed'
+              : 'mark-unclear animate-mark-unclear';
+
+          const delayMs = Math.min(seg.orderIndex * 40, 280);
+
+          return (
+            <mark
+              key={`${seg.start}-${seg.end}-${idx}`}
+              data-item-ids={seg.itemIds.join(' ')}
+              data-proposal-highlight={seg.isProposalHighlight ? 'true' : undefined}
+              data-active={isHighlighted ? 'true' : 'false'}
+              role="button"
+              tabIndex={0}
+              onClick={() => {
+                setTooltip(null);
+                onSelectMark(primaryItemId);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setTooltip(null);
+                  onSelectMark(primaryItemId);
+                }
+              }}
+              onMouseEnter={(e) => {
+                onHoverMark(primaryItemId);
+                showMarkTooltip(e.currentTarget, primaryItem);
+              }}
+              onMouseLeave={() => {
+                onHoverMark(null);
+                setTooltip(null);
+              }}
+              onFocus={(e) => {
+                onHoverMark(primaryItemId);
+                showMarkTooltip(e.currentTarget, primaryItem);
+              }}
+              onBlur={() => {
+                onHoverMark(null);
+                setTooltip(null);
+              }}
+              style={{ animationDelay: `${delayMs}ms` }}
+              className={`text-ink bg-transparent cursor-pointer ${markClass} ${
+                matchesFilter ? '' : 'mark-dimmed'
+              }`}
+            >
+              {seg.text}
+            </mark>
+          );
+        })}
+      </div>
+    );
+  };
+
   return (
     <article
       ref={paperRef}
       aria-label="Client request document"
       className="relative card-surface rounded-[24px] p-6 sm:p-8 min-w-0"
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-2 pb-4 mb-5 border-b border-line">
-        <h2 className="text-[15px] leading-[22px] font-medium text-ink">
-          Original request
-        </h2>
-        <span className="type-mono-counter text-ink-3">
-          {requestText.length} chars
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-line">
+        <div className="flex flex-wrap items-baseline gap-3 min-w-0">
+          <h2 className="text-[15px] leading-[22px] font-medium text-ink">
+            {isMultiSource ? 'Request and replies' : 'Original request'}
+          </h2>
+          <span className="type-mono-counter text-ink-3">
+            {isMultiSource
+              ? `${effectiveSources.length} messages`
+              : `${requestText.length} chars`}
+          </span>
+        </div>
+
+        {onOpenReplyComposer && !isLoading && (
+          <button
+            type="button"
+            disabled={replyComposerDisabled}
+            onClick={onOpenReplyComposer}
+            aria-expanded={replyComposerOpen}
+            className="min-h-[38px] px-4 rounded-full border border-line-strong bg-transparent text-ink text-[13px] font-medium whitespace-nowrap hover:bg-surface-raised disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-150 cursor-pointer"
+          >
+            Add client reply
+          </button>
+        )}
       </div>
 
       {isLoading ? (
@@ -206,86 +680,73 @@ export function AnnotatedPaper({
         </div>
       ) : (
         <>
-          <div
-            ref={textContainerRef}
-            onMouseUp={handleMouseUp}
-            className="paper-ruled rounded-[12px] bg-surface-raised border border-line px-4 sm:px-6 py-5 text-[17px] leading-[28px] text-ink whitespace-pre-wrap break-words [overflow-wrap:anywhere] select-text"
-          >
-            {segments.map((seg, idx) => {
-              if (!seg.primaryStatus || seg.itemIds.length === 0) {
-                return <span key={idx}>{seg.text}</span>;
-              }
+          {!isMultiSource ? (
+            renderAnnotatedText(effectiveSources[0], itemsBySource.get('request') ?? items)
+          ) : (
+            <div
+              ref={stackScrollRef}
+              className="space-y-4 max-h-[68vh] overflow-y-auto pr-1"
+            >
+              {effectiveSources.map((source) => {
+                const isNewest = source.id === newestSourceId;
+                const isExpanded = isNewest ? expandedMap[source.id] !== false : Boolean(expandedMap[source.id]);
+                const sourceItems = itemsBySource.get(source.id) ?? [];
+                const timeLabel = source.addedAt > 0 ? formatSourceTime(source.addedAt) : '';
 
-              const coveringItems = seg.itemIds
-                .map((id) => items.find((i) => i.id === id))
-                .filter((i): i is ReviewItem => Boolean(i));
+                return (
+                  <section
+                    key={source.id}
+                    aria-label={source.label}
+                    className={`rounded-[16px] border transition-colors duration-150 ${
+                      isNewest
+                        ? 'border-line-strong bg-surface-raised p-4 space-y-3'
+                        : 'border-line bg-surface p-3.5 space-y-2.5'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-baseline gap-2.5 min-w-0">
+                        <h3 className="text-[14px] leading-[20px] font-medium text-ink">
+                          {source.label}
+                        </h3>
+                        {timeLabel && (
+                          <span className="text-[12px] leading-[18px] text-ink-3">
+                            {timeLabel}
+                          </span>
+                        )}
+                        <span className="type-mono-counter text-ink-3">
+                          {source.text.length} chars
+                        </span>
+                      </div>
 
-              const matchesFilter =
-                matchingItemIds === null || seg.itemIds.some((id) => matchingItemIds.has(id));
+                      {!isNewest && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedMap((prev) => ({
+                              ...prev,
+                              [source.id]: !isExpanded,
+                            }))
+                          }
+                          aria-expanded={isExpanded}
+                          className="min-h-[32px] px-2 text-[13px] font-medium text-ink-2 underline underline-offset-4 hover:text-ink cursor-pointer"
+                        >
+                          {isExpanded ? 'Hide' : 'Show'}
+                        </button>
+                      )}
+                    </div>
 
-              const isHighlighted =
-                (activeItemId !== null && seg.itemIds.includes(activeItemId)) ||
-                (hoveredItemId !== null && seg.itemIds.includes(hoveredItemId));
-
-              const primaryItemId =
-                coveringItems.find((i) => i.id === activeItemId)?.id ??
-                coveringItems.find((i) => i.id === hoveredItemId)?.id ??
-                coveringItems.find((i) => i.status === seg.primaryStatus)?.id ??
-                seg.itemIds[0];
-
-              const primaryItem = coveringItems.find((i) => i.id === primaryItemId);
-
-              const markClass =
-                seg.primaryStatus === 'confirmed'
-                  ? 'mark-confirmed animate-mark-confirmed'
-                  : 'mark-unclear animate-mark-unclear';
-
-              const delayMs = Math.min(seg.orderIndex * 40, 280);
-
-              return (
-                <mark
-                  key={`${seg.start}-${seg.end}-${idx}`}
-                  data-item-ids={seg.itemIds.join(' ')}
-                  data-active={isHighlighted ? 'true' : 'false'}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => {
-                    setTooltip(null);
-                    onSelectMark(primaryItemId);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setTooltip(null);
-                      onSelectMark(primaryItemId);
-                    }
-                  }}
-                  onMouseEnter={(e) => {
-                    onHoverMark(primaryItemId);
-                    showMarkTooltip(e.currentTarget, primaryItem);
-                  }}
-                  onMouseLeave={() => {
-                    onHoverMark(null);
-                    setTooltip(null);
-                  }}
-                  onFocus={(e) => {
-                    onHoverMark(primaryItemId);
-                    showMarkTooltip(e.currentTarget, primaryItem);
-                  }}
-                  onBlur={() => {
-                    onHoverMark(null);
-                    setTooltip(null);
-                  }}
-                  style={{ animationDelay: `${delayMs}ms` }}
-                  className={`text-ink bg-transparent cursor-pointer ${markClass} ${
-                    matchesFilter ? '' : 'mark-dimmed'
-                  }`}
-                >
-                  {seg.text}
-                </mark>
-              );
-            })}
-          </div>
+                    {isExpanded ? (
+                      renderAnnotatedText(source, sourceItems)
+                    ) : (
+                      <p className="text-[14px] leading-[22px] text-ink-2 truncate">
+                        {getFirstLine(source.text)}
+                      </p>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          )}
 
           <p className="mt-4 text-[13px] leading-[20px] text-ink-3">
             Select any phrase above to mark it as Confirmed or Unclear.
@@ -361,3 +822,4 @@ export function AnnotatedPaper({
     </article>
   );
 }
+

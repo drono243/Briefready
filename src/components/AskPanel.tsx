@@ -262,6 +262,11 @@ export function AskPanel({
                               onChange={(val) => onUpdateText(q.id, val)}
                             />
                             <p className="text-[13px] leading-[19px] text-ink-3 truncate">
+                              {q.fromConflict && (
+                                <span className="inline-block mr-2 text-[12px] font-medium text-ink-2 border border-line-strong rounded-full px-2 py-0.5 bg-surface-sunk align-baseline">
+                                  From a conflict
+                                </span>
+                              )}
                               {ctx.topicName}
                               {ctx.quote ? `: \u201C${ctx.quote}\u201D` : ''}
                             </p>

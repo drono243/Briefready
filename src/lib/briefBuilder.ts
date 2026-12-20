@@ -1,4 +1,9 @@
-import { DECISION_TOPICS, type DecisionTopic, type ReviewItem } from '../types/review.ts';
+import {
+  DECISION_TOPICS,
+  type DecisionTopic,
+  type ReviewConflict,
+  type ReviewItem,
+} from '../types/review.ts';
 import { getConfirmedItems } from './workspaceState.ts';
 import { DISPLAY_TOPIC_NAMES, humanizeNoteLabel, isBlockerTopic } from './topics.ts';
 
@@ -43,21 +48,30 @@ export const BRIEF_FIELDS: BriefFieldDefinition[] = [
 
 export type BriefOverrides = Partial<Record<BriefFieldKey, string>>;
 
+export interface BriefQuoteRef {
+  quote: string;
+  sourceId: string;
+}
+
 export interface BriefFieldModel {
   key: BriefFieldKey;
   label: string;
   topic: DecisionTopic | null;
   value: string;
   hasConfirmed: boolean;
+  hasConflict?: boolean;
+  conflictLines?: string[];
   supportingQuotes: string[];
+  supportingQuoteRefs: BriefQuoteRef[];
   unclearLines: string[];
+  unclearQuoteRefs: BriefQuoteRef[];
 }
 
 export interface ToBeConfirmedTopic {
   topic: DecisionTopic;
   name: string;
   priority: 'P1' | 'P2' | 'P3';
-  state: 'unclear' | 'missing';
+  state: 'unclear' | 'missing' | 'conflict';
 }
 
 export interface ChecklistItem {
@@ -109,13 +123,20 @@ function uniqueStrings(values: string[]): string[] {
  * Fields with no Confirmed item read "To be confirmed" and surface any Unclear
  * client quote with "Client said: “quote”, which needs clarifying".
  */
-export function buildBriefFields(items: ReviewItem[]): BriefFieldModel[] {
+export function buildBriefFields(
+  items: ReviewItem[],
+  conflicts?: ReviewConflict[]
+): BriefFieldModel[] {
   const confirmed = getConfirmedItems(items);
   const unclear = items.filter((item) => item.status === 'unclear');
+  const openConflicts = (conflicts ?? []).filter((c) => c.status === 'open');
 
   return BRIEF_FIELDS.map((def) => {
     let fieldConfirmed: ReviewItem[];
     let fieldUnclear: ReviewItem[];
+    const topicConflicts = def.topic
+      ? openConflicts.filter((c) => c.topic === def.topic)
+      : [];
 
     if (def.key === 'projectType') {
       fieldConfirmed = confirmed.filter(isProjectTypeItem);
@@ -132,26 +153,41 @@ export function buildBriefFields(items: ReviewItem[]): BriefFieldModel[] {
       fieldUnclear = unclear.filter((item) => item.topic === def.topic);
     }
 
-    const hasConfirmed = fieldConfirmed.length > 0;
+    const hasConflict = topicConflicts.length > 0;
+    const conflictLines = topicConflicts.map(
+      (c) =>
+        `Client said: \u201C${c.a.quote}\u201D and \u201C${c.b.quote}\u201D, which pull in different directions.`
+    );
+    const hasConfirmed = !hasConflict && fieldConfirmed.length > 0;
     const value = hasConfirmed
       ? fieldConfirmed.map((item) => humanizeNoteLabel(item)).join('\n')
       : 'To be confirmed';
 
-    const supportingQuotes = hasConfirmed
-      ? uniqueStrings(
-          fieldConfirmed
-            .map((item) => item.quote ?? '')
-            .filter((q) => q.trim().length > 0)
-        )
-      : [];
+    const uniqueQuoteRefs = (sourceItems: ReviewItem[]): BriefQuoteRef[] => {
+      const seen = new Set<string>();
+      const out: BriefQuoteRef[] = [];
+      for (const item of sourceItems) {
+        const trimmed = (item.quote ?? '').trim();
+        if (!trimmed) continue;
+        const key = trimmed.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          out.push({
+            quote: trimmed,
+            sourceId: item.sourceId && item.sourceId.trim() ? item.sourceId : 'request',
+          });
+        }
+      }
+      return out;
+    };
 
-    const unclearLines = !hasConfirmed
-      ? uniqueStrings(
-          fieldUnclear
-            .map((item) => item.quote?.trim() ?? '')
-            .filter((q) => q.length > 0)
-        ).map((q) => `Client said: \u201C${q}\u201D, which needs clarifying`)
-      : [];
+    const supportingQuoteRefs = hasConfirmed ? uniqueQuoteRefs(fieldConfirmed) : [];
+    const supportingQuotes = supportingQuoteRefs.map((r) => r.quote);
+
+    const unclearQuoteRefs = !hasConfirmed && !hasConflict ? uniqueQuoteRefs(fieldUnclear) : [];
+    const unclearLines = unclearQuoteRefs.map(
+      (r) => `Client said: \u201C${r.quote}\u201D, which needs clarifying`
+    );
 
     return {
       key: def.key,
@@ -159,31 +195,42 @@ export function buildBriefFields(items: ReviewItem[]): BriefFieldModel[] {
       topic: def.topic,
       value,
       hasConfirmed,
+      hasConflict,
+      conflictLines,
       supportingQuotes,
+      supportingQuoteRefs,
       unclearLines,
+      unclearQuoteRefs,
     };
   });
 }
 
 /**
- * Lists every unresolved decision topic (Missing or Unclear) ordered P1 -> P2 -> P3.
+ * Lists every unresolved decision topic (Conflict, Missing, or Unclear) ordered P1 -> P2 -> P3.
  */
-export function buildToBeConfirmedSummary(items: ReviewItem[]): ToBeConfirmedTopic[] {
+export function buildToBeConfirmedSummary(
+  items: ReviewItem[],
+  conflicts?: ReviewConflict[]
+): ToBeConfirmedTopic[] {
   const rank = { P1: 0, P2: 1, P3: 2 } as const;
+  const openConflictTopics = new Set<DecisionTopic>(
+    (conflicts ?? []).filter((c) => c.status === 'open').map((c) => c.topic)
+  );
   const result: ToBeConfirmedTopic[] = [];
 
   for (const topic of DECISION_TOPICS) {
     const related = items.filter((item) => item.topic === topic);
+    const hasConflict = openConflictTopics.has(topic);
     const hasUnclear = related.some((item) => item.status === 'unclear');
     const hasConfirmed = related.some((item) => item.status === 'confirmed');
-    const isResolved = hasConfirmed && !hasUnclear;
+    const isResolved = !hasConflict && hasConfirmed && !hasUnclear;
     if (isResolved) continue;
 
     result.push({
       topic,
       name: DISPLAY_TOPIC_NAMES[topic],
       priority: getTopicPriority(topic),
-      state: hasUnclear ? 'unclear' : 'missing',
+      state: hasConflict ? 'conflict' : hasUnclear ? 'unclear' : 'missing',
     });
   }
 
@@ -192,7 +239,8 @@ export function buildToBeConfirmedSummary(items: ReviewItem[]): ToBeConfirmedTop
       return rank[a.priority] - rank[b.priority];
     }
     if (a.state !== b.state) {
-      return a.state === 'unclear' ? -1 : 1;
+      const order = { conflict: 0, unclear: 1, missing: 2 } as const;
+      return order[a.state] - order[b.state];
     }
     return a.name.localeCompare(b.name);
   });
@@ -285,6 +333,8 @@ export function formatBriefMarkdown(params: {
 
     if (!isOverridden && field.hasConfirmed && field.supportingQuotes.length > 0) {
       lines.push(field.supportingQuotes.map((q) => `Quote: \u201C${q}\u201D`).join('\n'));
+    } else if (!isOverridden && field.hasConflict && field.conflictLines && field.conflictLines.length > 0) {
+      lines.push(field.conflictLines.join('\n'));
     } else if (!isOverridden && !field.hasConfirmed && field.unclearLines.length > 0) {
       lines.push(field.unclearLines.join('\n'));
     }
@@ -294,7 +344,14 @@ export function formatBriefMarkdown(params: {
 
   if (params.tbcSummary.length > 0) {
     const tbcLines = params.tbcSummary.map(
-      (entry) => `- **${entry.priority}** ${entry.name} (${entry.state === 'unclear' ? 'Unclear' : 'Not mentioned'})`
+      (entry) =>
+        `- **${entry.priority}** ${entry.name} (${
+          entry.state === 'conflict'
+            ? 'Conflict'
+            : entry.state === 'unclear'
+              ? 'Unclear'
+              : 'Not mentioned'
+        })`
     );
     parts.push(`## To be confirmed\n\n${tbcLines.join('\n')}`);
   } else {
@@ -324,6 +381,8 @@ export function formatBriefPlainText(params: {
       for (const q of field.supportingQuotes) {
         lines.push(`Quote: \u201C${q}\u201D`);
       }
+    } else if (!isOverridden && field.hasConflict && field.conflictLines && field.conflictLines.length > 0) {
+      lines.push(...field.conflictLines);
     } else if (!isOverridden && !field.hasConfirmed && field.unclearLines.length > 0) {
       lines.push(...field.unclearLines);
     }
@@ -333,7 +392,14 @@ export function formatBriefPlainText(params: {
 
   if (params.tbcSummary.length > 0) {
     const tbcLines = params.tbcSummary.map(
-      (entry) => `${entry.priority}: ${entry.name} (${entry.state === 'unclear' ? 'Unclear' : 'Not mentioned'})`
+      (entry) =>
+        `${entry.priority}: ${entry.name} (${
+          entry.state === 'conflict'
+            ? 'Conflict'
+            : entry.state === 'unclear'
+              ? 'Unclear'
+              : 'Not mentioned'
+        })`
     );
     parts.push(`To be confirmed\n${tbcLines.join('\n')}`);
   } else {

@@ -1,12 +1,29 @@
 import {
   DECISION_TOPICS,
   TOPIC_LABELS,
+  type ConflictKind,
   type DecisionTopic,
   type ItemStatus,
+  type ReviewConflict,
   type ReviewItem,
   type ReviewQuestion,
   type ReviewResult,
+  type ScopeCheckItem,
+  type ScopeCheckResponse,
+  type ScopeCheckVerdict,
 } from '../src/types/review.ts';
+import {
+  CONFLICT_MAX_QUOTE_WORDS,
+  buildConflictQuestionText,
+  detectConflictRules,
+  detectReplyConflicts,
+  itemOverlapsConflict,
+  locateQuoteInSource,
+  materializeConflicts,
+  mergeChunkConflicts,
+  type ChunkDiscrepancyInput,
+  type RawConflictCandidate,
+} from '../src/lib/conflicts.ts';
 
 export interface LocatedSpan {
   start: number;
@@ -34,6 +51,13 @@ export interface ModelReviewPayload {
     priority?: number;
     topic?: string;
     relatedLabels?: string[];
+  }>;
+  conflicts?: Array<{
+    kind?: string;
+    topic?: string;
+    quoteA?: string;
+    quoteB?: string;
+    reason?: string;
   }>;
 }
 
@@ -527,10 +551,13 @@ export function buildPartialReview(requestText: string, partialReason?: string):
     }
   }
 
+  const finalized = finalizeConflicts(requestText, items, questions, []);
+
   return {
     requestText,
-    items: sortItems(items),
-    questions: questions.sort((a, b) => a.priority - b.priority),
+    items: sortItems(finalized.items),
+    questions: finalized.questions.sort((a, b) => a.priority - b.priority),
+    conflicts: finalized.conflicts,
     partial: true,
     partialReason:
       partialReason || 'The review service could not respond, so these notes come from built-in text rules only.',
@@ -550,6 +577,116 @@ function sortItems(items: ReviewItem[]): ReviewItem[] {
 
 function stripEmDash(value: string): string {
   return value.replace(/\s*[—–]\s*/g, ', ').trim();
+}
+
+function normalizeConflictKind(raw?: string): ConflictKind {
+  const cleaned = (raw ?? '').trim().toLowerCase();
+  if (cleaned === 'scope' || cleaned === 'value' || cleaned === 'exclusion') {
+    return cleaned;
+  }
+  return 'scope';
+}
+
+/**
+ * Merges model conflicts, deterministic rules, and optional chunk discrepancies,
+ * demotes any overlapping confirmed items without picking a side, and adds one
+ * deterministic Priority 1 question per open conflict.
+ */
+function finalizeConflicts(
+  requestText: string,
+  items: ReviewItem[],
+  questions: ReviewQuestion[],
+  rawModelConflicts: ModelReviewPayload['conflicts'],
+  chunkDiscrepancies?: ChunkDiscrepancyInput[]
+): { items: ReviewItem[]; questions: ReviewQuestion[]; conflicts: ReviewConflict[] } {
+  const candidates: RawConflictCandidate[] = [];
+
+  for (const raw of rawModelConflicts ?? []) {
+    const locA = locateQuoteInSource(requestText, raw.quoteA);
+    const locB = locateQuoteInSource(requestText, raw.quoteB);
+    if (!locA || !locB) continue;
+    if (
+      cleanWordCount(locA.matchedText) > CONFLICT_MAX_QUOTE_WORDS ||
+      cleanWordCount(locB.matchedText) > CONFLICT_MAX_QUOTE_WORDS
+    ) {
+      continue;
+    }
+    if (locA.start === locB.start && locA.end === locB.end) continue;
+
+    candidates.push({
+      kind: normalizeConflictKind(raw.kind),
+      topic: normalizeTopic(raw.topic),
+      a: {
+        sourceId: 'request',
+        start: locA.start,
+        end: locA.end,
+        quote: locA.matchedText,
+      },
+      b: {
+        sourceId: 'request',
+        start: locB.start,
+        end: locB.end,
+        quote: locB.matchedText,
+      },
+      reason: stripEmDash((raw.reason ?? '').trim()) || 'These two statements pull in different directions.',
+    });
+  }
+
+  const mergedCandidates =
+    chunkDiscrepancies && chunkDiscrepancies.length > 0
+      ? mergeChunkConflicts({
+          fullText: requestText,
+          sourceId: 'request',
+          discrepancies: chunkDiscrepancies,
+          existingCandidates: candidates,
+        })
+      : [...candidates, ...detectConflictRules(requestText, 'request')];
+
+  const conflicts = materializeConflicts(mergedCandidates, 'conflict');
+  if (conflicts.length === 0) {
+    return { items, questions, conflicts: [] };
+  }
+
+  const nextItems = items.map((item) => ({ ...item }));
+  const conflictQuestions: ReviewQuestion[] = [];
+
+  for (const conflict of conflicts) {
+    const previousItemStatuses: Record<string, ItemStatus> = {};
+    const relatedItemIds: string[] = [];
+
+    for (const item of nextItems) {
+      if (!itemOverlapsConflict(item, conflict)) continue;
+      relatedItemIds.push(item.id);
+      if (item.status === 'confirmed') {
+        previousItemStatuses[item.id] = 'confirmed';
+        item.status = 'unclear';
+        item.reason = 'Conflicts with another statement';
+        item.conflictId = conflict.id;
+      } else if (!item.conflictId) {
+        previousItemStatuses[item.id] = item.status;
+        item.conflictId = conflict.id;
+      }
+    }
+
+    if (Object.keys(previousItemStatuses).length > 0) {
+      conflict.previousItemStatuses = previousItemStatuses;
+    }
+
+    conflictQuestions.push({
+      id: conflict.questionId,
+      text: buildConflictQuestionText(conflict.a.quote, conflict.b.quote),
+      priority: 1,
+      topic: conflict.topic,
+      itemIds: relatedItemIds,
+      fromConflict: true,
+    });
+  }
+
+  return {
+    items: nextItems,
+    questions: [...conflictQuestions, ...questions],
+    conflicts,
+  };
 }
 
 /**
@@ -790,10 +927,736 @@ export function postProcessReview(requestText: string, payload: ModelReviewPaylo
     }
   }
 
+  const finalized = finalizeConflicts(requestText, items, questions, payload.conflicts);
+
   return {
     requestText,
-    items: sortItems(items),
-    questions: questions.sort((a, b) => a.priority - b.priority),
+    items: sortItems(finalized.items),
+    questions: finalized.questions.sort((a, b) => a.priority - b.priority),
+    conflicts: finalized.conflicts,
     partial: false,
+  };
+}
+
+export interface CompactFollowupItemInput {
+  id: string;
+  topic: DecisionTopic;
+  status: ItemStatus;
+  label: string;
+  quote: string | null;
+  sourceId: string;
+}
+
+export interface ModelFollowupPayload {
+  updates?: Array<{
+    itemId?: string;
+    toStatus?: string;
+    quote?: string;
+    reason?: string;
+  }>;
+  newItems?: Array<{
+    status?: string;
+    category?: string;
+    label?: string;
+    topic?: string;
+    quote?: string;
+    reason?: string;
+  }>;
+}
+
+export interface FollowupProcessedResult {
+  updates: Array<{
+    id: string;
+    kind: 'update';
+    itemId: string;
+    label: string;
+    topic: DecisionTopic;
+    fromStatus: ItemStatus;
+    toStatus: 'confirmed' | 'unclear';
+    quote: string;
+    start: number;
+    end: number;
+    oldQuote: string | null;
+    oldSourceId: string;
+    reason: string;
+    isContradiction: boolean;
+    sourceId: string;
+  }>;
+  newItems: Array<{
+    id: string;
+    kind: 'new';
+    status: 'confirmed' | 'unclear';
+    category: string;
+    label: string;
+    topic: DecisionTopic;
+    quote: string;
+    start: number;
+    end: number;
+    reason: string;
+    sourceId: string;
+  }>;
+  droppedCount: number;
+  conflicts: ReviewConflict[];
+}
+
+/**
+ * Verifies every follow-up proposal quote verbatim inside `newText`, computes
+ * offsets strictly on the server, rejects unknown itemIds, demotes Confirmed
+ * proposals that contain vague wording, marks Confirmed -> Unclear as
+ * contradictions, appends deterministic rule hits from `newText`, and detects
+ * conflicts between the reply and already Confirmed items.
+ */
+export function postProcessFollowup(
+  newText: string,
+  sourceId: string,
+  sentItems: CompactFollowupItemInput[],
+  payload: ModelFollowupPayload,
+  originalText = ''
+): FollowupProcessedResult {
+  const itemById = new Map(sentItems.map((item) => [item.id, item]));
+  const updates: FollowupProcessedResult['updates'] = [];
+  const newItems: FollowupProcessedResult['newItems'] = [];
+  const seenUpdateItemIds = new Set<string>();
+  let droppedCount = 0;
+  let uSeq = 0;
+  let nSeq = 0;
+
+  for (const raw of payload.updates ?? []) {
+    const itemId = (raw.itemId ?? '').trim();
+    const target = itemById.get(itemId);
+    if (!target) {
+      droppedCount++;
+      continue;
+    }
+    if (seenUpdateItemIds.has(itemId)) {
+      continue;
+    }
+    const rawTo = (raw.toStatus ?? '').trim().toLowerCase();
+    if (rawTo !== 'confirmed' && rawTo !== 'unclear') {
+      droppedCount++;
+      continue;
+    }
+    const located = locateQuoteInText(newText, raw.quote);
+    if (!located || cleanWordCount(located.matchedText) > 15) {
+      droppedCount++;
+      continue;
+    }
+
+    let toStatus: 'confirmed' | 'unclear' = rawTo;
+    let reason = stripEmDash((raw.reason ?? '').trim());
+    if (toStatus === 'confirmed') {
+      const vagueHit = findVagueTerm(located.matchedText);
+      if (vagueHit) {
+        toStatus = 'unclear';
+        reason = reason || `Contains vague term "${vagueHit}".`;
+      }
+    }
+
+    // Never propose a no-op change on an already Confirmed item.
+    if (target.status === 'confirmed' && toStatus === 'confirmed') {
+      continue;
+    }
+
+    const isContradiction = target.status === 'confirmed' && toStatus === 'unclear';
+    if (!reason) {
+      reason = isContradiction
+        ? 'This reply conflicts with what was previously confirmed.'
+        : toStatus === 'confirmed'
+          ? 'Directly confirmed in this reply.'
+          : 'Mentioned in this reply, but still needs clarifying.';
+    }
+
+    seenUpdateItemIds.add(itemId);
+    updates.push({
+      id: `fu-u-${sourceId}-${++uSeq}`,
+      kind: 'update',
+      itemId: target.id,
+      label: target.label || TOPIC_LABELS[target.topic],
+      topic: target.topic,
+      fromStatus: target.status,
+      toStatus,
+      quote: located.matchedText,
+      start: located.start,
+      end: located.end,
+      oldQuote: target.quote ?? null,
+      oldSourceId: target.sourceId || 'request',
+      reason,
+      isContradiction,
+      sourceId,
+    });
+  }
+
+  for (const raw of payload.newItems ?? []) {
+    const rawStatus = (raw.status ?? '').trim().toLowerCase();
+    if (rawStatus !== 'confirmed' && rawStatus !== 'unclear') {
+      droppedCount++;
+      continue;
+    }
+    const located = locateQuoteInText(newText, raw.quote);
+    if (!located || cleanWordCount(located.matchedText) > 15) {
+      droppedCount++;
+      continue;
+    }
+
+    const topic = normalizeTopic(raw.topic);
+    let status: 'confirmed' | 'unclear' = rawStatus;
+    let reason = stripEmDash((raw.reason ?? '').trim());
+    if (status === 'confirmed') {
+      const vagueHit = findVagueTerm(located.matchedText);
+      if (vagueHit) {
+        status = 'unclear';
+        reason = reason || `Contains vague term "${vagueHit}".`;
+      }
+    }
+    const rawLabel = stripEmDash((raw.label ?? '').trim()) || TOPIC_LABELS[topic];
+    const label = rawLabel.charAt(0).toUpperCase() + rawLabel.slice(1);
+    const category = stripEmDash((raw.category ?? '').trim()) || TOPIC_CATEGORIES[topic];
+
+    const duplicate = newItems.some(
+      (existing) =>
+        existing.topic === topic &&
+        existing.start === located.start &&
+        existing.end === located.end
+    );
+    if (duplicate) continue;
+
+    newItems.push({
+      id: `fu-n-${sourceId}-${++nSeq}`,
+      kind: 'new',
+      status,
+      category,
+      label,
+      topic,
+      quote: located.matchedText,
+      start: located.start,
+      end: located.end,
+      reason:
+        reason ||
+        (status === 'confirmed'
+          ? 'New requirement stated directly in this reply.'
+          : 'New point mentioned in this reply that needs clarifying.'),
+      sourceId,
+    });
+  }
+
+  // Run deterministic vague-term, budget-without-currency, and date-without-year rules on the reply.
+  const allSpans = [
+    ...updates.map((u) => ({ start: u.start, end: u.end, topic: u.topic })),
+    ...newItems.map((n) => ({ start: n.start, end: n.end, topic: n.topic })),
+  ];
+  const ruleItems = runDeterministicRules(newText);
+  for (const ruleItem of ruleItems) {
+    if (ruleItem.start === null || ruleItem.end === null || !ruleItem.quote) continue;
+    const ruleStart = ruleItem.start;
+    const ruleEnd = ruleItem.end;
+    const coveredByModel = allSpans.some(
+      (s) =>
+        overlaps(s.start, s.end, ruleStart, ruleEnd) &&
+        (s.topic === ruleItem.topic || (s.start <= ruleStart && s.end >= ruleEnd))
+    );
+    if (!coveredByModel) {
+      newItems.push({
+        id: `fu-rule-${sourceId}-${++nSeq}`,
+        kind: 'new',
+        status: 'unclear',
+        category: ruleItem.category,
+        label: ruleItem.label,
+        topic: ruleItem.topic,
+        quote: ruleItem.quote,
+        start: ruleStart,
+        end: ruleEnd,
+        reason: ruleItem.reason,
+        sourceId,
+      });
+    }
+  }
+
+  // Detect conflicts between this reply and already Confirmed items.
+  const confirmedWithOffsets = sentItems
+    .filter((item) => item.status === 'confirmed' && item.quote && item.quote.trim().length > 0)
+    .map((item) => {
+      const located =
+        (item.sourceId === 'request' || !item.sourceId) && originalText
+          ? locateQuoteInSource(originalText, item.quote)
+          : null;
+      return {
+        ...item,
+        sourceId: item.sourceId || 'request',
+        start: located?.start ?? null,
+        end: located?.end ?? null,
+      };
+    });
+
+  const ruleConflicts = detectReplyConflicts({
+    newText,
+    sourceId,
+    confirmedItems: confirmedWithOffsets,
+  });
+
+  // Also promote model-flagged Confirmed -> Unclear contradictions into ReviewConflict objects
+  // when not already captured by the deterministic reply conflict rules.
+  const extraConflictCandidates: RawConflictCandidate[] = ruleConflicts.map((c) => ({
+    kind: c.kind,
+    topic: c.topic,
+    a: c.a,
+    b: c.b,
+    reason: c.reason,
+  }));
+
+  for (const update of updates) {
+    if (!update.isContradiction || !update.oldQuote) continue;
+    const oldLoc =
+      (update.oldSourceId === 'request' || !update.oldSourceId) && originalText
+        ? locateQuoteInSource(originalText, update.oldQuote)
+        : null;
+    extraConflictCandidates.push({
+      kind: 'value',
+      topic: update.topic,
+      a: {
+        sourceId: update.oldSourceId || 'request',
+        start: oldLoc?.start ?? 0,
+        end: oldLoc?.end ?? update.oldQuote.length,
+        quote: oldLoc?.matchedText ?? update.oldQuote,
+      },
+      b: {
+        sourceId,
+        start: update.start,
+        end: update.end,
+        quote: update.quote,
+      },
+      reason: stripEmDash(update.reason || 'This reply pulls against a confirmed statement.'),
+    });
+  }
+
+  const conflicts = materializeConflicts(extraConflictCandidates, `conflict-${sourceId}`);
+
+  return { updates, newItems, droppedCount, conflicts };
+}
+
+export function buildPartialFollowup(
+  newText: string,
+  sourceId: string,
+  partialReason?: string,
+  sentItems: CompactFollowupItemInput[] = [],
+  originalText = ''
+): FollowupProcessedResult & { partial: true; partialReason: string } {
+  const result = postProcessFollowup(
+    newText,
+    sourceId,
+    sentItems,
+    { updates: [], newItems: [] },
+    originalText
+  );
+  return {
+    ...result,
+    partial: true,
+    partialReason:
+      partialReason || 'The review service did not reply, so only built-in wording rules ran on this reply.',
+  };
+}
+
+export interface ScopeCheckLockedItemInput {
+  id: string;
+  label: string;
+  topic: DecisionTopic;
+  quote: string | null;
+}
+
+export interface ModelScopeCheckPayload {
+  items?: Array<{
+    ask?: string;
+    quote?: string;
+    verdict?: string;
+    relatedItemId?: string | null;
+    reason?: string;
+  }>;
+}
+
+const SCOPE_CHECK_VAGUE_PATTERNS: RegExp[] = [
+  /\bmake\s+it\s+(?:pop|wow|better|nicer|cooler|cleaner|modern|fresh|prettier|punchier|stand\s+out|shine)\b/i,
+  /\b(?:pop|wow|jazz\s+it\s+up|punchier|snappier|elevate|stunning|amazing|awesome|vibrant|eye[- ]catching|next\s+level|more\s+engaging|more\s+exciting|more\s+dynamic)\b/i,
+];
+
+const ESTIMATE_SCRUB_PATTERNS: RegExp[] = [
+  /[$£€₹¥]\s*\d[\d,]*(?:\.\d+)?(?:\s*[kKmM])?/g,
+  /\b\d[\d,]*(?:\.\d+)?\s*(?:usd|inr|eur|gbp|aud|cad|sgd|rs\.?|rupees?|dollars?|pounds?|euros?)\b/gi,
+  /\b\d+(?:\s*[-–to]+\s*\d+)?\s*(?:hours?|hrs?|days?|weeks?|months?|dev\s+days?|story\s+points?)\b/gi,
+  /\b(?:estimated?|approx\.?|roughly)\s+(?:cost|price|fee|quote|effort|time)\b[^.,;]*/gi,
+];
+
+function scrubPricingAndEstimates(text: string): string {
+  let out = text;
+  for (const pattern of ESTIMATE_SCRUB_PATTERNS) {
+    out = out.replace(pattern, '');
+  }
+  return out
+    .replace(/\(\s*\)/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+([.,;:])/g, '$1')
+    .trim();
+}
+
+function isScopeCheckVague(phrase: string): string | null {
+  const lower = phrase.toLowerCase();
+  const baseVague = findVagueTerm(lower);
+  if (baseVague) return baseVague;
+  for (const pattern of SCOPE_CHECK_VAGUE_PATTERNS) {
+    const match = pattern.exec(lower);
+    if (match) return match[0];
+  }
+  return null;
+}
+
+const STOP_WORDS = new Set([
+  'the',
+  'and',
+  'for',
+  'with',
+  'that',
+  'this',
+  'from',
+  'your',
+  'have',
+  'will',
+  'can',
+  'you',
+  'also',
+  'add',
+  'please',
+  'need',
+  'want',
+  'make',
+  'put',
+  'just',
+  'like',
+  'get',
+  'into',
+  'about',
+  'some',
+  'more',
+  'very',
+  'would',
+  'could',
+  'should',
+  'our',
+  'are',
+  'its',
+  'not',
+  'no',
+]);
+
+function significantTokens(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((tok) => tok.length >= 3 && !STOP_WORDS.has(tok));
+}
+
+function inferTopicFromText(text: string): DecisionTopic {
+  const lower = text.toLowerCase();
+  if (/\b(page|screen|menu|home|about|contact\s+page|landing|section|footer|header|blog)\b/.test(lower)) {
+    return 'pages';
+  }
+  if (/\b(photo|image|logo|icon|brand|font|video|asset|illustration)\b/.test(lower)) {
+    return 'assets';
+  }
+  if (/\b(copy|text|content|hindi|french|spanish|german|tamil|arabic|language|translation|translat)\b/.test(lower)) {
+    return 'content';
+  }
+  if (/\b(budget|cost|price|payment\s+plan|discount|fee)\b/.test(lower)) {
+    return 'budget';
+  }
+  if (/\b(launch|deadline|date|week|month|day|tomorrow|friday|diwali|christmas)\b/.test(lower)) {
+    return 'timeline';
+  }
+  if (/\b(host|hosting|domain|server|ssl|cloud)\b/.test(lower)) {
+    return 'hosting';
+  }
+  if (/\b(maint|maintenance|support|backup|update\s+plan)\b/.test(lower)) {
+    return 'maintenance';
+  }
+  if (/\b(approv|sign[- ]?off|review)\b/.test(lower)) {
+    return 'approval';
+  }
+  if (/\b(audience|customers?|users?|visitors?)\b/.test(lower)) {
+    return 'audience';
+  }
+  if (/\b(pop|wow|modern|clean|minimal|premium|look|feel|style|design)\b/.test(lower)) {
+    return 'goal';
+  }
+  return 'features';
+}
+
+function extractExclusionPhrase(locked: ScopeCheckLockedItemInput): string | null {
+  const combined = `${locked.label} ${locked.quote ?? ''}`;
+  const match = /\b(?:no|without|exclude|excluding|not\s+including)\s+([a-z][a-z0-9\s-]{2,40})/i.exec(combined);
+  if (!match) return null;
+  return match[1].replace(/[.,;!?].*$/, '').trim().toLowerCase();
+}
+
+function isNegatedAsk(text: string): boolean {
+  return /\b(?:no|without|remove|drop|skip|don't\s+(?:need|want))\b/i.test(text);
+}
+
+function splitCandidateClauses(newText: string): string[] {
+  return newText
+    .split(/(?:[.!?\n]+|\band\b|\bplus\b|\balso\b)/i)
+    .map((part) => part.replace(/^[\s,;:-]+|[\s,;:-]+$/g, '').trim())
+    .filter((part) => part.length >= 3);
+}
+
+function makeShortAskLabel(clause: string): string {
+  const cleaned = clause
+    .replace(/^(?:can\s+you|could\s+you|please|would\s+you|we\s+want|we\s+need|i\s+want|i\s+need|add|include|also)\s+/i, '')
+    .replace(/^(?:a|an|the)\s+/i, '')
+    .trim();
+  const words = cleaned.split(/\s+/).slice(0, 8).join(' ');
+  if (!words) return clause.slice(0, 80);
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function buildDeterministicScopeChecks(
+  newText: string,
+  lockedItems: ScopeCheckLockedItemInput[]
+): ScopeCheckItem[] {
+  const clauses = splitCandidateClauses(newText);
+  const results: ScopeCheckItem[] = [];
+  let seq = 0;
+
+  for (const clause of clauses) {
+    const words = clause.split(/\s+/);
+    const shortQuote = words.length <= 15 ? clause : words.slice(0, 15).join(' ');
+    const located = locateQuoteInText(newText, shortQuote);
+    if (!located) continue;
+
+    // 1. Check vague phrases first (e.g. "Make it pop")
+    const vagueHit = isScopeCheckVague(located.matchedText);
+    if (vagueHit) {
+      results.push({
+        id: `sc-rule-${++seq}`,
+        ask: makeShortAskLabel(located.matchedText),
+        quote: located.matchedText,
+        start: located.start,
+        end: located.end,
+        verdict: 'unclear',
+        relatedItemId: null,
+        lockedQuote: null,
+        lockedLabel: null,
+        topic: inferTopicFromText(located.matchedText),
+        reason: `Contains vague wording ("${vagueHit}") that needs a concrete request before judging scope.`,
+      });
+      continue;
+    }
+
+    const askTokens = significantTokens(located.matchedText);
+    if (askTokens.length === 0) continue;
+
+    // 2. Check exclusion reversals (locked item says "no X", client now asks for X)
+    let matchedItem: ScopeCheckLockedItemInput | null = null;
+    let verdict: ScopeCheckVerdict = 'new';
+    let reason = 'Not covered by any item in the locked scope.';
+
+    if (!isNegatedAsk(located.matchedText)) {
+      for (const locked of lockedItems) {
+        const excluded = extractExclusionPhrase(locked);
+        if (!excluded) continue;
+        const excludedTokens = significantTokens(excluded);
+        if (
+          excludedTokens.length > 0 &&
+          excludedTokens.every((t) => askTokens.includes(t))
+        ) {
+          matchedItem = locked;
+          verdict = 'changes';
+          reason = `Reverses the locked exclusion "${locked.quote || locked.label}".`;
+          break;
+        }
+      }
+    }
+
+    // 3. Check direct coverage by an existing locked item
+    if (!matchedItem) {
+      let bestScore = 0;
+      let bestItem: ScopeCheckLockedItemInput | null = null;
+      for (const locked of lockedItems) {
+        if (extractExclusionPhrase(locked)) continue;
+        const lockedTokens = significantTokens(`${locked.label} ${locked.quote ?? ''}`);
+        if (lockedTokens.length === 0) continue;
+        const overlap = askTokens.filter((t) => lockedTokens.includes(t));
+        const score = overlap.length / Math.max(1, Math.min(askTokens.length, lockedTokens.length));
+        if (overlap.length >= 1 && score >= 0.75 && score > bestScore) {
+          bestScore = score;
+          bestItem = locked;
+        }
+      }
+      if (bestItem) {
+        matchedItem = bestItem;
+        verdict = 'inside';
+        reason = `Already covered by locked item "${bestItem.label}".`;
+      }
+    }
+
+    results.push({
+      id: `sc-rule-${++seq}`,
+      ask: makeShortAskLabel(located.matchedText),
+      quote: located.matchedText,
+      start: located.start,
+      end: located.end,
+      verdict,
+      relatedItemId: matchedItem ? matchedItem.id : null,
+      lockedQuote: matchedItem ? matchedItem.quote ?? matchedItem.label : null,
+      lockedLabel: matchedItem ? matchedItem.label : null,
+      topic: matchedItem ? matchedItem.topic : inferTopicFromText(located.matchedText),
+      reason,
+    });
+  }
+
+  return results;
+}
+
+/**
+ * Verifies every scope-check item strictly on the server:
+ * - Locates each quote verbatim inside `newText` (<= 15 words), dropping unverified quotes.
+ * - Verifies `relatedItemId` exists in `lockedItems`; demotes invalid `inside`/`changes` to `unclear`.
+ * - Flags vague asks as `unclear` via deterministic rules.
+ * - Scrubs any accidental prices, hours, or estimates from model reasons.
+ */
+export function postProcessScopeCheck(
+  newText: string,
+  lockedItems: ScopeCheckLockedItemInput[],
+  payload: ModelScopeCheckPayload
+): ScopeCheckResponse {
+  const lockedById = new Map(lockedItems.map((item) => [item.id, item]));
+  const items: ScopeCheckItem[] = [];
+  let droppedCount = 0;
+  let seq = 0;
+
+  for (const raw of payload.items ?? []) {
+    const located = locateQuoteInText(newText, raw.quote);
+    if (!located || cleanWordCount(located.matchedText) > 15) {
+      droppedCount++;
+      continue;
+    }
+
+    const rawVerdict = (raw.verdict ?? '').trim().toLowerCase();
+    let verdict: ScopeCheckVerdict =
+      rawVerdict === 'inside' ||
+      rawVerdict === 'new' ||
+      rawVerdict === 'changes' ||
+      rawVerdict === 'unclear'
+        ? rawVerdict
+        : 'unclear';
+
+    const rawRelatedId = typeof raw.relatedItemId === 'string' ? raw.relatedItemId.trim() : '';
+    let matchedLocked = rawRelatedId ? lockedById.get(rawRelatedId) ?? null : null;
+    let reason = scrubPricingAndEstimates(stripEmDash((raw.reason ?? '').trim()));
+    const ask = scrubPricingAndEstimates(stripEmDash((raw.ask ?? '').trim())) || makeShortAskLabel(located.matchedText);
+
+    // Server rule: "inside" and "changes" MUST reference a valid locked item ID that was sent.
+    if ((verdict === 'inside' || verdict === 'changes') && !matchedLocked) {
+      verdict = 'unclear';
+      matchedLocked = null;
+      reason = 'Could not match this ask to a specific locked item.';
+    }
+
+    // Server rule: vague asks without concrete wording cannot be marked inside or new.
+    const vagueHit = isScopeCheckVague(located.matchedText);
+    if (vagueHit && verdict !== 'changes' && verdict !== 'unclear') {
+      const lockedText = matchedLocked ? `${matchedLocked.label} ${matchedLocked.quote ?? ''}`.toLowerCase() : '';
+      if (!lockedText.includes(vagueHit.toLowerCase())) {
+        verdict = 'unclear';
+        matchedLocked = null;
+        reason = `Contains vague wording ("${vagueHit}") that needs clarification before judging scope.`;
+      }
+    }
+
+    // Guard against misclassifying a direct exclusion reversal as "new" or "inside".
+    if (verdict !== 'changes' && !isNegatedAsk(located.matchedText)) {
+      const askTokens = significantTokens(located.matchedText);
+      for (const locked of lockedItems) {
+        const excluded = extractExclusionPhrase(locked);
+        if (!excluded) continue;
+        const excludedTokens = significantTokens(excluded);
+        if (excludedTokens.length > 0 && excludedTokens.every((t) => askTokens.includes(t))) {
+          verdict = 'changes';
+          matchedLocked = locked;
+          if (!reason || /not covered/i.test(reason) || /already/i.test(reason)) {
+            reason = `Reverses the locked exclusion "${locked.quote || locked.label}".`;
+          }
+          break;
+        }
+      }
+    }
+
+    if (!reason) {
+      if (verdict === 'inside') {
+        reason = matchedLocked
+          ? `Covered by locked item "${matchedLocked.label}".`
+          : 'Covered by the locked scope.';
+      } else if (verdict === 'changes') {
+        reason = matchedLocked
+          ? `Changes locked item "${matchedLocked.label}".`
+          : 'Changes an agreed point in the locked scope.';
+      } else if (verdict === 'new') {
+        reason = 'Not covered by any item in the locked scope.';
+      } else {
+        reason = 'Needs clarification before deciding if it is in scope.';
+      }
+    }
+
+    // Avoid duplicate span + verdict rows.
+    const duplicate = items.some(
+      (ex) => ex.start === located.start && ex.end === located.end && ex.verdict === verdict
+    );
+    if (duplicate) continue;
+
+    items.push({
+      id: `sc-${++seq}`,
+      ask,
+      quote: located.matchedText,
+      start: located.start,
+      end: located.end,
+      verdict,
+      relatedItemId: matchedLocked ? matchedLocked.id : null,
+      lockedQuote: matchedLocked ? matchedLocked.quote ?? matchedLocked.label : null,
+      lockedLabel: matchedLocked ? matchedLocked.label : null,
+      topic: matchedLocked ? matchedLocked.topic : inferTopicFromText(`${ask} ${located.matchedText}`),
+      reason,
+    });
+  }
+
+  // Supplement any uncovered deterministic vague hits (e.g. "Make it pop").
+  const fallbackItems = buildDeterministicScopeChecks(newText, lockedItems);
+  for (const fb of fallbackItems) {
+    if (fb.verdict !== 'unclear') continue;
+    const alreadyCovered = items.some((ex) => overlaps(ex.start, ex.end, fb.start, fb.end));
+    if (!alreadyCovered) {
+      items.push({
+        ...fb,
+        id: `sc-${++seq}`,
+      });
+    }
+  }
+
+  return {
+    items,
+    droppedCount,
+    partial: false,
+  };
+}
+
+export function buildPartialScopeCheck(
+  newText: string,
+  lockedItems: ScopeCheckLockedItemInput[],
+  partialReason?: string
+): ScopeCheckResponse {
+  const items = buildDeterministicScopeChecks(newText, lockedItems);
+  return {
+    items,
+    droppedCount: 0,
+    partial: true,
+    partialReason:
+      partialReason ||
+      'The review service did not reply, so this check used built-in wording rules only.',
   };
 }

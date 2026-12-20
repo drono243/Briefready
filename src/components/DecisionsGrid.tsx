@@ -57,15 +57,33 @@ export function DecisionsGrid({
                 <span className="text-[14px] leading-[20px] font-medium text-ink">
                   {d.name}
                 </span>
-                <ProofMarkIcon
-                  status={markStatus}
-                  size={15}
-                  className={d.state === 'missing' ? 'text-ink-3 mt-0.5' : 'text-ink mt-0.5'}
-                />
+                {d.hasConflict ? (
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    aria-hidden="true"
+                    className="text-ink mt-0.5 shrink-0"
+                  >
+                    <line x1="2" y1="6.5" x2="14" y2="6.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                    <line x1="2" y1="10.5" x2="14" y2="10.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                  </svg>
+                ) : (
+                  <ProofMarkIcon
+                    status={markStatus}
+                    size={15}
+                    className={d.state === 'missing' ? 'text-ink-3 mt-0.5' : 'text-ink mt-0.5'}
+                  />
+                )}
               </div>
               <span
                 className={`text-[13px] leading-[18px] ${
-                  d.state === 'missing' ? 'text-ink-3' : 'text-ink-2'
+                  d.hasConflict
+                    ? 'font-medium text-ink'
+                    : d.state === 'missing'
+                      ? 'text-ink-3'
+                      : 'text-ink-2'
                 }`}
               >
                 {d.stateLabel}

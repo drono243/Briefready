@@ -1,7 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { DecisionTopic, ItemStatus, ReviewItem } from '../types/review.ts';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  DecisionTopic,
+  FollowupProposal,
+  ItemStatus,
+  LastScopeCheckState,
+  PendingFollowupState,
+  ReviewConflict,
+  ReviewItem,
+  ReviewScope,
+  ReviewSource,
+  ScopeCheckItem,
+} from '../types/review.ts';
 import type { BriefFieldKey, BriefOverrides, ChecklistItem } from '../lib/briefBuilder.ts';
-import type { AskQuestionState } from '../lib/askBuilder.ts';
+import type { AskQuestionState, MessageFormat } from '../lib/askBuilder.ts';
+import { getJumpLabel, getSourceLabel } from '../lib/followup.ts';
+import { getItemScopeBadge, getLatestScopeVersion } from '../lib/scopeBuilder.ts';
 import {
   DISPLAY_TOPIC_NAMES,
   WHY_IT_MATTERS,
@@ -13,7 +26,12 @@ import { AskPanel } from './AskPanel.tsx';
 import { MoreIcon, ProofMarkIcon } from './ProofMarks.tsx';
 import { NoteMenuPortal } from './NoteMenuPortal.tsx';
 
-export type RailTab = 'notes' | 'brief' | 'ask';
+const SuggestedChangesCard = lazy(() => import('./SuggestedChangesCard.tsx'));
+const ItemHistoryPopover = lazy(() => import('./ItemHistoryPopover.tsx'));
+const ConflictCard = lazy(() => import('./ConflictCard.tsx'));
+const ScopePanel = lazy(() => import('./ScopePanel.tsx'));
+
+export type RailTab = 'notes' | 'brief' | 'ask' | 'scope';
 
 export type NotesFilter =
   | { kind: 'all' }
@@ -23,7 +41,16 @@ export type NotesFilter =
 
 interface NotesRailProps {
   requestText: string;
+  sources?: ReviewSource[];
   items: ReviewItem[];
+  conflicts?: ReviewConflict[];
+  activeConflictId?: string | null;
+  onFocusConflict?: (conflictId: string | null) => void;
+  onResolveConflict?: (conflictId: string) => void;
+  onDismissConflict?: (conflictId: string) => void;
+  closeConflictSuggestion?: { conflictId: string; label: string } | null;
+  onDismissCloseConflictSuggestion?: () => void;
+  emptyConflictsNotice?: boolean;
   railTab: RailTab;
   onRailTabChange: (tab: RailTab) => void;
   filter: NotesFilter;
@@ -38,6 +65,14 @@ interface NotesRailProps {
   onRemoveItem: (itemId: string) => void;
   removedItemLabel: string | null;
   onUndoRemove: () => void;
+  pendingFollowup?: PendingFollowupState | null;
+  onApproveProposal?: (proposal: FollowupProposal) => void;
+  onSkipProposal?: (proposalId: string) => void;
+  onApproveAllProposals?: () => void;
+  onDismissPendingFollowup?: () => void;
+  onJumpToProposalQuote?: (sourceId: string, start: number, end: number) => void;
+  approvalUndoLabel?: string | null;
+  onUndoApproval?: () => void;
   briefTitle: string;
   onBriefTitleChange: (title: string) => void;
   briefOverrides: BriefOverrides;
@@ -51,6 +86,22 @@ interface NotesRailProps {
   askQuestions: AskQuestionState[];
   onToggleAskQuestion: (id: string) => void;
   onUpdateAskQuestionText: (id: string, text: string) => void;
+  scope?: ReviewScope;
+  lastScopeCheck?: LastScopeCheckState | null;
+  scopeCheckText?: string;
+  onScopeCheckTextChange?: (value: string) => void;
+  scopeCheckLoading?: boolean;
+  scopeCheckError?: { message: string; canRetry?: boolean } | null;
+  onLockScope?: (options: {
+    includeWording: boolean;
+    format: MessageFormat;
+    includePending: boolean;
+  }) => void;
+  onToggleClientConfirmed?: (version: number, confirmed: boolean) => void;
+  onCheckScope?: () => void;
+  onAddPendingScopeItem?: (item: ScopeCheckItem, sourceText: string) => void;
+  onRemovePendingScopeItem?: (label: string) => void;
+  onToggleLeftOutScopeCheck?: (itemId: string) => void;
   draftSaved: boolean;
 }
 
@@ -74,7 +125,16 @@ function getFilterChipLabel(filter: NotesFilter): string | null {
 
 export function NotesRail({
   requestText,
+  sources,
   items,
+  conflicts = [],
+  activeConflictId = null,
+  onFocusConflict,
+  onResolveConflict,
+  onDismissConflict,
+  closeConflictSuggestion = null,
+  onDismissCloseConflictSuggestion,
+  emptyConflictsNotice = false,
   railTab,
   onRailTabChange,
   filter,
@@ -89,6 +149,14 @@ export function NotesRail({
   onRemoveItem,
   removedItemLabel,
   onUndoRemove,
+  pendingFollowup = null,
+  onApproveProposal,
+  onSkipProposal,
+  onApproveAllProposals,
+  onDismissPendingFollowup,
+  onJumpToProposalQuote,
+  approvalUndoLabel = null,
+  onUndoApproval,
   briefTitle,
   onBriefTitleChange,
   briefOverrides,
@@ -102,9 +170,22 @@ export function NotesRail({
   askQuestions,
   onToggleAskQuestion,
   onUpdateAskQuestionText,
+  scope,
+  lastScopeCheck = null,
+  scopeCheckText = '',
+  onScopeCheckTextChange,
+  scopeCheckLoading = false,
+  scopeCheckError = null,
+  onLockScope,
+  onToggleClientConfirmed,
+  onCheckScope,
+  onAddPendingScopeItem,
+  onRemovePendingScopeItem,
+  onToggleLeftOutScopeCheck,
   draftSaved,
 }: NotesRailProps) {
   const [menuItemId, setMenuItemId] = useState<string | null>(null);
+  const [historyItemId, setHistoryItemId] = useState<string | null>(null);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [editingDraft, setEditingDraft] = useState('');
   const menuTriggersRef = useRef<Map<string, HTMLButtonElement | null>>(new Map());
@@ -151,8 +232,14 @@ export function NotesRail({
     ].filter((g) => g.items.length > 0);
   }, [filteredItems]);
 
+  const openConflicts = useMemo(
+    () => conflicts.filter((c) => c.status === 'open'),
+    [conflicts]
+  );
+
   const activeMenuItem = menuItemId ? items.find((i) => i.id === menuItemId) ?? null : null;
   const activeMenuAnchor = menuItemId ? menuTriggersRef.current.get(menuItemId) ?? null : null;
+  const activeHistoryItem = historyItemId ? items.find((i) => i.id === historyItemId) ?? null : null;
   const filterChip = getFilterChipLabel(filter);
 
   const startEditing = (item: ReviewItem) => {
@@ -168,10 +255,13 @@ export function NotesRail({
     setEditingItemId(null);
   };
 
+  const latestScopeVersion = useMemo(() => getLatestScopeVersion(scope), [scope]);
+
   const tabs: Array<{ id: RailTab; label: string }> = [
     { id: 'notes', label: 'Notes' },
     { id: 'brief', label: 'Brief' },
     { id: 'ask', label: 'Ask' },
+    { id: 'scope', label: 'Scope' },
   ];
 
   return (
@@ -179,7 +269,7 @@ export function NotesRail({
       aria-label="Review workspace rail"
       className="card-surface rounded-[24px] p-6 min-w-0 space-y-5"
     >
-      {/* Real 3-tab switcher */}
+      {/* Real 4-tab switcher */}
       <div
         role="tablist"
         aria-label="Workspace views"
@@ -194,7 +284,7 @@ export function NotesRail({
               role="tab"
               aria-selected={active}
               onClick={() => onRailTabChange(tab.id)}
-              className={`flex-1 min-h-[40px] px-4 rounded-full text-[14px] font-medium whitespace-nowrap cursor-pointer transition-colors duration-200 ${
+              className={`flex-1 min-h-[40px] px-2.5 sm:px-3.5 rounded-full text-[13px] sm:text-[14px] font-medium whitespace-nowrap cursor-pointer transition-colors duration-200 ${
                 active
                   ? 'bg-primary-fill text-primary-text'
                   : 'text-ink-2 hover:text-ink'
@@ -228,6 +318,46 @@ export function NotesRail({
             )}
           </div>
 
+          {pendingFollowup && (
+            <Suspense fallback={null}>
+              <SuggestedChangesCard
+                sourceLabel={pendingFollowup.sourceLabel}
+                sourceId={pendingFollowup.sourceId}
+                proposals={pendingFollowup.proposals}
+                droppedCount={pendingFollowup.droppedCount}
+                partial={pendingFollowup.partial}
+                partialReason={pendingFollowup.partialReason}
+                sources={sources}
+                onApprove={(proposal) => onApproveProposal?.(proposal)}
+                onSkip={(id) => onSkipProposal?.(id)}
+                onApproveAll={() => onApproveAllProposals?.()}
+                onJumpToQuote={(sourceId, start, end) =>
+                  onJumpToProposalQuote?.(sourceId, start, end)
+                }
+                onDismissCard={onDismissPendingFollowup}
+              />
+            </Suspense>
+          )}
+
+          {approvalUndoLabel && onUndoApproval && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-[16px] border border-line-strong bg-surface-sunk px-4 py-3 flex items-center justify-between gap-3 animate-row-enter"
+            >
+              <span className="text-[14px] leading-[20px] text-ink truncate">
+                {approvalUndoLabel}
+              </span>
+              <button
+                type="button"
+                onClick={onUndoApproval}
+                className="min-h-[36px] px-3 rounded-full border border-line-strong bg-surface-raised text-[13px] font-medium text-ink whitespace-nowrap cursor-pointer hover:bg-surface"
+              >
+                Undo
+              </button>
+            </div>
+          )}
+
           {removedItemLabel && (
             <div
               role="status"
@@ -245,6 +375,88 @@ export function NotesRail({
                 Undo
               </button>
             </div>
+          )}
+
+          {emptyConflictsNotice && openConflicts.length === 0 && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-[16px] border border-line bg-surface-raised px-4 py-3 text-[13px] leading-[19px] text-ink-2 animate-row-enter"
+            >
+              No conflicts found in this request
+            </div>
+          )}
+
+          {closeConflictSuggestion && onResolveConflict && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-[16px] border border-line-strong bg-surface-sunk px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 animate-row-enter"
+            >
+              <span className="text-[13px] leading-[19px] text-ink">
+                {closeConflictSuggestion.label} may settle this conflict.
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onResolveConflict(closeConflictSuggestion.conflictId)}
+                  className="min-h-[34px] px-3 rounded-full bg-primary-fill text-primary-text text-[13px] font-medium whitespace-nowrap cursor-pointer"
+                >
+                  Close this conflict
+                </button>
+                {onDismissCloseConflictSuggestion && (
+                  <button
+                    type="button"
+                    onClick={onDismissCloseConflictSuggestion}
+                    className="min-h-[34px] px-2 text-[13px] text-ink-2 hover:text-ink cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {openConflicts.length > 0 && (
+            <section
+              id="notes-conflicts-group"
+              aria-labelledby="notes-group-conflicts"
+              className="space-y-2.5 scroll-mt-24"
+            >
+              <div className="flex items-baseline justify-between gap-2 px-1">
+                <h3
+                  id="notes-group-conflicts"
+                  className="text-[13px] leading-[20px] font-medium text-ink-2"
+                >
+                  Conflicts
+                </h3>
+                <span className="text-[13px] leading-[20px] text-ink-3">
+                  {openConflicts.length}
+                </span>
+              </div>
+
+              <ul className="space-y-2.5">
+                {openConflicts.map((conflict, idx) => (
+                  <Suspense key={conflict.id} fallback={null}>
+                    <ConflictCard
+                      conflict={conflict}
+                      badgeLabel={`C${idx + 1}`}
+                      question={askQuestions.find((q) => q.id === conflict.questionId)}
+                      sources={sources}
+                      isActive={activeConflictId === conflict.id}
+                      onFocusConflict={(id) => onFocusConflict?.(id)}
+                      onJumpToSide={(sourceId, start, end) =>
+                        onJumpToProposalQuote?.(sourceId, start, end)
+                      }
+                      onUpdateQuestionText={onUpdateAskQuestionText}
+                      onToggleQuestionSelected={onToggleAskQuestion}
+                      onMarkResolved={(id) => onResolveConflict?.(id)}
+                      onDismissNotConflict={(id) => onDismissConflict?.(id)}
+                    />
+                  </Suspense>
+                ))}
+              </ul>
+            </section>
           )}
 
           {groups.length === 0 ? (
@@ -289,6 +501,7 @@ export function NotesRail({
                         item.start !== null &&
                         item.end !== null;
                       const isUserEdited = Boolean(item.edited || item.origin === 'user');
+                      const scopeBadge = getItemScopeBadge(item, scope);
 
                       return (
                         <li
@@ -403,7 +616,11 @@ export function NotesRail({
                               )}
 
                               {/* Quiet metadata row */}
-                              {(hasAnchor || isUserEdited) && (
+                              {(hasAnchor ||
+                                isUserEdited ||
+                                scopeBadge !== null ||
+                                Boolean(item.resolvedByUser) ||
+                                (item.sourceId && item.sourceId !== 'request')) && (
                                 <div className="flex flex-wrap items-center gap-3 pt-0.5">
                                   {hasAnchor && (
                                     <button
@@ -414,8 +631,28 @@ export function NotesRail({
                                       }}
                                       className="text-[13px] leading-[18px] text-ink-2 underline underline-offset-4 hover:text-ink cursor-pointer"
                                     >
-                                      Show in request
+                                      {getJumpLabel(item.sourceId, sources)}
                                     </button>
+                                  )}
+                                  {scopeBadge === 'in-scope' && latestScopeVersion && (
+                                    <span className="px-2 py-0.5 rounded-full border border-line bg-surface-sunk text-[12px] leading-[16px] text-ink-2">
+                                      In scope v{latestScopeVersion.version}
+                                    </span>
+                                  )}
+                                  {scopeBadge === 'changed' && (
+                                    <span className="px-2 py-0.5 rounded-full border border-line-strong bg-surface-sunk text-[12px] leading-[16px] font-medium text-ink">
+                                      Changed since lock
+                                    </span>
+                                  )}
+                                  {item.sourceId && item.sourceId !== 'request' && (
+                                    <span className="text-[13px] leading-[18px] text-ink-3">
+                                      From {getSourceLabel(item.sourceId, sources)}
+                                    </span>
+                                  )}
+                                  {item.resolvedByUser && (
+                                    <span className="text-[13px] leading-[18px] text-ink-3">
+                                      Resolved by you
+                                    </span>
                                   )}
                                   {isUserEdited && (
                                     <span className="text-[13px] leading-[18px] text-ink-3">
@@ -450,12 +687,28 @@ export function NotesRail({
                 startEditing(activeMenuItem);
               }
             }}
+            onSeeHistory={() => {
+              if (activeMenuItem) {
+                setHistoryItemId(activeMenuItem.id);
+              }
+            }}
             onRemove={() => {
               if (activeMenuItem) {
                 onRemoveItem(activeMenuItem.id);
               }
             }}
           />
+
+          {activeHistoryItem && (
+            <Suspense fallback={null}>
+              <ItemHistoryPopover
+                open={activeHistoryItem !== null}
+                item={activeHistoryItem}
+                sources={sources}
+                onClose={() => setHistoryItemId(null)}
+              />
+            </Suspense>
+          )}
         </div>
       )}
 
@@ -463,7 +716,9 @@ export function NotesRail({
         <div role="tabpanel" aria-label="Brief">
           <BriefPanel
             requestText={requestText}
+            sources={sources}
             items={items}
+            conflicts={conflicts}
             title={briefTitle}
             onTitleChange={onBriefTitleChange}
             overrides={briefOverrides}
@@ -487,6 +742,38 @@ export function NotesRail({
             onToggleSelect={onToggleAskQuestion}
             onUpdateText={onUpdateAskQuestionText}
           />
+        </div>
+      )}
+
+      {railTab === 'scope' && (
+        <div role="tabpanel" aria-label="Scope">
+          <Suspense
+            fallback={
+              <div className="space-y-3 py-2" aria-label="Loading scope panel">
+                <div className="h-6 w-40 rounded-full bg-surface-sunk animate-skeleton" />
+                <div className="h-28 w-full rounded-[18px] bg-surface-raised border border-line animate-skeleton" />
+              </div>
+            }
+          >
+            <ScopePanel
+              items={items}
+              conflicts={conflicts}
+              scope={scope}
+              lastScopeCheck={lastScopeCheck}
+              checkText={scopeCheckText}
+              onCheckTextChange={(val) => onScopeCheckTextChange?.(val)}
+              checkLoading={scopeCheckLoading}
+              checkError={scopeCheckError}
+              onLockScope={(opts) => onLockScope?.(opts)}
+              onToggleClientConfirmed={(ver, confirmed) =>
+                onToggleClientConfirmed?.(ver, confirmed)
+              }
+              onCheckScope={() => onCheckScope?.()}
+              onAddPendingItem={(item, src) => onAddPendingScopeItem?.(item, src)}
+              onRemovePendingItem={(label) => onRemovePendingScopeItem?.(label)}
+              onToggleLeftOut={(id) => onToggleLeftOutScopeCheck?.(id)}
+            />
+          </Suspense>
         </div>
       )}
     </aside>
