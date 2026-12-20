@@ -25,7 +25,7 @@ BriefReady handles untrusted client-supplied text and locally parsed documents (
 - `POST /api/review` accepts only `application/json` (`415` otherwise), caps JSON bodies at `64kb` (`413`), rejects malformed JSON (`400`, no stack trace), and validates the payload against a strict Zod schema (`{ text: string }` with no extra fields, `400`).
 - Input text is stripped of NUL and ASCII control characters (preserving `\n` and `\t`), normalized to NFC, trimmed, and bounded between `20` and `12,000` characters (`MAX_REQUEST_CHARS`).
 - Requests with an `Origin` header must match the same origin (from `Host` or validated `X-Forwarded-Host` behind the single trusted proxy), `APP_URL`, or an origin listed in `ALLOWED_ORIGINS`; otherwise the server responds `403`. No wildcard CORS headers are sent. `OPTIONS` preflight requests return `204` without permissive CORS headers.
-- Server timeouts: `requestTimeout = 30s`, `headersTimeout = 10s`, `keepAliveTimeout = 5s`.
+- Server timeouts: `requestTimeout = 70s`, `headersTimeout = 66s`, `keepAliveTimeout = 65s` (above typical reverse-proxy idle windows and the `25s` per-call model timeout).
 - Unused server upload/Q&A endpoints (`/api/analyze-file`, `/api/ask-file`) have been removed; unknown `/api/*` routes return JSON `404`.
 - All unexpected errors return a generic JSON error with a `requestId` and never a stack trace or internal error message.
 

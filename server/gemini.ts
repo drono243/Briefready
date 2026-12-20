@@ -316,7 +316,7 @@ export async function runReviewPipelineWithRaw(requestText: string): Promise<{
               schema: REVIEW_RESPONSE_SCHEMA,
             },
           }),
-          30_000
+          25_000
         );
 
         const rawOutput = interaction.output_text ?? '';
@@ -351,7 +351,7 @@ export async function runReviewPipelineWithRaw(requestText: string): Promise<{
             result: buildPartialReview(
               requestText,
               info.code === 'TIMEOUT'
-                ? 'The review took longer than 30 seconds, so these notes come from built-in text rules only.'
+                ? 'The review took longer than 25 seconds, so these notes come from built-in text rules only.'
                 : `The review service returned an error (${info.code}), so these notes come from built-in text rules only.`
             ),
             modelUsed: model,
@@ -368,7 +368,7 @@ export async function runReviewPipelineWithRaw(requestText: string): Promise<{
 
   const reasonMessage =
     lastInfo?.code === 'TIMEOUT'
-      ? 'The review took longer than 30 seconds, so these notes come from built-in text rules only.'
+      ? 'The review took longer than 25 seconds, so these notes come from built-in text rules only.'
       : `The review service could not finish reading this request (${lastInfo?.code ?? 'UNKNOWN'}), so these notes come from built-in text rules only.`;
 
   return {

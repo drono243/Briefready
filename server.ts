@@ -512,11 +512,13 @@ app.post('/api/review', async (req: ApiRequest, res: Response) => {
       ipHash,
       errorClass,
     });
-    res.status(500).json({
-      error: 'Could not review this request right now. Please try again.',
-      code: 'SERVER_ERROR',
-      requestId,
-    });
+    if (!res.headersSent) {
+      res.status(500).json({
+        error: 'Could not review this request right now. Please try again.',
+        code: 'SERVER_ERROR',
+        requestId,
+      });
+    }
   } finally {
     release();
   }
@@ -583,10 +585,11 @@ async function startServer() {
     console.log(JSON.stringify({ event: 'server_started', port: PORT, prod: IS_PRODUCTION }));
   });
 
-  // Explicit HTTP server timeouts to defend against slowloris and hung connections.
-  server.requestTimeout = 30_000;
-  server.headersTimeout = 10_000;
-  server.keepAliveTimeout = 5_000;
+  // Explicit HTTP server timeouts: keepAliveTimeout exceeds typical reverse-proxy
+  // idle windows (~60s) to avoid 502 socket races, and requestTimeout exceeds model retries.
+  server.requestTimeout = 70_000;
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
 }
 
 startServer().catch((err) => {
