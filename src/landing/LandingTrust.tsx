@@ -10,12 +10,12 @@ const TRUST_ROWS = [
   {
     num: '02',
     title: 'The brief stays inside the evidence.',
-    body: 'It is assembled only from Confirmed points. Everything else says To be confirmed.',
+    body: 'It is assembled only from verified points. Everything else is marked "To be confirmed".',
   },
   {
     num: '03',
     title: 'You have the last word.',
-    body: 'Change any mark, edit any line, add your own. Lines you touch are tagged as yours.',
+    body: 'Change any status, edit any line, or add your own. Any lines you edit are clearly marked as yours.',
   },
 ];
 

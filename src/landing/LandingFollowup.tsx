@@ -114,8 +114,8 @@ const FEATURE_TILES: FeatureTileDef[] = [
   },
   {
     id: 'tile-conflicts',
-    title: 'Spots requests that fight each other.',
-    body: 'When two lines pull in different directions, both are quoted and a question is ready to send. BriefReady never picks a side.',
+    title: 'Spots conflicting requests.',
+    body: 'When client requests contradict each other, both are quoted and a question is ready to send. BriefReady never picks a side.',
     tag: 'Example',
     srDescription:
       'Example conflict warning comparing “just a landing page” against “create accounts, pay online and chat with support”, alongside the Priority 1 question ready to send.',
@@ -127,10 +127,12 @@ const FEATURE_TILES: FeatureTileDef[] = [
               Says
             </span>
             <p className="text-[15px] leading-[26px] text-ink">
-              <mark className="text-ink bg-transparent mark-conflict">
+              <mark className="inline rounded-[6px] bg-conflict-bg px-1.5 py-0.5 text-ink underline decoration-conflict-border underline-offset-4">
                 &ldquo;{exampleConflict.conflict.a.quote}&rdquo;
-                <span className="conflict-badge">C1</span>
               </mark>
+              <span className="ml-1.5 font-mono text-[11px] leading-[14px] font-medium text-conflict align-middle">
+                C1
+              </span>
             </p>
           </div>
 
@@ -139,10 +141,12 @@ const FEATURE_TILES: FeatureTileDef[] = [
               Also says
             </span>
             <p className="text-[15px] leading-[26px] text-ink">
-              <mark className="text-ink bg-transparent mark-conflict">
+              <mark className="inline rounded-[6px] bg-conflict-bg px-1.5 py-0.5 text-ink underline decoration-conflict-border underline-offset-4">
                 &ldquo;{exampleConflict.conflict.b.quote}&rdquo;
-                <span className="conflict-badge">C1</span>
               </mark>
+              <span className="ml-1.5 font-mono text-[11px] leading-[14px] font-medium text-conflict align-middle">
+                C1
+              </span>
             </p>
           </div>
         </div>
@@ -351,15 +355,15 @@ export function LandingFollowup() {
               idx
             )} rounded-[24px] border border-line bg-surface p-6 lg:p-8 flex flex-col justify-between gap-6 transition-colors duration-200 hover:border-line-strong scroll-mt-[96px]`}
           >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="max-w-[680px]">
+            <div className="flex flex-nowrap items-start justify-between gap-4">
+              <div className="min-w-0 flex-1 max-w-[680px]">
                 <h3 className="text-[20px] leading-[26px] font-medium tracking-[-0.01em] text-ink">
                   {tile.title}
                 </h3>
                 <p className="mt-1.5 text-[15px] leading-[22px] text-ink-2">{tile.body}</p>
               </div>
               {tile.tag && (
-                <span className="px-2.5 py-1 rounded-full border border-line-strong bg-surface-raised text-[12px] leading-[16px] font-medium text-ink-2 shrink-0">
+                <span className="px-2.5 py-1 rounded-full border border-line-strong bg-surface-raised text-[12px] leading-[16px] font-medium text-ink-2 shrink-0 self-start">
                   {tile.tag}
                 </span>
               )}

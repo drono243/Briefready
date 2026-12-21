@@ -6,6 +6,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
 } from 'react';
+import { ChevronRight } from 'lucide-react';
 import { MAX_REQUEST_CHARS, SAMPLE_REQUESTS } from '../types/review.ts';
 import { ProofMarkIcon, UploadIcon } from './ProofMarks.tsx';
 import { UploadModal, type IncomingFileBatch } from './UploadModal.tsx';
@@ -201,7 +202,7 @@ export function IntakeView({
               <li className="flex items-start gap-3">
                 <ProofMarkIcon status="missing" size={16} className="text-ink-3 mt-1" />
                 <p className="text-[14px] leading-[21px] text-ink-2">
-                  <span className="font-medium text-ink">Missing:</span> pages, features, deadline, budget, and finish line.
+                  <span className="font-medium text-ink">Missing:</span> pages, features, deadline, budget, and scope.
                 </p>
               </li>
             </ul>
@@ -295,7 +296,7 @@ export function IntakeView({
                   type="button"
                   onClick={handleOpenUpload}
                   disabled={isLoading}
-                  className="min-h-[44px] px-5 rounded-full border border-line-strong bg-transparent text-ink text-[14px] font-medium inline-flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors duration-200 hover:bg-surface-raised disabled:opacity-50"
+                  className="min-h-[44px] px-5 rounded-full border border-line bg-transparent text-ink-2 text-[14px] font-medium inline-flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors duration-200 hover:text-ink hover:border-line-strong hover:bg-surface-raised disabled:opacity-50"
                 >
                   <UploadIcon size={16} />
                   Upload file
@@ -319,13 +320,21 @@ export function IntakeView({
                   type="button"
                   onClick={() => handleSampleClick(sample.text)}
                   disabled={isLoading}
-                  className="w-full min-h-[56px] px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4 text-left hover:bg-surface-raised transition-colors duration-150 cursor-pointer"
+                  className="group w-full min-h-[56px] px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 text-left hover:bg-surface-raised transition-colors duration-150 cursor-pointer"
                 >
                   <span className="min-w-0 flex-1 text-[14px] leading-[21px] text-ink truncate">
                     &ldquo;{sample.text}&rdquo;
                   </span>
-                  <span className="self-start sm:self-center px-3 py-1 rounded-full border border-line-strong bg-surface-sunk text-[13px] leading-[18px] text-ink-2 whitespace-nowrap shrink-0">
-                    {sample.tag}
+                  <span className="self-start sm:self-center inline-flex items-center gap-2 shrink-0">
+                    <span className="px-3 py-1 rounded-full border border-line-strong bg-surface-sunk text-[13px] leading-[18px] text-ink-2 whitespace-nowrap">
+                      {sample.tag}
+                    </span>
+                    <ChevronRight
+                      size={16}
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                      className="text-ink-3 transition-transform duration-150 group-hover:text-ink group-hover:translate-x-0.5"
+                    />
                   </span>
                 </button>
               ))}

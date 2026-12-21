@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ArrowUp } from 'lucide-react';
 import { ensureGsapRegistered, gsap, prefersReducedMotion, ScrollTrigger } from './gsapSetup.ts';
 import {
   ExampleBriefCard,
@@ -24,8 +25,8 @@ const STORY_STEPS = [
   },
   {
     id: 2,
-    title: 'Then you get the paperwork.',
-    body: 'A brief built only from what was stated, a checklist, and the questions to send, ranked by what they change in your price and deadline.',
+    title: 'Get your brief and questions.',
+    body: 'A brief built only from what was stated, a checklist, and the questions to send, ranked by their impact on your price and deadline.',
     progressTarget: 0.9,
   },
 ];
@@ -169,9 +170,9 @@ export function LandingStory() {
     <section
       ref={sectionRef}
       id="how-it-works"
-      className="relative w-full lg:h-[200vh] scroll-mt-[96px]"
+      className="relative w-full lg:h-[140vh] scroll-mt-[96px]"
     >
-      {/* Desktop: sticky container inside 200vh outer section (no GSAP pin) */}
+      {/* Desktop: sticky container inside 140vh outer section (no GSAP pin) */}
       <div className="hidden lg:block lg:sticky lg:top-[96px] lg:h-[calc(100vh-120px)]">
         <div className="w-full h-full max-w-[1280px] mx-auto px-12 flex flex-col justify-between">
           <div className="w-full">
@@ -234,9 +235,10 @@ export function LandingStory() {
                 <button
                   type="button"
                   onClick={handleSkipToTool}
-                  className="min-h-[40px] px-4 rounded-full border border-line-strong bg-transparent text-[14px] leading-[20px] font-medium text-ink-2 hover:text-ink hover:bg-surface transition-colors duration-200 cursor-pointer"
+                  className="min-h-[42px] px-5 rounded-full bg-primary-fill text-primary-text text-[14px] leading-[20px] font-medium inline-flex items-center gap-2 hover:opacity-90 transition-opacity duration-200 cursor-pointer"
                 >
-                  Skip to the tool
+                  <ArrowUp size={15} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Try the tool</span>
                 </button>
               </div>
             </div>
@@ -342,7 +344,7 @@ export function LandingStory() {
       </div>
 
       {/* Mobile and tablet (< 1024px): stacked final-state step cards, no sticky */}
-      <div className="lg:hidden w-full max-w-[1280px] mx-auto px-5 sm:px-8 py-16 sm:py-[88px] space-y-10">
+      <div className="lg:hidden w-full max-w-[1280px] mx-auto px-5 sm:px-8 pt-12 pb-10 sm:pt-14 sm:pb-12 space-y-10">
         <div className="border-t border-line pt-10 space-y-4">
           <h2 className="type-display text-[32px] leading-[36px] sm:text-[40px] sm:leading-[44px] tracking-[-0.02em] text-ink">
             What happens to one message
@@ -405,9 +407,10 @@ export function LandingStory() {
           <button
             type="button"
             onClick={handleSkipToTool}
-            className="min-h-[44px] px-5 rounded-full border border-line-strong bg-transparent text-[14px] font-medium text-ink-2 hover:text-ink hover:bg-surface transition-colors duration-200 cursor-pointer"
+            className="min-h-[44px] px-5 rounded-full bg-primary-fill text-primary-text text-[14px] font-medium inline-flex items-center gap-2 hover:opacity-90 transition-opacity duration-200 cursor-pointer"
           >
-            Skip to the tool
+            <ArrowUp size={15} strokeWidth={1.75} aria-hidden="true" />
+            <span>Try the tool</span>
           </button>
         </div>
       </div>

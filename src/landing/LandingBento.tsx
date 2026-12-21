@@ -47,7 +47,7 @@ export function LandingBento() {
       ref={sectionRef}
       id="what-you-get"
       aria-labelledby="bento-section-title"
-      className="w-full max-w-[1280px] mx-auto px-5 sm:px-8 lg:px-12 py-16 sm:py-[88px] lg:py-20 scroll-mt-[96px]"
+      className="w-full max-w-[1280px] mx-auto px-5 sm:px-8 lg:px-12 pt-8 sm:pt-10 lg:pt-10 pb-16 sm:pb-[88px] lg:pb-20 scroll-mt-[96px]"
     >
       <div className="border-t border-line pt-10 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-baseline">
         <h2
@@ -88,7 +88,7 @@ export function LandingBento() {
               A brief with no guesses.
             </h3>
             <p className="mt-1.5 text-[15px] leading-[22px] text-ink-2">
-              Anything the client did not state reads To be confirmed.
+              Anything the client did not state reads &quot;To be confirmed&quot;.
             </p>
           </div>
           <p className="sr-only">

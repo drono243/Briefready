@@ -101,18 +101,25 @@ export function ExampleBriefCard({ compact = false }: { compact?: boolean }) {
         <ExampleTag />
       </div>
       <dl className="divide-y divide-line">
-        {fields.map((field) => (
-          <div key={field.key} className="py-2 first:pt-0 last:pb-0 flex items-baseline justify-between gap-3">
-            <dt className="text-[13px] leading-[18px] text-ink-2 shrink-0">{field.label}</dt>
-            <dd
-              className={`text-[13px] leading-[18px] text-right truncate ${
-                field.hasConfirmed ? 'text-ink font-medium' : 'text-ink-3'
-              }`}
-            >
-              {field.hasConfirmed ? field.value.split('\n')[0] : 'To be confirmed'}
-            </dd>
-          </div>
-        ))}
+        {fields.map((field) => {
+          const displayValue = !field.hasConfirmed
+            ? 'To be confirmed'
+            : field.key === 'pages'
+              ? 'Menu, contact form'
+              : field.value.split('\n')[0];
+          return (
+            <div key={field.key} className="py-2 first:pt-0 last:pb-0 flex items-baseline justify-between gap-3">
+              <dt className="text-[13px] leading-[18px] text-ink-2 shrink-0">{field.label}</dt>
+              <dd
+                className={`text-[13px] leading-[18px] text-right truncate ${
+                  field.hasConfirmed ? 'text-ink font-medium' : 'text-ink-3'
+                }`}
+              >
+                {displayValue}
+              </dd>
+            </div>
+          );
+        })}
       </dl>
     </div>
   );
@@ -179,15 +186,18 @@ export function ExampleChatPreview() {
         {EXAMPLE_CHAT_MESSAGE}
       </pre>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 rounded-full bg-primary-fill text-primary-text text-[13px] font-medium">
+      <div className="flex flex-wrap items-center gap-2 pointer-events-none select-none">
+        <span className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 rounded-full border border-line bg-surface-sunk text-ink-2 text-[13px] font-medium">
           <CopyIcon size={14} />
           <span>Copy message</span>
         </span>
-        <span className="inline-flex items-center min-h-[36px] px-3.5 rounded-full border border-line-strong text-ink text-[13px]">
+        <span className="inline-flex items-center min-h-[36px] px-3.5 rounded-full border border-line bg-transparent text-ink-3 text-[13px]">
           Open in WhatsApp
         </span>
       </div>
+      <p className="text-[12px] leading-[16px] text-ink-3">
+        Preview of the copy and share controls inside the app.
+      </p>
     </div>
   );
 }
