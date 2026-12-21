@@ -48,9 +48,21 @@ html[data-theme="light"] {
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.03);
   --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.06);
   --wavy-url: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='5' viewBox='0 0 12 5'%3E%3Cpath d='M0 3.2 Q3 0.6 6 3.2 T12 3.2' fill='none' stroke='%2392500a' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
-  --capsule-bg: rgba(253, 252, 252, 0.82);
-  --capsule-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
-  --capsule-scrim: rgba(253, 252, 252, 0.4);
+  --capsule-bg: rgba(255, 255, 255, 0.90);
+  --capsule-sheen: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.55) 0%,
+    rgba(255, 255, 255, 0.08) 46%,
+    rgba(255, 255, 255, 0.28) 100%
+  );
+  --capsule-border: rgba(0, 0, 0, 0.10);
+  --capsule-border-scrolled: rgba(0, 0, 0, 0.16);
+  --capsule-shadow:
+    0 10px 30px rgba(0, 0, 0, 0.08),
+    0 2px 6px rgba(0, 0, 0, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.05);
+  --capsule-scrim: rgba(245, 245, 245, 0.55);
 
   /* Radii & motion tokens */
   --radius-control: 8px;
@@ -106,9 +118,21 @@ html[data-theme="dark"] {
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --shadow-popover: 0 16px 40px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --wavy-url: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='5' viewBox='0 0 12 5'%3E%3Cpath d='M0 3.2 Q3 0.6 6 3.2 T12 3.2' fill='none' stroke='%23fbbf24' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
-  --capsule-bg: rgba(20, 20, 19, 0.78);
-  --capsule-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --capsule-scrim: rgba(11, 11, 10, 0.4);
+  --capsule-bg: rgba(18, 18, 18, 0.88);
+  --capsule-sheen: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.11) 0%,
+    rgba(255, 255, 255, 0.02) 46%,
+    rgba(255, 255, 255, 0.05) 100%
+  );
+  --capsule-border: rgba(255, 255, 255, 0.14);
+  --capsule-border-scrolled: rgba(255, 255, 255, 0.24);
+  --capsule-shadow:
+    0 12px 34px rgba(0, 0, 0, 0.52),
+    0 2px 8px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.20),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45);
+  --capsule-scrim: rgba(10, 10, 10, 0.55);
 
   /* Radii & motion tokens */
   --radius-control: 8px;
@@ -257,23 +281,26 @@ html.theme-transition *::after {
     background-position: 0 28px;
   }
 
-  /* Frosted floating capsule surface (blur allowed ONLY on capsule and dropdown rows) */
+  /* High-opacity liquid glass floating capsule surface */
   .capsule-surface {
     background-color: var(--capsule-bg);
-    border: 1px solid var(--line);
+    background-image: var(--capsule-sheen);
+    background-clip: padding-box;
+    border: 1px solid var(--capsule-border);
     box-shadow: var(--capsule-shadow);
-    backdrop-filter: blur(14px) saturate(1.1);
-    -webkit-backdrop-filter: blur(14px) saturate(1.1);
+    backdrop-filter: blur(28px) saturate(1.8);
+    -webkit-backdrop-filter: blur(28px) saturate(1.8);
   }
 
   @supports not (backdrop-filter: blur(1px)) {
     .capsule-surface {
       background-color: var(--surface);
+      background-image: none;
     }
   }
 
   .capsule-surface-scrolled {
-    border-color: var(--line-strong);
+    border-color: var(--capsule-border-scrolled);
   }
 }
 
