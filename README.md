@@ -1,95 +1,463 @@
+<div align="center">
+
 # BriefReady
 
-BriefReady helps freelancers review a client request before replying. Paste an email or chat message (or attach a PDF, Word, Excel, or PowerPoint file), and BriefReady places the original text beside an annotated review that sorts every point into **Confirmed**, **Unclear**, or **Missing**. From that review, it builds an editable project brief, a deliverables checklist, and a prioritised list of questions ready to send as a chat message or email.
+**Turn unclear client requests into clear, actionable project briefs.**
 
-The core rule is strict: **nothing is presented as fact unless the client's own words support it.** Unresolved fields read `"To be confirmed"`.
+Paste a client message or drop a local document. BriefReady sorts every statement into **Confirmed**, **Unclear**, or **Missing** using exact quotes from the client's own text, then builds an editable brief, a deliverables checklist, and prioritised questions to send back before you quote.
 
-No login, no accounts, no database. One page, one route.
+<p>
+  <a href="https://briefready-gules.vercel.app/"><img src="https://img.shields.io/badge/Live_Demo-briefready--gules.vercel.app-111111?style=flat-square" alt="Live Demo" /></a>
+  <a href="https://github.com/drono243/briefready"><img src="https://img.shields.io/badge/GitHub-drono243%2Fbriefready-24292f?style=flat-square&logo=github" alt="GitHub Repository" /></a>
+  <img src="https://img.shields.io/badge/React-19-149eca?style=flat-square&logo=react&logoColor=white" alt="React 19" />
+  <img src="https://img.shields.io/badge/TypeScript-7.x-3178c6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/Tailwind_CSS-v4-06b6d4?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS v4" />
+  <img src="https://img.shields.io/badge/Gemini_API-%40google%2Fgenai-4285f4?style=flat-square&logo=google&logoColor=white" alt="Google Gemini API" />
+  <img src="https://img.shields.io/badge/Deploy-Vercel-000000?style=flat-square&logo=vercel&logoColor=white" alt="Deployed on Vercel" />
+</p>
 
-## What it does
+**[Live Demo](https://briefready-gules.vercel.app/) · [Source Code](https://github.com/drono243/briefready) · [How It Works](#how-it-works) · [Getting Started](#getting-started) · [API Reference](#api-documentation)**
 
-- **Intake and samples**: Paste a client request (20 to 4,000 characters), submit with `Ctrl/Cmd + Enter`, or load one of three built-in samples (*Very vague*, *Partly clear*, *Contradictory*). Unsent drafts persist only in browser `localStorage`.
-- **Optional file analysis**: Upload a `.pdf`, `.docx`, `.xlsx`, or `.pptx` brief (up to 10 MB) to summarise key points, extract structured fields, ask grounded questions about the file, and send the extracted wording into the proofreading workspace.
-- **Annotated paper**: The original text stays read-only on the left with inline SVG proofreader marks:
-  - **Confirmed**: solid 1.5px ink underline on taupe highlight (`#f5f3f1`) with a tick mark.
-  - **Unclear**: wavy 1.5px ink underline on stone highlight (`#ebe8e4`) with a question mark.
-  - **Missing**: dashed-outline rows with a caret insertion mark (no text anchor).
-  Selecting any phrase on the paper opens a popover to add a user-authored **Confirmed** or **Unclear** note.
-- **Notes rail**: Summary counts with an interactive solid/dashed/dotted hairline meter to filter rows and dim non-matching marks on the paper. Every row supports changing status, editing the label, removing the row, and jumping to the exact quote in the request. User-created or edited rows display `"Edited by you"`.
-- **Brief tab**: Generates an editable project brief (**Summary**, **Deliverables**, **Features**, **Constraints**, **Dates**, **Responsibilities**, and **To be confirmed**) plus a checkable, editable, addable **Deliverables checklist**. Actions include **Copy brief (Markdown)**, **Copy plain text**, **Download .md**, and **Copy checklist** with inline `"Copied"` / `"Saved"` feedback.
-- **Ask tab**: Groups client questions by priority (**P1** scope/cost/deadline, **P2** content and responsibilities, **P3** preferences), selecting P1 and P2 by default up to 7 questions, with inline editing, **Show more**, offers to remove questions once their topic is marked Confirmed in Notes, and live **Chat** and **Email** message previews with one-click copy.
-- **How it decides sheet**: Explains the five review rules alongside the active model names and privacy disclosure.
+</div>
+
+---
+
+## Product Screenshots
+
+All screenshots below were captured directly from the running BriefReady application in a desktop browser (`1280x860`).
+
+### 1. Request Intake
+
+<p align="center">
+  <img src="docs/screenshots/01-intake.png" alt="BriefReady request intake screen with text area, Upload file button, example annotation preview, and three sample requests" width="100%" />
+</p>
+
+*Paste a client message (20 to 12,000 characters), load a local PDF/DOCX/TXT/MD file, or start with one of the three built-in samples (*Very vague*, *Partly clear*, *Contradictory*).*
+
+### 2. Requirement Analysis & Notes Rail
+
+<p align="center">
+  <img src="docs/screenshots/02-analysis-workspace.png" alt="BriefReady analysis workspace showing the verdict banner, annotated original request, Missing topic chips, and Notes rail" width="100%" />
+</p>
+
+*The workspace pairs a top-level quote-readiness verdict with the original message on the left and the structured Notes rail on the right. This capture also shows the built-in rules-only fallback notice returned when the Gemini service does not reply.*
+
+### 3. Original Text With Evidence Highlighting
+
+<p align="center">
+  <img src="docs/screenshots/03-evidence-highlighting.png" alt="Annotated original request with Confirmed solid underlines, Unclear wavy underlines, Never mentioned topic chips, and live Notes cards" width="100%" />
+</p>
+
+*Verbatim evidence marks appear directly on the original text: solid underlines for **Confirmed** facts, wavy underlines for **Unclear** wording, and dashed chips for **Missing** topics. Selecting any card jumps to its exact quote.*
+
+### 4. Editable Project Brief
+
+<p align="center">
+  <img src="docs/screenshots/04-editable-brief.png" alt="BriefReady Brief tab displaying Copy brief, Copy as plain text, Download .md buttons, and the editable Project brief" width="100%" />
+</p>
+
+*Built purely client-side from **Confirmed** items without a model call. Unresolved fields stay explicitly marked `To be confirmed`, and users can copy Markdown, copy plain text, or download a `.md` file.*
+
+### 5. Deliverables Checklist & 12-Topic Coverage
+
+<p align="center">
+  <img src="docs/screenshots/05-deliverables-checklist.png" alt="Deliverables checklist generated from confirmed items above the 12 project decisions grid" width="100%" />
+</p>
+
+*Checkable, editable deliverables stay synced with your notes, while the 12-topic grid shows whether each core project decision is settled, vague, or not mentioned.*
+
+### 6. Prioritised Client Questions
+
+<p align="center">
+  <img src="docs/screenshots/06-client-questions.png" alt="Ask tab listing Priority 1 and Priority 2 client questions beside the annotated original request" width="100%" />
+</p>
+
+*Follow-up questions are ranked by impact (**Priority 1** for scope, price, or deadline; **Priority 2** for content and responsibilities; **Priority 3** for preferences) and formatted for copying into Chat or Email.*
+
+---
+
+## Problem and Solution
+
+Freelance projects rarely start with a complete specification. Clients send short messages like *"Build a modern website quickly"*, leaving out page counts, budgets, real deadlines, ownership of copy and assets, and what "finished" means. When a freelancer fills those blanks silently, small ambiguities turn into rework, unpaid extras, and scope disputes.
+
+**BriefReady** acts as a strict proofreader before you reply:
+
+1. **Separates facts from assumptions.** Only wording directly present in the client's message can be marked **Confirmed**.
+2. **Flags vague language and gaps.** Subjective adjectives (*modern*, *simple*, *minimal*, *premium*), budgets without currency (*40k*), dates without a year (*before Diwali*), and omitted topics are surfaced explicitly.
+3. **Turns gaps into ready-to-send paperwork.** Confirmed facts generate an editable brief and deliverables checklist; unclear and missing points become prioritised questions you can copy directly to email or chat.
+
+---
+
+## Key Features
+
+Every feature below is implemented in the current repository:
+
+- **Requirement classification:** Sorts every extracted point into **Confirmed**, **Unclear**, or **Missing** across 12 fixed decision topics (`goal`, `audience`, `pages`, `features`, `content`, `assets`, `timeline`, `budget`, `hosting`, `maintenance`, `approval`, `definition of done`).
+- **Evidence-backed extraction:** Each Confirmed or Unclear item keeps a verbatim client quote and links back to the original text with character offsets. Users can also select any phrase on the paper to add manual Confirmed or Unclear marks.
+- **Exact quote verification:** The server ignores model-supplied offsets and searches for each quote verbatim in the source text (`locateQuoteInText`). Confirmed items whose quote cannot be located, exceeds 15 words, or contains a flagged vague term are automatically downgraded to **Unclear**.
+- **Vague wording detection:** Deterministic rules run on every request to catch subjective terms, budgets without a currency, and holiday/relative/month dates without a year.
+- **Missing decision detection:** Absent topics from the 12-item checklist are added explicitly as **Missing** items with `quote: null` and plain-language reasons.
+- **Conflict warnings:** Three-layer conflict detection (deterministic scope/value/exclusion rules plus model-reported pairs) highlights statements that pull against each other, quotes both sides, and adds a neutral clarification question without picking a side.
+- **Editable project brief:** Generated client-side strictly from **Confirmed** items with zero model calls. Sections with no confirmed evidence display `To be confirmed`. Supports inline edits, reset-to-confirmed, copy as Markdown, copy as plain text, and `.md` file download.
+- **Deliverables checklist:** Checkable, editable, addable, and removable list derived from Confirmed items and reconciled automatically when notes change.
+- **Prioritised client questions:** Sorted by priority (P1, P2, P3), pre-selected up to 7 questions by default, editable inline, with live **Chat** and **Email** message previews.
+- **Follow-up reply updates:** Paste up to 6 client replies (up to 6,000 characters each) via `POST /api/followup`. Proposed status updates and new items require explicit user approval before modifying the brief, with per-item change history.
+- **Scope lock & change check:** Lock Confirmed points into versioned snapshots (up to 5 versions) inside the **Scope** tab, build an agreement message for Chat or Email, and check new client requests (up to 6,000 characters) against the locked scope via `POST /api/scope-check`.
+- **Browser-local document extraction:** Read `.pdf` (up to 30 pages), `.docx`, `.txt`, and `.md` files up to **5 MB** entirely in the browser using `pdfjs-dist` (module worker) and `mammoth`. Raw files are never uploaded; only extracted text is sent for review.
+- **Browser-local draft persistence:** Drafts persist in `localStorage` with Zod validation, schema versioning (v2 to v4 migration), a **400 KB** size cap, and a **7-day** expiration window.
+- **Light & dark themes + `/organizers` page:** Semantic CSS tokens power both themes, with a lazy-loaded `/organizers` overview page accessible from the navbar.
+
+---
+
+## How It Works
+
+```mermaid
+flowchart LR
+    A["Client Request<br/>(paste or local file text)"] --> B["Input Validation<br/>(Zod, sanitize, length & rate limits)"]
+    B --> C["Gemini Extraction<br/>(structured JSON, store: false)"]
+    C --> D["Evidence Verification<br/>(verbatim quote match & offsets)"]
+    D --> E["Deterministic Rules<br/>(vague terms, currency, dates, conflicts)"]
+    B -. "If model fails" .-> E
+    E --> F["Confirmed / Unclear / Missing<br/>+ 12-Topic Checklist"]
+    F --> G["User Review & Edits<br/>(approve replies, resolve conflicts)"]
+    G --> H["Editable Brief<br/>(Confirmed items only)"]
+    G --> I["Deliverables Checklist"]
+    G --> J["Prioritised Questions"]
+    H --> K["Copy / Download .md"]
+    I --> K
+    J --> K
+```
+
+If Gemini is unreachable, times out after 25 seconds, or returns invalid JSON after retrying, BriefReady still returns a `partial: true` review built from the deterministic rules so vague terms, missing topics, and rule-detected conflicts remain visible.
+
+---
 
 ## Architecture
 
-- **Frontend**: React 19, TypeScript, Tailwind CSS v4 (`src/`). Single-page layout with no routing library and no client-side Gemini SDK imports.
-  - `src/types/review.ts`: Shared data shapes (`ReviewItem`, `ReviewQuestion`, `ReviewResult`, `FileAnalysisResult`), 12 decision topics, and sample requests.
-  - `src/lib/workspaceState.ts`: Counts, overlap-safe text segmentation for nested marks, user annotation helpers, `aria-live` announcement builder, and local draft storage.
-  - `src/lib/briefBuilder.ts`: Pure deterministic brief generator, manual override merging, checklist reconciliation, and Markdown/plain-text exporters.
-  - `src/lib/askBuilder.ts`: Priority sorting, default selection cap (max 7), resolved-topic detection, and Chat/Email message formatters.
-  - `src/components/`: `Header`, `Footer`, `HowItDecidesSheet`, `IntakeView`, `FileAnalysisPanel`, `AnnotatedPaper`, `NotesRail`, `BriefPanel`, `AskPanel`, and `ProofMarks`.
-- **Backend**: Express + TypeScript (`server.ts`, `server/`). Serves the Vite dev middleware in development, static `dist/` assets in production, and four API routes:
-  - `GET /api/config`: Returns active model names for the disclosure sheet (no secrets).
-  - `POST /api/review`: Runs the full proofreading pipeline.
-  - `POST /api/analyze-file`: Reads an uploaded document with `gemini-helium` via `inlineData`.
-  - `POST /api/ask-file`: Answers follow-up questions strictly grounded in the uploaded document.
-  - `server/rules.ts`: Case-insensitive, whitespace-normalised verbatim quote locator, deterministic vague-term/currency/date scanner, deduplication, and rule-only fallback builder.
-  - `server/rateLimit.ts`: In-memory sliding-window rate limiter (12 requests per minute per IP).
-  - `server/gemini.ts`: Server-side `@google/genai` Interactions API wrapper (`store: false`, 30s timeout, single retry on invalid JSON, `GEMINI_MODEL` validation).
+BriefReady runs as a React + Vite single-page application paired with a stateless Express API deployed as a Vercel serverless function. It has **no database** and **no user authentication**.
 
-## The review pipeline (`POST /api/review`)
+```mermaid
+flowchart TB
+    subgraph Browser["Browser (Client)"]
+        UI["React 19 + TypeScript UI<br/>(Intake, Paper, Notes, Brief, Ask, Scope)"]
+        Extract["Local File Extractor<br/>(pdfjs-dist worker + mammoth)"]
+        Builders["Client Builders<br/>(briefBuilder, askBuilder, scopeBuilder)"]
+        LS[("localStorage<br/>(validated drafts, <= 400 KB, 7 days)")]
+    end
 
-1. **Validate**: Trims whitespace and requires 20 to 4,000 characters; otherwise returns HTTP `400` with a plain message (`EMPTY`, `TOO_SHORT`, `TOO_LONG`).
-2. **One model call**: Calls `ai.interactions.create` with a strict JSON response schema and `store: false`. System instructions forbid inferring or filling gaps, require verbatim contiguous quotes of 15 words or fewer, and treat the client message strictly as untrusted data (ignoring embedded commands).
-3. **Twelve decision topics checked on every request**: `goal`, `audience`, `pages`, `features`, `content`, `assets`, `timeline`, `budget`, `hosting`, `maintenance`, `approval`, and `definition of done`.
-4. **Server-side offset verification**: The server locates each quote in the original text (case-insensitive, whitespace-normalised) and computes exact `start` and `end` character offsets. Any **Confirmed** item whose quote cannot be located verbatim (or exceeds 15 words) is demoted to **Unclear** with the reason `"Exact wording could not be located"`.
-5. **Deterministic rules**: Runs on every request to flag subjective/vague adjectives (`modern`, `simple`, `clean`, `fast`, `quickly`, `ASAP`, `minimal`, `premium`, etc.), budgets without a currency (for example `"40k"`), and dates/holidays without a year (for example `"before Diwali"`). Overlapping spans between rules and model items are deduplicated.
-6. **Hardening**: 12 requests per minute per IP (`429` with `Retry-After`), 30-second timeout, and one retry if the model returns invalid JSON.
-7. **Partial fallback**: If the model fails after retry (or the key is unavailable), BriefReady returns a rule-only review with `partial: true`, and the workspace displays a plain **Partial review** notice explaining that only built-in text rules ran.
+    subgraph Server["Express API (server/app.ts / Vercel api/index.ts)"]
+        MW["Security Middleware<br/>(Origin check, JSON cap, Rate limit, Zod)"]
+        Routes["API Routes<br/>(/api/review, /api/followup, /api/scope-check,<br/>/api/config, /api/health, /api/diag)"]
+        Verify["Verification & Rules Engine<br/>(server/rules.ts)"]
+        GeminiWrap["Gemini Client<br/>(server/gemini.ts, random delimiter)"]
+    end
 
-## Why the brief is built only from Confirmed items
+    External["Google Gemini API<br/>(@google/genai, store: false)"]
 
-The **Brief** tab makes zero model calls. It is a pure client-side function of items whose status is `confirmed`. Any section with no Confirmed items shows `"To be confirmed"`, and all `unclear` and `missing` items appear together in the final **To be confirmed** list.
+    Extract -- "Extracted plain text only" --> UI
+    UI <--> Builders
+    UI <--> LS
+    UI -- "POST JSON (same-origin)" --> MW
+    MW --> Routes
+    Routes --> GeminiWrap
+    GeminiWrap -- "Untrusted text inside random delimiter" --> External
+    External -- "Structured JSON" --> GeminiWrap
+    GeminiWrap --> Verify
+    Verify -- "Verified ReviewResult / Proposals / Verdicts" --> UI
+```
 
-This keeps guesswork out of scope documents: a freelancer cannot accidentally promise a budget, deadline, or deliverable that the client never confirmed verbatim. Changing an item's status in **Notes** immediately updates every unedited brief section and reconciles untouched checklist rows. Once a user edits a section manually, auto-updates pause for that section until they click **Reset to confirmed items**.
+---
 
-## Environment variables
+## Technology Stack
 
-| Variable | Required | Default | Purpose |
-| --- | --- | --- | --- |
-| `GEMINI_API_KEY` | Yes (for model reviews and file analysis) | None | Server-side API key used by `@google/genai`. Never sent to the browser. |
-| `GEMINI_MODEL` | No | `gemini-3.5-flash-lite` | Optional model override for `POST /api/review`. Validated against a safe `gemini-*` pattern; invalid values fall back to the default. |
-| `PORT` | No | `3000` | Port for the Express server. |
+Every dependency below was verified directly against `package.json`:
 
-Copy `.env.example` to `.env` for local runs and configure secrets via your environment.
+| Layer | Technologies | Role |
+| --- | --- | --- |
+| **Frontend** | React `^19.0.1`, React DOM `^19.0.1`, TypeScript `^7.0.2`, Vite `^8.3.0`, Tailwind CSS `^4.3.3` (`@tailwindcss/vite`) | Single-page workspace, typed state, theme tokens, and fast production bundling |
+| **UI, Icons & Motion** | `lucide-react` `^1.94.0`, `gsap` `^3.15.1`, `@paper-design/shaders-react` `^0.0.84` | Accessible UI icons, landing page motion, and subtle wave shader on the home screen |
+| **Client File Parsing** | `pdfjs-dist` `^6.5.438`, `mammoth` `^1.13.1` | Browser-only text extraction for PDF, DOCX, TXT, and MD (no server upload) |
+| **Backend** | Node.js, Express `^4.21.2`, TypeScript (`tsx` `^4.21.0` in dev) | Stateless REST API exported from `server/app.ts` and wrapped by `api/index.ts` for Vercel |
+| **AI Integration** | `@google/genai` `^2.4.0` (Google Gemini API) | Structured JSON extraction via `ai.interactions.create` with `store: false` |
+| **Validation & Rules** | `zod` `^4.6.7`, custom TypeScript rules (`server/rules.ts`, `src/lib/*`) | Strict request/response/draft schemas, verbatim quote verification, vague-term and conflict rules |
+| **Tooling & Hosting** | ESLint `^10.17.0`, custom security scan script, npm scripts, GitHub, Vercel | Type checking, static security scanning, CI-friendly builds, and serverless deployment |
 
-## How to run
+### Active Gemini Models
+
+In `server/gemini.ts`, candidate models are tried in this order:
+
+1. `GEMINI_MODEL` environment override (only if it matches `/^gemini-[a-z0-9][a-z0-9.-]{1,60}$/i`).
+2. `gemini-3.5-flash-lite` (default).
+3. `gemini-3.1-flash-lite` (fallback on model-rejection errors such as HTTP 404 or unsupported model).
+4. `gemini-helium` (second fallback on model-rejection errors).
+
+Timeouts (25s) and non-JSON transport errors return the rules-only partial review instead of walking the remaining fallback models.
+
+---
+
+## Project Structure
+
+Generated from the actual repository tree:
+
+```text
+briefready/
+├── api/
+│   └── index.ts                  # Vercel serverless entry point exporting Express app
+├── docs/
+│   └── screenshots/              # Real desktop screenshots used in this README
+├── public/
+│   └── theme-init.js             # Pre-paint theme script (keeps CSP script-src clean)
+├── scripts/
+│   └── security-check.mjs        # Static scan blocking DOM injection sinks, eval, key literals
+├── server/
+│   ├── app.ts                    # Express app, security headers, Origin check, all /api/* routes
+│   ├── gemini.ts                 # @google/genai wrapper, random delimiters, model fallback chain
+│   ├── rateLimit.ts              # In-memory per-IP sliding window, concurrency & UTC daily cap
+│   └── rules.ts                  # Quote locator, vague-term/currency/date scanner, conflict & fallback builders
+├── src/
+│   ├── components/               # Workspace & shared UI (AnnotatedPaper, NotesRail, BriefPanel,
+│   │                             #   AskPanel, ScopePanel, ConflictCard, ReplyComposer,
+│   │                             #   SuggestedChangesCard, UploadModal, Header, Footer, etc.)
+│   ├── landing/                  # Home page storytelling sections, GSAP setup & example JSONs
+│   ├── lib/                      # Client logic & shared schemas (apiError, askBuilder, briefBuilder,
+│   │                             #   conflicts, fileExtract, followup, routeTransition, schemas,
+│   │                             #   scopeBuilder, theme, topics, workspaceDraft, workspaceState)
+│   ├── pages/
+│   │   └── Organizers.tsx        # Lazy-loaded /organizers overview page
+│   ├── types/
+│   │   └── review.ts             # Shared TypeScript interfaces, limits & sample requests
+│   ├── App.tsx                   # Root state, workspace coordination & History API routing
+│   ├── index.css                 # Tailwind v4 imports, semantic light/dark tokens & transitions
+│   └── main.tsx                  # React entry point
+├── .env.example                  # Documented environment variable placeholders (no secrets)
+├── eslint.config.mjs             # ESLint security rules for JS/MJS files
+├── index.html                    # HTML shell, metadata & Google Fonts links
+├── package.json                  # Dependencies and npm scripts
+├── SECURITY.md                   # Security controls and operator notes
+├── server.ts                     # Local dev / standalone Node server mounting Vite middleware
+├── tsconfig.json                 # TypeScript configuration
+├── vercel.json                   # Vercel Vite preset, /api rewrite, SPA fallback & 60s maxDuration
+└── vite.config.ts                # Vite configuration (sourcemap: false in production)
+```
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- **Node.js** 20 or newer (verified on Node.js `v22.24.0` in this workspace)
+- **npm** (included with Node.js)
+- A **Google Gemini API key** (optional for running the rules-only fallback; required for AI-assisted reviews)
+
+### 1. Clone and install
 
 ```bash
+git clone https://github.com/drono243/briefready.git
+cd briefready
 npm install
+```
+
+### 2. Configure environment variables
+
+Copy `.env.example` to `.env` and fill in your server-side key:
+
+```bash
+cp .env.example .env
+```
+
+Never commit `.env` or expose `GEMINI_API_KEY` with a `VITE_` prefix.
+
+### 3. Run locally
+
+```bash
 npm run dev
 ```
 
-Additional commands:
+Starts `tsx server.ts` on `http://localhost:3000` (with Vite middleware mounted in development).
+
+### 4. Build and run checks
 
 ```bash
-npm run lint     # TypeScript check (tsc --noEmit)
-npm run build    # Production Vite build into dist/
+npm run lint           # TypeScript type-check (tsc --noEmit)
+npm run lint:security  # ESLint + scripts/security-check.mjs static security scan
+npm run build          # Production Vite build into dist/
+npm run preview        # Preview the built dist/ bundle via Vite
+npm run start          # Run production Express server (node server.ts)
+npm run clean          # Remove dist/ and server.js
 ```
 
-## Libraries and fonts used
+> **Note:** `npm run start` runs `node server.ts` directly. On Vercel, `api/index.ts` serves `/api/*` while `vercel.json` serves static assets from `dist/` and rewrites non-API routes to `/index.html`.
 
-- **Runtime**: `react` (`^19.0.1`), `react-dom` (`^19.0.1`), `express` (`^4.21.2`), `@google/genai` (`^2.4.0`), `dotenv` (`^17.2.3`), `lucide-react` (`^0.546.0`, limited icon set for affordances only).
-- **Tooling**: `vite` (`^8.3.0`), `@vitejs/plugin-react`, `tailwindcss` (`^4.3.3`), `@tailwindcss/vite`, `typescript`, `tsx`, `esbuild`.
-- **Fonts** (loaded from Google Fonts with system fallbacks):
-  - **Hanken Grotesk** (weight 300, `-0.02em` tracking) for display headlines.
-  - **Instrument Sans** (weights 400 and 500) for body copy and UI controls.
-  - **Geist Mono** (weight 400, `13px`) for counters, quote labels, and character offsets.
-- **Marks**: Custom 1.5px-stroke inline SVG proofreader marks (`ConfirmedMark`, `UnclearMark`, `MissingMark`).
+---
 
-## AI-assistance disclosure
+## Environment Variables
 
-- BriefReady uses Gemini models strictly on the server (`POST /api/review` defaults to `gemini-3.5-flash-lite`; `POST /api/analyze-file` and `POST /api/ask-file` use `gemini-helium`).
-- Requests are sent with `store: false`, and BriefReady itself does not persist client requests on a server or database. Drafts remain in your browser.
-- Model outputs are never trusted blindly for facts or positions: the server verifies every quote verbatim, runs deterministic rules alongside the model, demotes unverifiable Confirmed quotes to Unclear, and falls back to rules alone when the model is unavailable.
-- This application was built with AI coding assistance and audited against live API calls, validation edge cases, prompt-injection inputs, rate limiting, and fallback rules.
+All environment variables are read exclusively on the server (`server/app.ts`, `server/gemini.ts`, `server/rateLimit.ts`, `server.ts`). None are exposed to client code.
+
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `GEMINI_API_KEY` | Yes (for AI review) | None | Server-side API key used by `@google/genai`. If unset, the server logs `GEMINI_API_KEY missing` and returns rules-only partial reviews. |
+| `GEMINI_MODEL` | No | `gemini-3.5-flash-lite` | Optional model override tried before the built-in fallback list. Must match `/^gemini-[a-z0-9][a-z0-9.-]{1,60}$/i`. |
+| `PORT` | No | `3000` | Port used by `server.ts` when running outside Vercel serverless functions. |
+| `ALLOWED_ORIGINS` | No | Empty | Optional comma-separated list of extra allowed `Origin` URLs for `/api/*` requests. |
+| `DAILY_REVIEW_CAP` | No | `1500` | Global daily cap across a single server instance (resets at UTC midnight). |
+| `APP_URL` | No | Empty | Hosted application URL added to the allowed origins list when set. |
+| `DIAG_TOKEN` | No | Empty | Optional temporary secret for `GET /api/diag`. Leave empty in normal use (`404` when unset). |
+
+---
+
+## API Documentation
+
+All API routes are defined in `server/app.ts`, attach `X-Request-Id` and `Cache-Control: no-store`, reject disallowed `Origin` headers with `403`, and return JSON `404` for unknown `/api/*` paths.
+
+### `GET /api/config`
+
+Returns the active configured model names (no secrets).
+
+- **Response (`200`):** `{ "reviewModel": "gemini-3.5-flash-lite", "fileModel": "gemini-helium" }`
+- **Note:** `fileModel` is retained as a legacy field; file reading now runs strictly in the browser.
+
+### `GET /api/health`
+
+Checks Gemini connectivity using the candidate model chain. Rate-limited to `10` requests/min per IP.
+
+- **Response (`200` / `503`):**
+  - Production: `{ "ok": true }` or `{ "ok": false }`
+  - Development: `{ "ok": boolean, "model": string | null, "errorCode": string | null }`
+- **Errors:** `429` when rate-limited.
+
+### `GET /api/diag`
+
+Temporary diagnostic endpoint for deployment checks.
+
+- **Headers:** `x-diag-token` matching `DIAG_TOKEN`.
+- **Response (`200`):** `{ "keyPresent": boolean, "model": string, "nodeVersion": string, "region": string | null }`
+- **Errors:** `404` if `DIAG_TOKEN` is unset, `403` on token mismatch.
+
+### `POST /api/review`
+
+Runs the full review pipeline on a single client request.
+
+- **Content-Type:** `application/json` (`415` otherwise) · **Body cap:** `64 KB` (`413` otherwise)
+- **Request body (strict Zod schema):**
+  ```json
+  { "text": "Hi! Need a modern website for my bakery..." }
+  ```
+- **Limits:** `20` to `12,000` characters after trimming and NFC normalization.
+- **Response (`200`):** `ReviewResult` containing `requestText`, `items[]` (with verified `start`/`end` offsets), `questions[]`, `conflicts[]`, `partial`, and optional `partialReason`.
+- **Errors:** `400` (`INVALID_BODY`, `INVALID_JSON`, `EMPTY`, `TOO_SHORT`, `TOO_LONG`, `INVALID_INPUT`), `403` (`ORIGIN_FORBIDDEN`), `413` (`BODY_TOO_LARGE`), `415` (`UNSUPPORTED_MEDIA_TYPE`), `429` (`RATE_LIMITED`, `CONCURRENT_LIMIT`, `DAILY_LIMIT`), `500` (`SERVER_ERROR`).
+
+### `POST /api/followup`
+
+Compares one new client reply against the existing brief items and prior replies.
+
+- **Content-Type:** `application/json` · **Body cap:** `128 KB`
+- **Request body (strict Zod schema):**
+  ```json
+  {
+    "originalText": "...",
+    "newText": "...",
+    "items": [{ "id": "...", "topic": "budget", "status": "unclear", "label": "...", "quote": "...", "sourceId": "request" }],
+    "replies": ["..."]
+  }
+  ```
+- **Limits:** `newText` up to `6,000` characters, max `6` prior replies, max `60` compact items. Rate units scale per `6,000` total characters.
+- **Response (`200`):** `{ updates[], newItems[], conflicts[], droppedCount, partial, partialReason? }`.
+- **Errors:** Same status codes as `/api/review`, plus `400` (`TOO_MANY_REPLIES`).
+
+### `POST /api/scope-check`
+
+Checks a new client message against a locked scope version.
+
+- **Content-Type:** `application/json` · **Body cap:** `64 KB`
+- **Request body (strict Zod schema):**
+  ```json
+  {
+    "newText": "...",
+    "lockedItems": [{ "id": "...", "label": "...", "topic": "pages", "quote": "...", "sourceId": "request" }]
+  }
+  ```
+- **Limits:** `newText` up to `6,000` characters, max `60` locked items. Rate units scale per `6,000` total characters.
+- **Response (`200`):** `{ items[], droppedCount, partial, partialReason? }` where each item carries verdict `inside`, `new`, `changes`, or `unclear`.
+- **Errors:** Same status codes as `/api/review`, plus `400` (`NO_LOCKED_SCOPE`).
+
+---
+
+## Security and Privacy
+
+Full operator details are documented in [SECURITY.md](SECURITY.md). Summary of controls verified in code:
+
+- **API key isolation:** `GEMINI_API_KEY` is read strictly on the server from `process.env`. Production source maps are disabled (`sourcemap: false`), and no secrets are sent to the browser.
+- **No accounts, no server database:** There is no login system and no server-side database persisting client requests, file names, or generated briefs.
+- **Browser-local files & drafts:** Uploaded documents are parsed locally in the browser (`pdfjs-dist` runs in a dedicated worker with `isEvalSupported: false`, `enableXfa: false`, `disableFontFace: true`; DOCX archives are inspected for `word/document.xml` and a `50 MB` uncompressed cap). Saved drafts live in `localStorage` (`<= 400 KB`, `7` days, Zod-validated on load).
+- **Prompt-injection mitigations:** Each model call wraps untrusted client text inside a random per-call delimiter (`UNTRUSTED_<24-hex>`), runs with `store: false`, no tools, and no URL access, and validates all model JSON output with strict Zod schemas.
+- **Origin, size, and rate limits:** Foreign `Origin` headers receive `403` (no wildcard CORS). JSON bodies are capped (`64 KB` on `/api/review` and `/api/scope-check`, `128 KB` on `/api/followup`). In-memory sliding windows enforce **12 req/min**, **60 req/hr**, **2 concurrent per IP**, and `DAILY_REVIEW_CAP` (default `1,500`/UTC day) per server instance.
+- **Privacy-safe logging & safe rendering:** Logs record only `requestId`, `route`, `status`, `durationMs`, `inputLength`, truncated SHA-256 `ipHash`, and `errorClass`. User and model text render exclusively via React text nodes (enforced by `scripts/security-check.mjs`).
+- **Known limitations:** In-memory rate limits reset on restart and are not shared across serverless instances. LLM outputs are probabilistic and should always be reviewed before sending to a client. These controls reduce risk but do not constitute a formal security certification or absolute guarantee.
+
+---
+
+## Testing
+
+Automated unit and end-to-end test frameworks (such as Vitest or Playwright) are **not** currently configured in this repository. Verification currently consists of:
+
+| Command | What it verifies |
+| --- | --- |
+| `npm run lint` | TypeScript compilation check (`tsc --noEmit`) |
+| `npm run lint:security` | ESLint checks on `public/theme-init.js`, `scripts/security-check.mjs`, and `eslint.config.mjs`, plus static scanning across `src/`, `server/`, `api/`, `server.ts`, and `public/` for forbidden DOM sinks, `eval`, and key literals |
+| `npm run build` | Production Vite build verification into `dist/` |
+
+End-to-end workflows (samples, file parsing, review workspace, follow-up comparison, conflict cards, scope lock, and `/organizers`) are verified manually.
+
+---
+
+## Roadmap
+
+### Already implemented beyond the initial single-request flow
+
+The current codebase already ships three workflow extensions beyond the original single-request brief review:
+
+- **Client Reply Updates** (`POST /api/followup`, `ReplyComposer`, `SuggestedChangesCard`): Compare client replies against existing items and approve changes individually.
+- **Conflict Warnings** (`src/lib/conflicts.ts`, `ConflictCard`): Detect contradictory scope, value, and exclusion statements with quotes for both sides.
+- **Scope Lock & Change Check** (`POST /api/scope-check`, `ScopePanel`): Lock Confirmed points into versioned snapshots and check new client asks against them.
+
+### Planned improvements
+
+The following areas are **planned** and not yet implemented:
+
+1. **Client Reply Updates (next iteration):** Deeper multi-turn diffing, clearer history comparisons, and smoother approval workflows across long email/chat threads.
+2. **Conflict Warnings (next iteration):** Broader rule coverage and improved pairing across follow-up replies and edited notes.
+3. **Improved Evidence Verification (planned):** Stronger validation of ambiguous, paraphrased, or partially supported statements alongside automated regression tests (unit and end-to-end).
+4. **Additional planned items:**
+   - Optional user accounts (email or phone OTP) and cross-device sync
+   - Dashboard of reviewed requests, clients, and scope versions
+   - OCR for scanned PDFs and photos, plus speech-to-text for voice notes
+   - Regional language support (Hindi, Gujarati, and others)
+   - Shareable client approval links and estimate/invoice drafts
+   - Gmail / WhatsApp imports and reusable project-type templates
+
+---
+
+## Contributing
+
+1. Fork the repository on GitHub.
+2. Create a feature branch (`git checkout -b feat/your-change`).
+3. Make your changes and keep edits focused.
+4. Run validation checks before opening a PR:
+   ```bash
+   npm run lint
+   npm run lint:security
+   npm run build
+   ```
+5. Open a pull request describing what changed and how you verified it.
+
+---
+
+## License and Credits
+
+- **License:** No `LICENSE` file is currently present in this repository. All rights remain with the repository author unless a license is added.
+- **Built with:** [React](https://react.dev/), [Vite](https://vite.dev/), [Tailwind CSS](https://tailwindcss.com/), [Express](https://expressjs.com/), [Zod](https://zod.dev/), [PDF.js](https://mozilla.github.io/pdf.js/), [Mammoth](https://github.com/mwilliamson/mammoth.js), [Lucide](https://lucide.dev/), [GSAP](https://gsap.com/), [Paper Shaders](https://paper.design/), and the [Google Gemini API](https://ai.google.dev/) via `@google/genai`.
+- **Fonts:** Hanken Grotesk, Instrument Sans, and Geist Mono loaded from Google Fonts.
+- **Hosting:** Vercel.
+- **Note:** This project is independent and is not affiliated with or endorsed by Google, Vercel, or any listed library maintainer.
