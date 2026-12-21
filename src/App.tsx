@@ -22,6 +22,11 @@ import {
   type ScopeCheckResponse,
 } from './types/review.ts';
 import { buildConflictQuestionText } from './lib/conflicts.ts';
+import {
+  buildHttpErrorMessage,
+  formatApiErrorMessage,
+  parseJsonResponse,
+} from './lib/apiError.ts';
 import { getItemSourceId, getReplySources, getReviewSources } from './lib/followup.ts';
 import {
   createNextScopeVersion,
@@ -315,39 +320,36 @@ export default function App() {
           body: JSON.stringify({ text: candidate }),
         });
 
-        const payload = await response.json().catch(() => null);
+        const parsed = await parseJsonResponse<ReviewResult>(response);
 
         if (!response.ok) {
-          let message: string;
-          if (response.status === 429) {
-            if (payload && payload.code === 'DAILY_LIMIT') {
-              message = 'The review service has reached its daily limit. Please try again later.';
-            } else {
-              const headerSeconds = Number.parseInt(response.headers.get('Retry-After') ?? '', 10);
-              const bodySeconds =
-                payload && typeof payload.retryAfterSeconds === 'number'
-                  ? payload.retryAfterSeconds
-                  : NaN;
-              const waitSeconds = Number.isFinite(bodySeconds) && bodySeconds > 0
-                ? Math.ceil(bodySeconds)
-                : Number.isFinite(headerSeconds) && headerSeconds > 0
-                  ? headerSeconds
-                  : 60;
-              message = `Too many reviews right now. Please try again in ${waitSeconds} seconds.`;
-            }
-          } else {
-            message =
-              payload && typeof payload.error === 'string'
-                ? payload.error
-                : 'Could not review this request right now. Please try again.';
-          }
+          const message = buildHttpErrorMessage({
+            status: response.status,
+            payload: parsed.ok ? parsed.data : null,
+            response,
+            baseMessage: 'Could not review this request right now. Please try again.',
+          });
           setError({ message, canRetry: response.status >= 429 || response.status >= 500 });
           if (!keepWorkspace) setView('intake');
           setAnnouncement('');
           return;
         }
 
-        const rawResult = payload as ReviewResult;
+        if (!parsed.ok || !Array.isArray(parsed.data.items)) {
+          setError({
+            message: formatApiErrorMessage(
+              'Could not review this request right now. Please try again.',
+              'E-BAD',
+              response.headers.get('x-request-id')
+            ),
+            canRetry: true,
+          });
+          if (!keepWorkspace) setView('intake');
+          setAnnouncement('');
+          return;
+        }
+
+        const rawResult = parsed.data;
         const result: ReviewResult = {
           ...rawResult,
           sources: getReviewSources(rawResult),
@@ -394,7 +396,10 @@ export default function App() {
         }
       } catch {
         setError({
-          message: 'Network error while reaching the review service. Check your connection and try again.',
+          message: formatApiErrorMessage(
+            'Network error while reaching the review service. Check your connection and try again.',
+            'E-NET'
+          ),
           canRetry: true,
         });
         if (!keepWorkspace) setView('intake');
@@ -574,38 +579,32 @@ export default function App() {
         }),
       });
 
-      const payload = await response.json().catch(() => null);
+      const parsed = await parseJsonResponse<FollowupResponse>(response);
 
       if (!response.ok) {
-        let message: string;
-        if (response.status === 429) {
-          if (payload && payload.code === 'DAILY_LIMIT') {
-            message = 'The review service has reached its daily limit. Please try again later.';
-          } else {
-            const headerSeconds = Number.parseInt(response.headers.get('Retry-After') ?? '', 10);
-            const bodySeconds =
-              payload && typeof payload.retryAfterSeconds === 'number'
-                ? payload.retryAfterSeconds
-                : NaN;
-            const waitSeconds =
-              Number.isFinite(bodySeconds) && bodySeconds > 0
-                ? Math.ceil(bodySeconds)
-                : Number.isFinite(headerSeconds) && headerSeconds > 0
-                  ? headerSeconds
-                  : 60;
-            message = `Too many reviews right now. Please try again in ${waitSeconds} seconds.`;
-          }
-        } else {
-          message =
-            payload && typeof payload.error === 'string'
-              ? payload.error
-              : 'Could not compare this reply right now. Please try again.';
-        }
+        const message = buildHttpErrorMessage({
+          status: response.status,
+          payload: parsed.ok ? parsed.data : null,
+          response,
+          baseMessage: 'Could not compare this reply right now. Please try again.',
+        });
         setComposerError({ message, canRetry: response.status >= 429 || response.status >= 500 });
         return;
       }
 
-      const data = payload as FollowupResponse;
+      if (!parsed.ok || !Array.isArray(parsed.data.updates) || !Array.isArray(parsed.data.newItems)) {
+        setComposerError({
+          message: formatApiErrorMessage(
+            'Could not compare this reply right now. Please try again.',
+            'E-BAD',
+            response.headers.get('x-request-id')
+          ),
+          canRetry: true,
+        });
+        return;
+      }
+
+      const data = parsed.data;
       const nextReplyNum = existingReplies.length + 1;
       const newSourceId = `reply-${nextReplyNum}`;
       const newSourceLabel = `Reply ${nextReplyNum}`;
@@ -661,7 +660,10 @@ export default function App() {
         return;
       }
       setComposerError({
-        message: 'Network error while reading the reply. Check your connection and try again.',
+        message: formatApiErrorMessage(
+          'Network error while reading the reply. Check your connection and try again.',
+          'E-NET'
+        ),
         canRetry: true,
       });
     } finally {
@@ -1194,32 +1196,14 @@ export default function App() {
         }),
       });
 
-      const payload = await response.json().catch(() => null);
+      const parsed = await parseJsonResponse<ScopeCheckResponse>(response);
       if (!response.ok) {
-        let message: string;
-        if (response.status === 429) {
-          if (payload && payload.code === 'DAILY_LIMIT') {
-            message = 'The review service has reached its daily limit. Please try again later.';
-          } else {
-            const headerSeconds = Number.parseInt(response.headers.get('Retry-After') ?? '', 10);
-            const bodySeconds =
-              payload && typeof payload.retryAfterSeconds === 'number'
-                ? payload.retryAfterSeconds
-                : NaN;
-            const waitSeconds =
-              Number.isFinite(bodySeconds) && bodySeconds > 0
-                ? Math.ceil(bodySeconds)
-                : Number.isFinite(headerSeconds) && headerSeconds > 0
-                  ? headerSeconds
-                  : 60;
-            message = `Too many reviews right now. Please try again in ${waitSeconds} seconds.`;
-          }
-        } else {
-          message =
-            payload && typeof payload.error === 'string'
-              ? payload.error
-              : 'Could not check this message against scope right now. Please try again.';
-        }
+        const message = buildHttpErrorMessage({
+          status: response.status,
+          payload: parsed.ok ? parsed.data : null,
+          response,
+          baseMessage: 'Could not check this message against scope right now. Please try again.',
+        });
         setScopeCheckError({
           message,
           canRetry: response.status >= 429 || response.status >= 500,
@@ -1227,7 +1211,19 @@ export default function App() {
         return;
       }
 
-      const data = payload as ScopeCheckResponse;
+      if (!parsed.ok || !Array.isArray(parsed.data.items)) {
+        setScopeCheckError({
+          message: formatApiErrorMessage(
+            'Could not check this message against scope right now. Please try again.',
+            'E-BAD',
+            response.headers.get('x-request-id')
+          ),
+          canRetry: true,
+        });
+        return;
+      }
+
+      const data = parsed.data;
       setLastScopeCheck({
         newText: candidate,
         version: latest.version,
@@ -1245,7 +1241,10 @@ export default function App() {
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       setScopeCheckError({
-        message: 'Network error while checking against scope. Check your connection and try again.',
+        message: formatApiErrorMessage(
+          'Network error while checking against scope. Check your connection and try again.',
+          'E-NET'
+        ),
         canRetry: true,
       });
     } finally {

@@ -120,10 +120,21 @@ function extractErrorInfo(err: unknown): ExtractedError {
   };
 }
 
+let missingKeyLoggedAtStartup = false;
+
+export function warnIfGeminiKeyMissing(): void {
+  if (missingKeyLoggedAtStartup) return;
+  if (!process.env.GEMINI_API_KEY?.trim()) {
+    missingKeyLoggedAtStartup = true;
+    console.error('GEMINI_API_KEY missing');
+  }
+}
+
 function createClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
-    throw new Error('GEMINI_API_KEY is not configured');
+    console.error('GEMINI_API_KEY missing');
+    throw new Error('GEMINI_API_KEY missing');
   }
   return new GoogleGenAI({
     apiKey,

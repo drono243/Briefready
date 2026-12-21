@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const ROOTS = ['src', 'server', 'server.ts', 'public'];
+const ROOTS = ['src', 'server', 'api', 'server.ts', 'public'];
 const EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs']);
 
 const FORBIDDEN = [
