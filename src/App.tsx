@@ -78,6 +78,7 @@ import {
 } from './components/NotesRail.tsx';
 
 const ReplyComposer = lazy(() => import('./components/ReplyComposer.tsx'));
+const HomeShaderBackground = lazy(() => import('./components/HomeShaderBackground.tsx'));
 
 type ViewMode = 'intake' | 'loading' | 'workspace';
 
@@ -1369,7 +1370,12 @@ export default function App() {
 
   return (
     <div id="app-shell" className="min-h-screen flex flex-col bg-canvas text-ink">
-      <div id="top" className="min-h-screen flex flex-col bg-canvas text-ink">
+      <div id="top" className="relative min-h-screen flex flex-col bg-canvas text-ink">
+        {!showWorkspaceShell && (
+          <Suspense fallback={null}>
+            <HomeShaderBackground theme={theme} />
+          </Suspense>
+        )}
         <div aria-live="polite" aria-atomic="true" className="sr-only">
           {announcement}
         </div>
@@ -1388,7 +1394,7 @@ export default function App() {
         onTryIt={scrollToTopAndFocusInput}
       />
 
-      <main className="flex-1 w-full pt-[88px]" aria-busy={view === 'loading'}>
+      <main className="relative flex-1 w-full pt-[88px]" aria-busy={view === 'loading'}>
         {!showWorkspaceShell ? (
           <>
             <IntakeView
