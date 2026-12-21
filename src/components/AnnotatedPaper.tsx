@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   DecisionTopic,
   ReviewConflict,
@@ -78,6 +78,8 @@ interface ConflictSpanRef {
   counterpartQuote: string;
 }
 
+const EMPTY_CONFLICT_SPANS: ConflictSpanRef[] = [];
+
 function buildSegmentsWithOverlays(
   text: string,
   items: ReviewItem[],
@@ -150,7 +152,218 @@ function buildSegmentsWithOverlays(
   return out;
 }
 
-export function AnnotatedPaper({
+interface AnnotatedTextSheetProps {
+  source: ReviewSource;
+  sourceItems: ReviewItem[];
+  sourceConflictSpans: ConflictSpanRef[];
+  proposalHighlight: SheetHighlight | null;
+  matchingItemIds: Set<string> | null;
+  activeItemId: string | null;
+  hoveredItemId: string | null;
+  activeConflictId: string | null;
+  onRegisterRef: (sourceId: string, el: HTMLDivElement | null) => void;
+  onMouseUpText: (sourceId: string, sourceText: string) => void;
+  onSelectMark: (itemId: string) => void;
+  onHoverMark: (itemId: string | null) => void;
+  onShowMarkTooltip: (el: HTMLElement, item: ReviewItem | undefined) => void;
+  onShowConflictTooltip: (el: HTMLElement, conflictRef: ConflictSpanRef) => void;
+  onClearTooltip: () => void;
+  onSelectConflict?: (conflictId: string) => void;
+  onHoverConflict?: (conflictId: string | null) => void;
+}
+
+const AnnotatedTextSheet = memo(function AnnotatedTextSheet({
+  source,
+  sourceItems,
+  sourceConflictSpans,
+  proposalHighlight,
+  matchingItemIds,
+  activeItemId,
+  hoveredItemId,
+  activeConflictId,
+  onRegisterRef,
+  onMouseUpText,
+  onSelectMark,
+  onHoverMark,
+  onShowMarkTooltip,
+  onShowConflictTooltip,
+  onClearTooltip,
+  onSelectConflict,
+  onHoverConflict,
+}: AnnotatedTextSheetProps) {
+  const itemMap = useMemo(() => {
+    const map = new Map<string, ReviewItem>();
+    for (const item of sourceItems) {
+      map.set(item.id, item);
+    }
+    return map;
+  }, [sourceItems]);
+
+  const segments = useMemo(
+    () =>
+      buildSegmentsWithOverlays(
+        source.text,
+        sourceItems,
+        proposalHighlight,
+        source.id,
+        sourceConflictSpans
+      ),
+    [source.text, sourceItems, proposalHighlight, source.id, sourceConflictSpans]
+  );
+
+  return (
+    <div
+      ref={(el) => onRegisterRef(source.id, el)}
+      onMouseUp={() => onMouseUpText(source.id, source.text)}
+      className="paper-ruled rounded-[12px] bg-surface-raised border border-line px-4 sm:px-6 py-5 text-[17px] leading-[28px] text-ink whitespace-pre-wrap break-words [overflow-wrap:anywhere] select-text"
+    >
+      {segments.map((seg, idx) => {
+        if (seg.conflictRef) {
+          const cRef = seg.conflictRef;
+          const isConflictActive = activeConflictId === cRef.conflictId;
+          return (
+            <mark
+              key={`conf-${cRef.conflictId}-${seg.start}-${seg.end}-${idx}`}
+              data-conflict-id={cRef.conflictId}
+              data-item-ids={seg.itemIds.length > 0 ? seg.itemIds.join(' ') : undefined}
+              data-proposal-highlight={seg.isProposalHighlight ? 'true' : undefined}
+              data-active={isConflictActive ? 'true' : 'false'}
+              role="button"
+              tabIndex={0}
+              onClick={() => {
+                onClearTooltip();
+                onSelectConflict?.(cRef.conflictId);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onClearTooltip();
+                  onSelectConflict?.(cRef.conflictId);
+                }
+              }}
+              onMouseEnter={(e) => {
+                onHoverConflict?.(cRef.conflictId);
+                onShowConflictTooltip(e.currentTarget, cRef);
+              }}
+              onMouseLeave={() => {
+                onHoverConflict?.(null);
+                onClearTooltip();
+              }}
+              onFocus={(e) => {
+                onHoverConflict?.(cRef.conflictId);
+                onShowConflictTooltip(e.currentTarget, cRef);
+              }}
+              onBlur={() => {
+                onHoverConflict?.(null);
+                onClearTooltip();
+              }}
+              className="text-ink bg-transparent cursor-pointer mark-conflict"
+            >
+              {seg.text}
+              {seg.showConflictBadge && (
+                <span className="conflict-badge" aria-label={`Conflict ${cRef.badge}`}>
+                  {cRef.badge}
+                </span>
+              )}
+            </mark>
+          );
+        }
+
+        if (seg.isProposalHighlight && (!seg.primaryStatus || seg.itemIds.length === 0)) {
+          return (
+            <mark
+              key={`prop-${seg.start}-${seg.end}-${idx}`}
+              data-proposal-highlight="true"
+              data-active="true"
+              className="text-ink bg-surface-sunk rounded-[4px] px-0.5 mark-unclear"
+            >
+              {seg.text}
+            </mark>
+          );
+        }
+
+        if (!seg.primaryStatus || seg.itemIds.length === 0) {
+          return <span key={idx}>{seg.text}</span>;
+        }
+
+        const coveringItems: ReviewItem[] = [];
+        for (const id of seg.itemIds) {
+          const found = itemMap.get(id);
+          if (found) coveringItems.push(found);
+        }
+
+        const matchesFilter =
+          matchingItemIds === null || seg.itemIds.some((id) => matchingItemIds.has(id));
+
+        const isHighlighted =
+          seg.isProposalHighlight ||
+          (activeItemId !== null && seg.itemIds.includes(activeItemId)) ||
+          (hoveredItemId !== null && seg.itemIds.includes(hoveredItemId));
+
+        const primaryItemId =
+          coveringItems.find((i) => i.id === activeItemId)?.id ??
+          coveringItems.find((i) => i.id === hoveredItemId)?.id ??
+          coveringItems.find((i) => i.status === seg.primaryStatus)?.id ??
+          seg.itemIds[0];
+
+        const primaryItem = itemMap.get(primaryItemId);
+
+        const markClass =
+          seg.primaryStatus === 'confirmed'
+            ? 'mark-confirmed animate-mark-confirmed'
+            : 'mark-unclear animate-mark-unclear';
+
+        const delayMs = Math.min(seg.orderIndex * 40, 280);
+
+        return (
+          <mark
+            key={`${seg.start}-${seg.end}-${idx}`}
+            data-item-ids={seg.itemIds.join(' ')}
+            data-proposal-highlight={seg.isProposalHighlight ? 'true' : undefined}
+            data-active={isHighlighted ? 'true' : 'false'}
+            role="button"
+            tabIndex={0}
+            onClick={() => {
+              onClearTooltip();
+              onSelectMark(primaryItemId);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onClearTooltip();
+                onSelectMark(primaryItemId);
+              }
+            }}
+            onMouseEnter={(e) => {
+              onHoverMark(primaryItemId);
+              onShowMarkTooltip(e.currentTarget, primaryItem);
+            }}
+            onMouseLeave={() => {
+              onHoverMark(null);
+              onClearTooltip();
+            }}
+            onFocus={(e) => {
+              onHoverMark(primaryItemId);
+              onShowMarkTooltip(e.currentTarget, primaryItem);
+            }}
+            onBlur={() => {
+              onHoverMark(null);
+              onClearTooltip();
+            }}
+            style={{ animationDelay: `${delayMs}ms` }}
+            className={`text-ink bg-transparent cursor-pointer ${markClass} ${
+              matchesFilter ? '' : 'mark-dimmed'
+            }`}
+          >
+            {seg.text}
+          </mark>
+        );
+      })}
+    </div>
+  );
+});
+
+export const AnnotatedPaper = memo(function AnnotatedPaper({
   requestText,
   sources,
   items,
@@ -401,8 +614,21 @@ export function AnnotatedPaper({
     return range.toString().length;
   };
 
-  const handleMouseUp = (sourceId: string, sourceText: string) => {
-    if (isLoading) return;
+  const popoverRef = useRef(popover);
+  popoverRef.current = popover;
+  const isLoadingRef = useRef(isLoading);
+  isLoadingRef.current = isLoading;
+
+  const registerSheetTextRef = useCallback((sourceId: string, el: HTMLDivElement | null) => {
+    sheetTextRefs.current.set(sourceId, el);
+  }, []);
+
+  const clearTooltip = useCallback(() => {
+    setTooltip(null);
+  }, []);
+
+  const handleMouseUp = useCallback((sourceId: string, sourceText: string) => {
+    if (isLoadingRef.current) return;
     const container = sheetTextRefs.current.get(sourceId);
     if (!container) return;
     const sel = window.getSelection();
@@ -446,7 +672,7 @@ export function AnnotatedPaper({
       top,
       left: clampedLeft,
     });
-  };
+  }, []);
 
   const applySelection = (status: 'confirmed' | 'unclear') => {
     if (!popover) return;
@@ -455,185 +681,51 @@ export function AnnotatedPaper({
     setPopover(null);
   };
 
-  const showMarkTooltip = (el: HTMLElement, item: ReviewItem | undefined) => {
-    if (!item || popover) return;
+  const showMarkTooltip = useCallback((el: HTMLElement, item: ReviewItem | undefined) => {
+    if (!item || popoverRef.current) return;
     setTooltip({
       anchorRect: el.getBoundingClientRect(),
       meta: `${item.status === 'confirmed' ? 'Confirmed' : 'Unclear'} / ${DISPLAY_TOPIC_NAMES[item.topic]}`,
       heading: humanizeNoteLabel(item),
       body: item.reason || '',
     });
-  };
+  }, []);
 
-  const showConflictTooltip = (el: HTMLElement, conflictRef: ConflictSpanRef) => {
-    if (popover) return;
+  const showConflictTooltip = useCallback((el: HTMLElement, conflictRef: ConflictSpanRef) => {
+    if (popoverRef.current) return;
     setTooltip({
       anchorRect: el.getBoundingClientRect(),
       meta: `Conflict ${conflictRef.badge}`,
       heading: `Conflicts with: \u2018${shortenQuoteToWords(conflictRef.counterpartQuote, 10)}\u2019`,
       body: 'Both statements pull against each other. Neither side is assumed right.',
     });
-  };
+  }, []);
 
   const renderAnnotatedText = (source: ReviewSource, sourceItems: ReviewItem[]) => {
-    const sourceConflictSpans = conflictSpansBySource.get(source.id) ?? [];
-    const segments = buildSegmentsWithOverlays(
-      source.text,
-      sourceItems,
-      proposalHighlight,
-      source.id,
-      sourceConflictSpans
-    );
+    const sourceConflictSpans = conflictSpansBySource.get(source.id) ?? EMPTY_CONFLICT_SPANS;
+    const sheetHighlight =
+      proposalHighlight && proposalHighlight.sourceId === source.id ? proposalHighlight : null;
 
     return (
-      <div
-        ref={(el) => {
-          sheetTextRefs.current.set(source.id, el);
-        }}
-        onMouseUp={() => handleMouseUp(source.id, source.text)}
-        className="paper-ruled rounded-[12px] bg-surface-raised border border-line px-4 sm:px-6 py-5 text-[17px] leading-[28px] text-ink whitespace-pre-wrap break-words [overflow-wrap:anywhere] select-text"
-      >
-        {segments.map((seg, idx) => {
-          if (seg.conflictRef) {
-            const cRef = seg.conflictRef;
-            const isConflictActive = activeConflictId === cRef.conflictId;
-            return (
-              <mark
-                key={`conf-${cRef.conflictId}-${seg.start}-${seg.end}-${idx}`}
-                data-conflict-id={cRef.conflictId}
-                data-item-ids={seg.itemIds.length > 0 ? seg.itemIds.join(' ') : undefined}
-                data-proposal-highlight={seg.isProposalHighlight ? 'true' : undefined}
-                data-active={isConflictActive ? 'true' : 'false'}
-                role="button"
-                tabIndex={0}
-                onClick={() => {
-                  setTooltip(null);
-                  onSelectConflict?.(cRef.conflictId);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    setTooltip(null);
-                    onSelectConflict?.(cRef.conflictId);
-                  }
-                }}
-                onMouseEnter={(e) => {
-                  onHoverConflict?.(cRef.conflictId);
-                  showConflictTooltip(e.currentTarget, cRef);
-                }}
-                onMouseLeave={() => {
-                  onHoverConflict?.(null);
-                  setTooltip(null);
-                }}
-                onFocus={(e) => {
-                  onHoverConflict?.(cRef.conflictId);
-                  showConflictTooltip(e.currentTarget, cRef);
-                }}
-                onBlur={() => {
-                  onHoverConflict?.(null);
-                  setTooltip(null);
-                }}
-                className="text-ink bg-transparent cursor-pointer mark-conflict"
-              >
-                {seg.text}
-                {seg.showConflictBadge && (
-                  <span className="conflict-badge" aria-label={`Conflict ${cRef.badge}`}>
-                    {cRef.badge}
-                  </span>
-                )}
-              </mark>
-            );
-          }
-
-          if (seg.isProposalHighlight && (!seg.primaryStatus || seg.itemIds.length === 0)) {
-            return (
-              <mark
-                key={`prop-${seg.start}-${seg.end}-${idx}`}
-                data-proposal-highlight="true"
-                data-active="true"
-                className="text-ink bg-surface-sunk rounded-[4px] px-0.5 mark-unclear"
-              >
-                {seg.text}
-              </mark>
-            );
-          }
-
-          if (!seg.primaryStatus || seg.itemIds.length === 0) {
-            return <span key={idx}>{seg.text}</span>;
-          }
-
-          const coveringItems = seg.itemIds
-            .map((id) => sourceItems.find((i) => i.id === id))
-            .filter((i): i is ReviewItem => Boolean(i));
-
-          const matchesFilter =
-            matchingItemIds === null || seg.itemIds.some((id) => matchingItemIds.has(id));
-
-          const isHighlighted =
-            seg.isProposalHighlight ||
-            (activeItemId !== null && seg.itemIds.includes(activeItemId)) ||
-            (hoveredItemId !== null && seg.itemIds.includes(hoveredItemId));
-
-          const primaryItemId =
-            coveringItems.find((i) => i.id === activeItemId)?.id ??
-            coveringItems.find((i) => i.id === hoveredItemId)?.id ??
-            coveringItems.find((i) => i.status === seg.primaryStatus)?.id ??
-            seg.itemIds[0];
-
-          const primaryItem = coveringItems.find((i) => i.id === primaryItemId);
-
-          const markClass =
-            seg.primaryStatus === 'confirmed'
-              ? 'mark-confirmed animate-mark-confirmed'
-              : 'mark-unclear animate-mark-unclear';
-
-          const delayMs = Math.min(seg.orderIndex * 40, 280);
-
-          return (
-            <mark
-              key={`${seg.start}-${seg.end}-${idx}`}
-              data-item-ids={seg.itemIds.join(' ')}
-              data-proposal-highlight={seg.isProposalHighlight ? 'true' : undefined}
-              data-active={isHighlighted ? 'true' : 'false'}
-              role="button"
-              tabIndex={0}
-              onClick={() => {
-                setTooltip(null);
-                onSelectMark(primaryItemId);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  setTooltip(null);
-                  onSelectMark(primaryItemId);
-                }
-              }}
-              onMouseEnter={(e) => {
-                onHoverMark(primaryItemId);
-                showMarkTooltip(e.currentTarget, primaryItem);
-              }}
-              onMouseLeave={() => {
-                onHoverMark(null);
-                setTooltip(null);
-              }}
-              onFocus={(e) => {
-                onHoverMark(primaryItemId);
-                showMarkTooltip(e.currentTarget, primaryItem);
-              }}
-              onBlur={() => {
-                onHoverMark(null);
-                setTooltip(null);
-              }}
-              style={{ animationDelay: `${delayMs}ms` }}
-              className={`text-ink bg-transparent cursor-pointer ${markClass} ${
-                matchesFilter ? '' : 'mark-dimmed'
-              }`}
-            >
-              {seg.text}
-            </mark>
-          );
-        })}
-      </div>
+      <AnnotatedTextSheet
+        source={source}
+        sourceItems={sourceItems}
+        sourceConflictSpans={sourceConflictSpans}
+        proposalHighlight={sheetHighlight}
+        matchingItemIds={matchingItemIds}
+        activeItemId={activeItemId}
+        hoveredItemId={hoveredItemId}
+        activeConflictId={activeConflictId}
+        onRegisterRef={registerSheetTextRef}
+        onMouseUpText={handleMouseUp}
+        onSelectMark={onSelectMark}
+        onHoverMark={onHoverMark}
+        onShowMarkTooltip={showMarkTooltip}
+        onShowConflictTooltip={showConflictTooltip}
+        onClearTooltip={clearTooltip}
+        onSelectConflict={onSelectConflict}
+        onHoverConflict={onHoverConflict}
+      />
     );
   };
 
@@ -821,5 +913,5 @@ export function AnnotatedPaper({
       )}
     </article>
   );
-}
+});
 

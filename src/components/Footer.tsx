@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { AppRoute } from '../lib/routeTransition.ts';
 import type { ThemeMode } from '../lib/theme.ts';
 import { isPlainLeftClick, SITE_CONFIG } from '../lib/siteConfig.ts';
@@ -18,7 +19,7 @@ interface FooterProps {
   onToggleTheme?: () => void;
 }
 
-export function Footer({
+export const Footer = memo(function Footer({
   onNavigate,
   onOpenHowItDecides,
   theme,
@@ -148,4 +149,4 @@ export function Footer({
       </div>
     </footer>
   );
-}
+});

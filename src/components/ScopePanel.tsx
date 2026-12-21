@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   MAX_SCOPE_CHECK_CHARS,
   MAX_SCOPE_VERSIONS,
@@ -25,24 +25,28 @@ import {
 } from '../lib/scopeBuilder.ts';
 import { DISPLAY_TOPIC_NAMES } from '../lib/topics.ts';
 import { CheckSmallIcon, CopyIcon, UploadIcon } from './ProofMarks.tsx';
-import { UploadModal } from './UploadModal.tsx';
+
+const loadUploadModal = () => import('./UploadModal.tsx');
+const UploadModal = lazy(loadUploadModal);
 
 interface ScopePanelProps {
   items: ReviewItem[];
   conflicts?: ReviewConflict[];
   scope?: ReviewScope;
   lastScopeCheck: LastScopeCheckState | null;
-  checkText: string;
-  onCheckTextChange: (value: string) => void;
+  initialCheckText?: string;
+  resetKey?: number;
+  onCheckTextDraftChange?: (value: string) => void;
   checkLoading: boolean;
   checkError: { message: string; canRetry?: boolean } | null;
+  onClearCheckError?: () => void;
   onLockScope: (options: {
     includeWording: boolean;
     format: MessageFormat;
     includePending: boolean;
   }) => void;
   onToggleClientConfirmed: (version: number, confirmed: boolean) => void;
-  onCheckScope: () => void;
+  onCheckScope: (checkText: string) => void;
   onAddPendingItem: (item: ScopeCheckItem, sourceText: string) => void;
   onRemovePendingItem: (label: string) => void;
   onToggleLeftOut: (itemId: string) => void;
@@ -180,15 +184,17 @@ const VERDICT_GROUPS: Array<{
   },
 ];
 
-export default function ScopePanel({
+const ScopePanel = memo(function ScopePanel({
   items,
   conflicts,
   scope = emptyReviewScope(),
   lastScopeCheck,
-  checkText,
-  onCheckTextChange,
+  initialCheckText = '',
+  resetKey = 0,
+  onCheckTextDraftChange,
   checkLoading,
   checkError,
+  onClearCheckError,
   onLockScope,
   onToggleClientConfirmed,
   onCheckScope,
@@ -202,11 +208,26 @@ export default function ScopePanel({
   const [scopeFallback, setScopeFallback] = useState<string | null>(null);
   const [copiedNote, setCopiedNote] = useState(false);
   const [noteFallback, setNoteFallback] = useState<string | null>(null);
+  const [checkText, setCheckText] = useState(initialCheckText);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploadMounted, setUploadMounted] = useState(false);
 
   const scopeCopyTimerRef = useRef<number | null>(null);
   const noteCopyTimerRef = useRef<number | null>(null);
   const uploadButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    setCheckText(initialCheckText);
+  }, [initialCheckText, resetKey]);
+
+  const updateCheckText = useCallback(
+    (value: string) => {
+      setCheckText(value);
+      onCheckTextDraftChange?.(value);
+      if (checkError) onClearCheckError?.();
+    },
+    [onCheckTextDraftChange, checkError, onClearCheckError]
+  );
 
   useEffect(() => {
     return () => {
@@ -752,7 +773,7 @@ export default function ScopePanel({
               <textarea
                 id="scope-check-input"
                 value={checkText}
-                onChange={(e) => onCheckTextChange(e.target.value)}
+                onChange={(e) => updateCheckText(e.target.value)}
                 rows={4}
                 placeholder="Paste a new WhatsApp message, email, or file text from the client..."
                 className="w-full resize-none rounded-[16px] border border-line-strong bg-surface-raised p-3.5 text-[14px] leading-[21px] text-ink placeholder:text-ink-3 focus:outline-2 focus:outline-offset-0 focus:outline-ink"
@@ -768,7 +789,7 @@ export default function ScopePanel({
                 {checkError.canRetry && (
                   <button
                     type="button"
-                    onClick={onCheckScope}
+                    onClick={() => onCheckScope(checkText)}
                     className="min-h-[34px] px-3 rounded-full border border-line-strong bg-surface-raised text-[13px] font-medium text-ink cursor-pointer hover:bg-surface"
                   >
                     Retry
@@ -781,7 +802,7 @@ export default function ScopePanel({
               <button
                 type="button"
                 disabled={checkLoading || checkTooLong}
-                onClick={onCheckScope}
+                onClick={() => onCheckScope(checkText)}
                 className="min-h-[44px] px-5 rounded-full bg-primary-fill text-primary-text text-[14px] font-medium whitespace-nowrap hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity duration-150 cursor-pointer"
               >
                 {checkLoading ? 'Checking against scope...' : 'Check against scope'}
@@ -790,7 +811,12 @@ export default function ScopePanel({
               <button
                 ref={uploadButtonRef}
                 type="button"
-                onClick={() => setUploadOpen(true)}
+                onMouseEnter={() => void loadUploadModal()}
+                onFocus={() => void loadUploadModal()}
+                onClick={() => {
+                  setUploadMounted(true);
+                  setUploadOpen(true);
+                }}
                 className="min-h-[44px] px-4 rounded-full border border-line-strong bg-transparent text-ink text-[14px] font-medium whitespace-nowrap inline-flex items-center gap-2 hover:bg-surface-raised cursor-pointer transition-colors duration-150"
               >
                 <UploadIcon size={15} />
@@ -1012,16 +1038,23 @@ export default function ScopePanel({
         )}
       </section>
 
-      <UploadModal
-        open={uploadOpen}
-        hasExistingText={checkText.trim().length > 0}
-        incomingBatch={null}
-        openerRef={uploadButtonRef}
-        onClose={() => setUploadOpen(false)}
-        onUseText={(extracted) => {
-          onCheckTextChange(extracted.slice(0, MAX_SCOPE_CHECK_CHARS));
-        }}
-      />
+      {uploadMounted && (
+        <Suspense fallback={null}>
+          <UploadModal
+            open={uploadOpen}
+            hasExistingText={checkText.trim().length > 0}
+            incomingBatch={null}
+            openerRef={uploadButtonRef}
+            onClose={() => setUploadOpen(false)}
+            onUseText={(extracted) => {
+              updateCheckText(extracted.slice(0, MAX_SCOPE_CHECK_CHARS));
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
-}
+});
+
+export default ScopePanel;
+

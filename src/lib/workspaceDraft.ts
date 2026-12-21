@@ -3,11 +3,7 @@ import type { BriefOverrides, ChecklistItem } from './briefBuilder.ts';
 import type { AskQuestionState } from './askBuilder.ts';
 import { getItemSourceId, getReviewSources } from './followup.ts';
 import { emptyReviewScope } from './scopeBuilder.ts';
-import {
-  MAX_DRAFT_AGE_MS,
-  MAX_DRAFT_BYTES,
-  WorkspaceDraftSchema,
-} from './schemas.ts';
+import { MAX_DRAFT_AGE_MS, MAX_DRAFT_BYTES } from './limits.ts';
 
 export type PersistedRailTab = 'notes' | 'brief' | 'ask' | 'scope';
 
@@ -31,6 +27,20 @@ function getUtf8ByteLength(value: string): number {
     return new TextEncoder().encode(value).byteLength;
   } catch {
     return value.length * 2;
+  }
+}
+
+export function hasSavedWorkspaceDraft(): boolean {
+  try {
+    const raw = localStorage.getItem(WORKSPACE_DRAFT_KEY);
+    if (!raw) return false;
+    if (getUtf8ByteLength(raw) > MAX_DRAFT_BYTES) {
+      clearWorkspaceDraft();
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -83,7 +93,7 @@ export function saveWorkspaceDraft(draft: WorkspaceDraft): boolean {
   }
 }
 
-export function loadWorkspaceDraft(): WorkspaceDraft | null {
+export async function loadWorkspaceDraftAsync(): Promise<WorkspaceDraft | null> {
   try {
     const raw = localStorage.getItem(WORKSPACE_DRAFT_KEY);
     if (!raw) return null;
@@ -93,6 +103,7 @@ export function loadWorkspaceDraft(): WorkspaceDraft | null {
     }
 
     const parsedJson: unknown = JSON.parse(raw);
+    const { WorkspaceDraftSchema } = await import('./schemas.ts');
     const result = WorkspaceDraftSchema.safeParse(parsedJson);
     if (!result.success) {
       clearWorkspaceDraft();

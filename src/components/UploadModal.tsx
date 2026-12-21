@@ -647,3 +647,5 @@ export function UploadModal({
     document.body
   );
 }
+
+export default UploadModal;

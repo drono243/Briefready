@@ -1,0 +1,515 @@
+import { lazy, memo, Suspense, useCallback, useMemo, type RefObject } from 'react';
+import {
+  MAX_REPLIES,
+  type DecisionTopic,
+  type FollowupProposal,
+  type ItemStatus,
+  type LastScopeCheckState,
+  type PendingFollowupState,
+  type ReviewResult,
+  type ScopeCheckItem,
+} from '../types/review.ts';
+import type { AppRoute } from '../lib/routeTransition.ts';
+import type { ThemeMode } from '../lib/theme.ts';
+import type { BriefFieldKey, BriefOverrides, ChecklistItem } from '../lib/briefBuilder.ts';
+import {
+  isQuestionResolved,
+  type AskQuestionState,
+  type MessageFormat,
+} from '../lib/askBuilder.ts';
+import { getReviewSources } from '../lib/followup.ts';
+import { filterNoteItems, type NotesFilter, type RailTab } from '../lib/notesFilter.ts';
+import { computeTopicDecisions, computeVerdict, humanizeNoteLabel } from '../lib/topics.ts';
+import { VerdictTile } from './VerdictTile.tsx';
+import { DecisionsGrid } from './DecisionsGrid.tsx';
+import { AnnotatedPaper, type PaperScrollTarget } from './AnnotatedPaper.tsx';
+import { NotesRail } from './NotesRail.tsx';
+import { Footer, type FooterNavigateOptions } from './Footer.tsx';
+
+const ReplyComposer = lazy(() => import('./ReplyComposer.tsx'));
+
+interface RemovedItemUndo {
+  item: ReviewResult['items'][number];
+  index: number;
+}
+
+interface ApprovalUndoSnapshot {
+  label: string;
+}
+
+interface WorkspaceViewProps {
+  view: 'loading' | 'workspace';
+  text: string;
+  review: ReviewResult | null;
+  filter: NotesFilter;
+  onChangeFilter: (updater: (prev: NotesFilter) => NotesFilter) => void;
+  railTab: RailTab;
+  onRailTabChange: (tab: RailTab) => void;
+  isRerunning: boolean;
+  onRunAgain: () => void;
+  onSubmitReview: (overrideText?: string, options?: { keepWorkspace?: boolean }) => void;
+
+  activeItemId: string | null;
+  onSelectNote: (itemId: string | null) => void;
+  hoveredItemId: string | null;
+  onHoverItem: (itemId: string | null) => void;
+  scrollToItemId: string | null;
+  scrollTarget: PaperScrollTarget | null;
+  onScrollHandled: () => void;
+
+  activeConflictId: string | null;
+  onFocusConflict: (conflictId: string | null) => void;
+  onResolveConflict: (conflictId: string) => void;
+  onDismissConflict: (conflictId: string) => void;
+  closeConflictSuggestion: { conflictId: string; label: string } | null;
+  onDismissCloseConflictSuggestion: () => void;
+  emptyConflictsNotice: boolean;
+
+  onSelectMark: (itemId: string) => void;
+  onSelectTopic: (topic: DecisionTopic) => void;
+  onCreateUserAnnotation: (
+    start: number,
+    end: number,
+    status: 'confirmed' | 'unclear',
+    sourceId?: string
+  ) => void;
+  onJumpToRequest: (itemId: string) => void;
+  onChangeStatus: (itemId: string, nextStatus: ItemStatus) => void;
+  onUpdateLabel: (itemId: string, nextLabel: string) => void;
+  onRemoveItem: (itemId: string) => void;
+  removedUndo: RemovedItemUndo | null;
+  onUndoRemove: () => void;
+
+  composerOpen: boolean;
+  composerInitialText: string;
+  onComposerDraftChange: (val: string) => void;
+  composerLoading: boolean;
+  composerError: { message: string; canRetry?: boolean } | null;
+  onClearComposerError: () => void;
+  composerFocusId: number;
+  composerAnchorRef: RefObject<HTMLDivElement | null>;
+  notesAnchorRef: RefObject<HTMLDivElement | null>;
+  onOpenReplyComposer: () => void;
+  onCompareReply: (replyText: string) => void;
+  onCancelFollowupLoading: () => void;
+  onCloseComposer: () => void;
+
+  pendingFollowup: PendingFollowupState | null;
+  onApproveProposal: (proposal: FollowupProposal) => void;
+  onSkipProposal: (proposalId: string) => void;
+  onApproveAllProposals: () => void;
+  onDismissPendingFollowup: () => void;
+  onJumpToProposalQuote: (sourceId: string, start: number, end: number) => void;
+  approvalUndo: ApprovalUndoSnapshot | null;
+  onUndoApproval: () => void;
+
+  briefTitle: string;
+  onBriefTitleChange: (title: string) => void;
+  briefOverrides: BriefOverrides;
+  onEditBriefField: (key: BriefFieldKey, value: string) => void;
+  onResetBriefField: (key: BriefFieldKey) => void;
+  checklist: ChecklistItem[];
+  onToggleChecklist: (id: string) => void;
+  onUpdateChecklistText: (id: string, text: string) => void;
+  onAddChecklistItem: (text: string) => void;
+  onRemoveChecklistItem: (id: string) => void;
+  askQuestions: AskQuestionState[];
+  onToggleAskQuestion: (id: string) => void;
+  onUpdateAskQuestionText: (id: string, text: string) => void;
+
+  lastScopeCheck: LastScopeCheckState | null;
+  scopeCheckInitialText: string;
+  scopeCheckResetToken: number;
+  onScopeCheckDraftChange: (val: string) => void;
+  scopeCheckLoading: boolean;
+  scopeCheckError: { message: string; canRetry?: boolean } | null;
+  onClearScopeCheckError: () => void;
+  onLockScope: (options: {
+    includeWording: boolean;
+    format: MessageFormat;
+    includePending: boolean;
+  }) => void;
+  onToggleClientConfirmed: (version: number, confirmed: boolean) => void;
+  onCheckScope: (checkText: string) => void;
+  onAddPendingScopeItem: (item: ScopeCheckItem, sourceText: string) => void;
+  onRemovePendingScopeItem: (label: string) => void;
+  onToggleLeftOutScopeCheck: (itemId: string) => void;
+  draftSaved: boolean;
+
+  theme: ThemeMode;
+  onToggleTheme: () => void;
+  onOpenHowItDecides: () => void;
+  onNavigateRoute: (
+    route: Exclude<AppRoute, 'not-found'>,
+    options?: FooterNavigateOptions
+  ) => void;
+}
+
+const WorkspaceView = memo(function WorkspaceView({
+  view,
+  text,
+  review,
+  filter,
+  onChangeFilter,
+  railTab,
+  onRailTabChange,
+  isRerunning,
+  onRunAgain,
+  activeItemId,
+  onSelectNote,
+  hoveredItemId,
+  onHoverItem,
+  scrollToItemId,
+  scrollTarget,
+  onScrollHandled,
+  activeConflictId,
+  onFocusConflict,
+  onResolveConflict,
+  onDismissConflict,
+  closeConflictSuggestion,
+  onDismissCloseConflictSuggestion,
+  emptyConflictsNotice,
+  onSelectMark,
+  onSelectTopic,
+  onCreateUserAnnotation,
+  onJumpToRequest,
+  onChangeStatus,
+  onUpdateLabel,
+  onRemoveItem,
+  removedUndo,
+  onUndoRemove,
+  composerOpen,
+  composerInitialText,
+  onComposerDraftChange,
+  composerLoading,
+  composerError,
+  onClearComposerError,
+  composerFocusId,
+  composerAnchorRef,
+  notesAnchorRef,
+  onOpenReplyComposer,
+  onCompareReply,
+  onCancelFollowupLoading,
+  onCloseComposer,
+  pendingFollowup,
+  onApproveProposal,
+  onSkipProposal,
+  onApproveAllProposals,
+  onDismissPendingFollowup,
+  onJumpToProposalQuote,
+  approvalUndo,
+  onUndoApproval,
+  briefTitle,
+  onBriefTitleChange,
+  briefOverrides,
+  onEditBriefField,
+  onResetBriefField,
+  checklist,
+  onToggleChecklist,
+  onUpdateChecklistText,
+  onAddChecklistItem,
+  onRemoveChecklistItem,
+  askQuestions,
+  onToggleAskQuestion,
+  onUpdateAskQuestionText,
+  lastScopeCheck,
+  scopeCheckInitialText,
+  scopeCheckResetToken,
+  onScopeCheckDraftChange,
+  scopeCheckLoading,
+  scopeCheckError,
+  onClearScopeCheckError,
+  onLockScope,
+  onToggleClientConfirmed,
+  onCheckScope,
+  onAddPendingScopeItem,
+  onRemovePendingScopeItem,
+  onToggleLeftOutScopeCheck,
+  draftSaved,
+  theme,
+  onToggleTheme,
+  onOpenHowItDecides,
+  onNavigateRoute,
+}: WorkspaceViewProps) {
+  const openConflictCount = useMemo(
+    () => (review?.conflicts ?? []).filter((c) => c.status === 'open').length,
+    [review]
+  );
+
+  const decisions = useMemo(
+    () => (review ? computeTopicDecisions(review.items, review.conflicts) : []),
+    [review]
+  );
+
+  const verdict = useMemo(
+    () => (review ? computeVerdict(decisions, openConflictCount) : null),
+    [review, decisions, openConflictCount]
+  );
+
+  const matchingItemIds = useMemo(() => {
+    if (!review || filter.kind === 'all') return null;
+    return new Set(filterNoteItems(review.items, filter).map((i) => i.id));
+  }, [review, filter]);
+
+  const openQuestionCount = useMemo(() => {
+    if (!review) return 0;
+    return askQuestions.filter((q) => !isQuestionResolved(q, review.items)).length;
+  }, [review, askQuestions]);
+
+  const reviewSources = useMemo(
+    () => (review ? getReviewSources(review) : []),
+    [review]
+  );
+
+  const replySources = useMemo(
+    () => reviewSources.filter((s) => s.kind === 'reply'),
+    [reviewSources]
+  );
+
+  const latestReplyLabel =
+    replySources.length > 0 ? replySources[replySources.length - 1].label : null;
+
+  const handleOpenAsk = useCallback(() => {
+    onRailTabChange('ask');
+    notesAnchorRef.current?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'nearest',
+    });
+  }, [onRailTabChange, notesAnchorRef]);
+
+  const handlePrimaryAction = useCallback(() => {
+    if (!verdict) return;
+    onChangeFilter((prev) =>
+      prev.kind === verdict.ctaMode ? { kind: 'all' } : { kind: verdict.ctaMode }
+    );
+    onRailTabChange('notes');
+    notesAnchorRef.current?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'nearest',
+    });
+  }, [verdict, onChangeFilter, onRailTabChange, notesAnchorRef]);
+
+  const handleClearFilter = useCallback(() => {
+    onChangeFilter(() => ({ kind: 'all' }));
+  }, [onChangeFilter]);
+
+  const handleSelectConflictFromPaper = useCallback(
+    (conflictId: string) => {
+      onFocusConflict(conflictId);
+      onRailTabChange('notes');
+      requestAnimationFrame(() => {
+        document
+          .querySelector(`[data-conflict-id="${conflictId}"]`)
+          ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    },
+    [onFocusConflict, onRailTabChange]
+  );
+
+  return (
+    <>
+      <section className="w-full max-w-[1280px] mx-auto px-4 sm:px-8 lg:px-12 pt-6 sm:pt-8 pb-12">
+        {/*
+          Mobile order: Verdict (1) -> Paper (2) -> Decisions 2-col (3) -> Notes (4)
+          Desktop order: Row 1 Verdict, Row 2 [Paper sticky 7 cols | Notes 5 cols] inside its own grid box, Row 3 Decisions 4x3
+        */}
+        <div className="flex flex-col gap-6 lg:gap-8">
+          {/* Row 1: Full-width Verdict bento tile */}
+          <div className="order-1">
+            {view === 'loading' ? (
+              <div className="card-surface rounded-[24px] p-6 sm:p-8 space-y-3">
+                <div className="h-9 w-64 rounded-full bg-surface-sunk animate-skeleton" />
+                <div className="h-5 w-[72%] max-w-[540px] rounded-full bg-surface-sunk animate-skeleton" />
+                <div className="h-4 w-56 rounded-full bg-surface-sunk animate-skeleton" />
+              </div>
+            ) : (
+              verdict &&
+              review && (
+                <VerdictTile
+                  verdict={verdict}
+                  activeFilterMode={
+                    filter.kind === 'all'
+                      ? 'none'
+                      : filter.kind === 'blockers'
+                        ? 'blockers'
+                        : filter.kind === 'vague'
+                          ? 'vague'
+                          : 'topic'
+                  }
+                  partial={review.partial}
+                  isRerunning={isRerunning}
+                  questionCount={openQuestionCount}
+                  latestReplyLabel={latestReplyLabel}
+                  onOpenAsk={handleOpenAsk}
+                  onPrimaryAction={handlePrimaryAction}
+                  onRunAgain={onRunAgain}
+                />
+              )
+            )}
+          </div>
+
+          {/* Row 2 on desktop: real grid container scopes lg:sticky Paper strictly to this row */}
+          <div className="contents lg:grid lg:grid-cols-12 lg:gap-8 lg:items-start lg:order-2">
+            {/* Paper: Mobile #2, Desktop Row 2 left 7 cols (sticky within Row 2 only) */}
+            <div className="order-2 lg:order-none lg:col-span-7 lg:sticky lg:top-[88px] min-w-0 space-y-4">
+              <AnnotatedPaper
+                requestText={review ? review.requestText : text}
+                sources={review ? reviewSources : undefined}
+                items={review ? review.items : []}
+                conflicts={review ? review.conflicts : undefined}
+                activeConflictId={activeConflictId}
+                onHoverConflict={onFocusConflict}
+                onSelectConflict={handleSelectConflictFromPaper}
+                isLoading={view === 'loading'}
+                matchingItemIds={matchingItemIds}
+                activeItemId={activeItemId}
+                hoveredItemId={hoveredItemId}
+                onSelectMark={onSelectMark}
+                onHoverMark={onHoverItem}
+                onSelectMissingTopic={onSelectTopic}
+                onCreateUserAnnotation={onCreateUserAnnotation}
+                scrollToItemId={scrollToItemId}
+                scrollTarget={scrollTarget}
+                onScrollHandled={onScrollHandled}
+                onOpenReplyComposer={view === 'workspace' ? onOpenReplyComposer : undefined}
+                replyComposerOpen={composerOpen}
+                replyComposerDisabled={replySources.length >= MAX_REPLIES}
+              />
+
+              {view === 'workspace' && composerOpen && (
+                <div ref={composerAnchorRef}>
+                  <Suspense fallback={null}>
+                    <ReplyComposer
+                      open={composerOpen}
+                      replyNumber={replySources.length + 1}
+                      replyCount={replySources.length}
+                      initialText={composerInitialText}
+                      onDraftChange={onComposerDraftChange}
+                      isLoading={composerLoading}
+                      error={composerError}
+                      onClearError={onClearComposerError}
+                      onCompare={onCompareReply}
+                      onCancelLoading={onCancelFollowupLoading}
+                      onClose={onCloseComposer}
+                      focusRequestId={composerFocusId}
+                    />
+                  </Suspense>
+                </div>
+              )}
+            </div>
+
+            {/* Notes rail: Mobile #4, Desktop Row 2 right 5 cols */}
+            <div
+              ref={notesAnchorRef}
+              className="order-4 lg:order-none lg:col-span-5 min-w-0"
+            >
+              {view === 'loading' ? (
+                <aside aria-label="Loading review notes" className="card-surface rounded-[24px] p-6 space-y-4">
+                  <div className="h-11 w-full rounded-full bg-surface-sunk animate-skeleton" />
+                  <div className="h-24 w-full rounded-[18px] bg-surface-raised border border-line animate-skeleton" />
+                  <div className="h-24 w-full rounded-[18px] bg-surface-raised border border-line animate-skeleton" />
+                  <div className="h-24 w-full rounded-[18px] bg-surface-raised border border-dashed border-line-strong animate-skeleton" />
+                </aside>
+              ) : (
+                review && (
+                  <NotesRail
+                    requestText={review.requestText}
+                    sources={reviewSources}
+                    items={review.items}
+                    conflicts={review.conflicts}
+                    activeConflictId={activeConflictId}
+                    onFocusConflict={onFocusConflict}
+                    onResolveConflict={onResolveConflict}
+                    onDismissConflict={onDismissConflict}
+                    closeConflictSuggestion={closeConflictSuggestion}
+                    onDismissCloseConflictSuggestion={onDismissCloseConflictSuggestion}
+                    emptyConflictsNotice={emptyConflictsNotice}
+                    railTab={railTab}
+                    onRailTabChange={onRailTabChange}
+                    filter={filter}
+                    onClearFilter={handleClearFilter}
+                    activeItemId={activeItemId}
+                    hoveredItemId={hoveredItemId}
+                    onSelectNote={onSelectNote}
+                    onFocusItem={onHoverItem}
+                    onJumpToRequest={onJumpToRequest}
+                    onChangeStatus={onChangeStatus}
+                    onUpdateLabel={onUpdateLabel}
+                    onRemoveItem={onRemoveItem}
+                    removedItemLabel={removedUndo ? humanizeNoteLabel(removedUndo.item) : null}
+                    onUndoRemove={onUndoRemove}
+                    pendingFollowup={pendingFollowup}
+                    onApproveProposal={onApproveProposal}
+                    onSkipProposal={onSkipProposal}
+                    onApproveAllProposals={onApproveAllProposals}
+                    onDismissPendingFollowup={onDismissPendingFollowup}
+                    onJumpToProposalQuote={onJumpToProposalQuote}
+                    approvalUndoLabel={approvalUndo ? approvalUndo.label : null}
+                    onUndoApproval={onUndoApproval}
+                    briefTitle={briefTitle}
+                    onBriefTitleChange={onBriefTitleChange}
+                    briefOverrides={briefOverrides}
+                    onEditBriefField={onEditBriefField}
+                    onResetBriefField={onResetBriefField}
+                    checklist={checklist}
+                    onToggleChecklist={onToggleChecklist}
+                    onUpdateChecklistText={onUpdateChecklistText}
+                    onAddChecklistItem={onAddChecklistItem}
+                    onRemoveChecklistItem={onRemoveChecklistItem}
+                    askQuestions={askQuestions}
+                    onToggleAskQuestion={onToggleAskQuestion}
+                    onUpdateAskQuestionText={onUpdateAskQuestionText}
+                    scope={review.scope}
+                    lastScopeCheck={lastScopeCheck}
+                    scopeCheckInitialText={scopeCheckInitialText}
+                    scopeCheckResetToken={scopeCheckResetToken}
+                    onScopeCheckDraftChange={onScopeCheckDraftChange}
+                    scopeCheckLoading={scopeCheckLoading}
+                    scopeCheckError={scopeCheckError}
+                    onClearScopeCheckError={onClearScopeCheckError}
+                    onLockScope={onLockScope}
+                    onToggleClientConfirmed={onToggleClientConfirmed}
+                    onCheckScope={onCheckScope}
+                    onAddPendingScopeItem={onAddPendingScopeItem}
+                    onRemovePendingScopeItem={onRemovePendingScopeItem}
+                    onToggleLeftOutScopeCheck={onToggleLeftOutScopeCheck}
+                    draftSaved={draftSaved}
+                  />
+                )
+              )}
+            </div>
+          </div>
+
+          {/* Decisions 12-tile bento grid: Mobile #3, Desktop Row 3 full width */}
+          <div className="order-3 lg:order-3 min-w-0">
+            {view === 'loading' ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                {Array.from({ length: 12 }).map((_, i) => (
+                  <div
+                    key={i}
+                    className="h-[84px] rounded-[16px] card-surface animate-skeleton"
+                  />
+                ))}
+              </div>
+            ) : (
+              <DecisionsGrid
+                decisions={decisions}
+                activeTopic={filter.kind === 'topic' ? filter.topic : null}
+                onSelectTopic={onSelectTopic}
+              />
+            )}
+          </div>
+        </div>
+      </section>
+
+      <Footer
+        onNavigate={onNavigateRoute}
+        onOpenHowItDecides={onOpenHowItDecides}
+        theme={theme}
+        onToggleTheme={onToggleTheme}
+      />
+    </>
+  );
+});
+
+export default WorkspaceView;

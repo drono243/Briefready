@@ -1,4 +1,11 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   MAX_FOLLOWUP_ITEMS,
   MAX_REPLIES,
@@ -57,34 +64,30 @@ import {
 } from './lib/briefBuilder.ts';
 import {
   clearWorkspaceDraft,
-  loadWorkspaceDraft,
+  hasSavedWorkspaceDraft,
+  loadWorkspaceDraftAsync,
   saveWorkspaceDraft,
 } from './lib/workspaceDraft.ts';
 import {
   initAskQuestions,
-  isQuestionResolved,
   type AskQuestionState,
   type MessageFormat,
 } from './lib/askBuilder.ts';
+import type { NotesFilter, RailTab } from './lib/notesFilter.ts';
 import { applyTheme, getInitialTheme, readSavedTheme, type ThemeMode } from './lib/theme.ts';
-import { computeTopicDecisions, computeVerdict, humanizeNoteLabel } from './lib/topics.ts';
+import { humanizeNoteLabel } from './lib/topics.ts';
+import { scrollToSectionId, scrollToTopAndFocusInput } from './lib/scroll.ts';
 import { Header } from './components/Header.tsx';
-import { Footer } from './components/Footer.tsx';
-import { HowItDecidesSheet } from './components/HowItDecidesSheet.tsx';
 import { IntakeView } from './components/IntakeView.tsx';
-import { VerdictTile } from './components/VerdictTile.tsx';
-import { DecisionsGrid } from './components/DecisionsGrid.tsx';
-import { AnnotatedPaper, type PaperScrollTarget } from './components/AnnotatedPaper.tsx';
-import { LandingSections } from './landing/LandingSections.tsx';
-import { scrollToSectionId, scrollToTopAndFocusInput } from './landing/gsapSetup.ts';
-import {
-  NotesRail,
-  filterNoteItems,
-  type NotesFilter,
-  type RailTab,
-} from './components/NotesRail.tsx';
+import type { PaperScrollTarget } from './components/AnnotatedPaper.tsx';
 
-const ReplyComposer = lazy(() => import('./components/ReplyComposer.tsx'));
+const loadLandingSections = () => import('./landing/LandingSections.tsx');
+const loadWorkspaceView = () => import('./components/WorkspaceView.tsx');
+const loadHowItDecidesSheet = () => import('./components/HowItDecidesSheet.tsx');
+
+const LandingSections = lazy(loadLandingSections);
+const WorkspaceView = lazy(loadWorkspaceView);
+const HowItDecidesSheet = lazy(loadHowItDecidesSheet);
 const HomeShaderBackground = lazy(() => import('./components/HomeShaderBackground.tsx'));
 const Organizers = lazy(() => import('./pages/Organizers.tsx'));
 const About = lazy(() => import('./pages/About.tsx'));
@@ -107,12 +110,38 @@ interface ApprovalUndoSnapshot {
   pendingFollowup: PendingFollowupState | null;
 }
 
+function WorkspaceLoadingSkeleton() {
+  return (
+    <section className="w-full max-w-[1280px] mx-auto px-4 sm:px-8 lg:px-12 pt-6 sm:pt-8 pb-12">
+      <div className="flex flex-col gap-6 lg:gap-8">
+        <div className="card-surface rounded-[24px] p-6 sm:p-8 space-y-3">
+          <div className="h-9 w-64 rounded-full bg-surface-sunk animate-skeleton" />
+          <div className="h-5 w-[72%] max-w-[540px] rounded-full bg-surface-sunk animate-skeleton" />
+          <div className="h-4 w-56 rounded-full bg-surface-sunk animate-skeleton" />
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+          <div className="lg:col-span-7 card-surface rounded-[24px] p-6 sm:p-8 space-y-4">
+            <div className="h-5 w-36 rounded-full bg-surface-sunk animate-skeleton" />
+            <div className="h-4 w-[92%] rounded-full bg-surface-sunk animate-skeleton" />
+            <div className="h-4 w-[84%] rounded-full bg-surface-sunk animate-skeleton" />
+            <div className="h-4 w-[62%] rounded-full bg-surface-sunk animate-skeleton" />
+          </div>
+          <div className="lg:col-span-5 card-surface rounded-[24px] p-6 space-y-4">
+            <div className="h-11 w-full rounded-full bg-surface-sunk animate-skeleton" />
+            <div className="h-24 w-full rounded-[18px] bg-surface-raised border border-line animate-skeleton" />
+            <div className="h-24 w-full rounded-[18px] bg-surface-raised border border-line animate-skeleton" />
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export default function App() {
-  const initialDraftRef = useRef<ReturnType<typeof loadWorkspaceDraft> | undefined>(undefined);
-  if (initialDraftRef.current === undefined) {
-    initialDraftRef.current = loadWorkspaceDraft();
+  const hasSavedDraftRef = useRef<boolean | null>(null);
+  if (hasSavedDraftRef.current === null) {
+    hasSavedDraftRef.current = typeof window !== 'undefined' ? hasSavedWorkspaceDraft() : false;
   }
-  const initialDraft = initialDraftRef.current;
 
   const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme());
   const [route, setRoute] = useState<AppRoute>(() =>
@@ -121,59 +150,47 @@ export default function App() {
   const organizersBtnRef = useRef<HTMLButtonElement>(null);
   const routeTransitioningRef = useRef(false);
   const savedToolScrollYRef = useRef(0);
-  const [view, setView] = useState<ViewMode>(() => (initialDraft ? 'workspace' : 'intake'));
+  const [view, setView] = useState<ViewMode>(() =>
+    hasSavedDraftRef.current ? 'loading' : 'intake'
+  );
   const [text, setText] = useState<string>(() =>
-    initialDraft ? initialDraft.review.requestText : loadDraftText()
+    hasSavedDraftRef.current ? '' : loadDraftText()
   );
-  const [review, setReview] = useState<ReviewResult | null>(() =>
-    initialDraft ? initialDraft.review : null
-  );
+  const [review, setReview] = useState<ReviewResult | null>(null);
   const [error, setError] = useState<{ message: string; canRetry?: boolean } | null>(null);
   const [howOpen, setHowOpen] = useState(false);
+  const [howMounted, setHowMounted] = useState(false);
+  const [shaderReady, setShaderReady] = useState(false);
   const [config, setConfig] = useState<AppConfig>({
     reviewModel: 'gemini-3.5-flash-lite',
     fileModel: 'gemini-helium',
   });
 
   // Workspace state
-  const [railTab, setRailTab] = useState<RailTab>(() =>
-    initialDraft ? initialDraft.railTab : 'notes'
-  );
+  const [railTab, setRailTab] = useState<RailTab>('notes');
   const [filter, setFilter] = useState<NotesFilter>({ kind: 'all' });
   const [activeItemId, setActiveItemId] = useState<string | null>(null);
   const [hoveredItemId, setHoveredItemId] = useState<string | null>(null);
   const [scrollToItemId, setScrollToItemId] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
-  const [briefTitle, setBriefTitle] = useState<string>(() =>
-    initialDraft ? initialDraft.briefTitle : DEFAULT_BRIEF_TITLE
-  );
-  const [briefOverrides, setBriefOverrides] = useState<BriefOverrides>(() =>
-    initialDraft ? initialDraft.briefOverrides : {}
-  );
-  const [checklist, setChecklist] = useState<ChecklistItem[]>(() =>
-    initialDraft ? initialDraft.checklist : []
-  );
-  const [askQuestions, setAskQuestions] = useState<AskQuestionState[]>(() => {
-    if (!initialDraft) return [];
-    if (Array.isArray(initialDraft.askQuestions) && initialDraft.askQuestions.length > 0) {
-      return initialDraft.askQuestions;
-    }
-    return initAskQuestions(initialDraft.review.questions);
-  });
-  const [draftSaved, setDraftSaved] = useState<boolean>(() => Boolean(initialDraft));
+  const [briefTitle, setBriefTitle] = useState<string>(DEFAULT_BRIEF_TITLE);
+  const [briefOverrides, setBriefOverrides] = useState<BriefOverrides>({});
+  const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
+  const [askQuestions, setAskQuestions] = useState<AskQuestionState[]>([]);
+  const [draftSaved, setDraftSaved] = useState<boolean>(false);
   const [isRerunning, setIsRerunning] = useState(false);
   const [removedUndo, setRemovedUndo] = useState<RemovedItemUndo | null>(null);
   const [scrolled, setScrolled] = useState(false);
   const [heroExited, setHeroExited] = useState(false);
 
-  // Follow-up update state
-  const [pendingFollowup, setPendingFollowup] = useState<PendingFollowupState | null>(() =>
-    initialDraft?.pendingFollowup ?? null
-  );
+  // Follow-up update state (draft text stored in ref to avoid re-rendering workspace on keystrokes)
+  const [pendingFollowup, setPendingFollowup] = useState<PendingFollowupState | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
-  const [composerText, setComposerText] = useState('');
+  const composerDraftRef = useRef('');
   const [composerLoading, setComposerLoading] = useState(false);
-  const [composerError, setComposerError] = useState<{ message: string; canRetry?: boolean } | null>(null);
+  const [composerError, setComposerError] = useState<{ message: string; canRetry?: boolean } | null>(
+    null
+  );
   const [composerFocusId, setComposerFocusId] = useState(0);
   const [scrollTarget, setScrollTarget] = useState<PaperScrollTarget | null>(null);
   const [approvalUndo, setApprovalUndo] = useState<ApprovalUndoSnapshot | null>(null);
@@ -184,11 +201,10 @@ export default function App() {
   } | null>(null);
   const [emptyConflictsNotice, setEmptyConflictsNotice] = useState(false);
 
-  // Scope lock & change check state
-  const [lastScopeCheck, setLastScopeCheck] = useState<LastScopeCheckState | null>(() =>
-    initialDraft?.lastScopeCheck ?? null
-  );
-  const [scopeCheckText, setScopeCheckText] = useState('');
+  // Scope lock & change check state (draft text stored in ref to avoid workspace re-renders)
+  const [lastScopeCheck, setLastScopeCheck] = useState<LastScopeCheckState | null>(null);
+  const scopeCheckDraftRef = useRef('');
+  const [scopeCheckResetToken, setScopeCheckResetToken] = useState(0);
   const [scopeCheckLoading, setScopeCheckLoading] = useState(false);
   const [scopeCheckError, setScopeCheckError] = useState<{
     message: string;
@@ -203,6 +219,47 @@ export default function App() {
   const emptyConflictsTimerRef = useRef<number | null>(null);
   const notesAnchorRef = useRef<HTMLDivElement>(null);
   const composerAnchorRef = useRef<HTMLDivElement>(null);
+  const reviewRef = useRef<ReviewResult | null>(null);
+  reviewRef.current = review;
+  const textRef = useRef(text);
+  textRef.current = text;
+  const checklistRef = useRef(checklist);
+  checklistRef.current = checklist;
+  const pendingFollowupRef = useRef(pendingFollowup);
+  pendingFollowupRef.current = pendingFollowup;
+
+  // Hydrate saved workspace draft asynchronously (loads Zod schema only when needed).
+  useEffect(() => {
+    if (!hasSavedDraftRef.current) return;
+    let active = true;
+    void loadWorkspaceView();
+    loadWorkspaceDraftAsync().then((draft) => {
+      if (!active) return;
+      if (!draft) {
+        setView('intake');
+        setText(loadDraftText());
+        return;
+      }
+      setText(draft.review.requestText);
+      setReview(draft.review);
+      setRailTab(draft.railTab);
+      setBriefTitle(draft.briefTitle);
+      setBriefOverrides(draft.briefOverrides);
+      setChecklist(draft.checklist);
+      setAskQuestions(
+        Array.isArray(draft.askQuestions) && draft.askQuestions.length > 0
+          ? draft.askQuestions
+          : initAskQuestions(draft.review.questions)
+      );
+      setPendingFollowup(draft.pendingFollowup ?? null);
+      setLastScopeCheck(draft.lastScopeCheck ?? null);
+      setDraftSaved(true);
+      setView('workspace');
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Sync theme with system preference only when user has not explicitly saved a choice.
   useEffect(() => {
@@ -217,6 +274,7 @@ export default function App() {
     };
     media.addEventListener('change', handleSystemChange);
     return () => media.removeEventListener('change', handleSystemChange);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -238,11 +296,22 @@ export default function App() {
     };
   }, []);
 
-  const handleToggleTheme = () => {
-    const next: ThemeMode = theme === 'dark' ? 'light' : 'dark';
-    setTheme(next);
-    applyTheme(next, { animate: true, persist: true });
-  };
+  const handleToggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next: ThemeMode = prev === 'dark' ? 'light' : 'dark';
+      applyTheme(next, { animate: true, persist: true });
+      return next;
+    });
+  }, []);
+
+  const handleOpenHowItDecides = useCallback(() => {
+    setHowMounted(true);
+    setHowOpen(true);
+  }, []);
+
+  const handleCloseHowItDecides = useCallback(() => {
+    setHowOpen(false);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -261,26 +330,74 @@ export default function App() {
     };
   }, []);
 
+  // Debounce unsubmitted intake draft persistence so typing does not write localStorage on every keystroke.
   useEffect(() => {
-    if (view === 'intake') {
+    if (view !== 'intake') return;
+    const timer = window.setTimeout(() => {
       saveDraftText(text);
-    }
+    }, 250);
+    const flush = () => {
+      saveDraftText(textRef.current);
+    };
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pagehide', flush);
+    };
   }, [text, view]);
+
+  // Debounce workspace draft persistence so fast edits do not re-serialize JSON on every keystroke.
+  const latestWorkspaceStateRef = useRef({
+    view,
+    review,
+    briefTitle,
+    briefOverrides,
+    checklist,
+    askQuestions,
+    railTab,
+    pendingFollowup,
+    lastScopeCheck,
+  });
+  latestWorkspaceStateRef.current = {
+    view,
+    review,
+    briefTitle,
+    briefOverrides,
+    checklist,
+    askQuestions,
+    railTab,
+    pendingFollowup,
+    lastScopeCheck,
+  };
 
   useEffect(() => {
     if (view !== 'workspace' || !review) return;
-    const ok = saveWorkspaceDraft({
-      version: 4,
-      review,
-      briefTitle,
-      briefOverrides,
-      checklist,
-      askQuestions,
-      railTab,
-      pendingFollowup,
-      lastScopeCheck,
-    });
-    setDraftSaved(ok);
+    const persistNow = () => {
+      const s = latestWorkspaceStateRef.current;
+      if (s.view !== 'workspace' || !s.review) return false;
+      return saveWorkspaceDraft({
+        version: 4,
+        review: s.review,
+        briefTitle: s.briefTitle,
+        briefOverrides: s.briefOverrides,
+        checklist: s.checklist,
+        askQuestions: s.askQuestions,
+        railTab: s.railTab,
+        pendingFollowup: s.pendingFollowup,
+        lastScopeCheck: s.lastScopeCheck,
+      });
+    };
+    const timer = window.setTimeout(() => {
+      setDraftSaved(persistNow());
+    }, 250);
+    const flush = () => {
+      persistNow();
+    };
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pagehide', flush);
+    };
   }, [
     view,
     review,
@@ -293,10 +410,15 @@ export default function App() {
     lastScopeCheck,
   ]);
 
+  const handleIntakeTextChange = useCallback((value: string) => {
+    setText(value);
+    setError((prev) => (prev ? null : prev));
+  }, []);
+
   const submitReview = useCallback(
     async (overrideText?: string, options?: { keepWorkspace?: boolean }) => {
       if (inFlightRef.current) return;
-      const candidate = (overrideText ?? text).trim();
+      const candidate = (overrideText ?? textRef.current).trim();
       const keepWorkspace = Boolean(options?.keepWorkspace);
       setError(null);
 
@@ -320,6 +442,7 @@ export default function App() {
       }
 
       inFlightRef.current = true;
+      void loadWorkspaceView();
       setText(candidate);
       setFilter({ kind: 'all' });
       setActiveItemId(null);
@@ -386,12 +509,13 @@ export default function App() {
         scopeCheckAbortRef.current?.abort();
         scopeCheckAbortRef.current = null;
         setComposerOpen(false);
-        setComposerText('');
+        composerDraftRef.current = '';
         setComposerLoading(false);
         setComposerError(null);
         setPendingFollowup(null);
         setLastScopeCheck(null);
-        setScopeCheckText('');
+        scopeCheckDraftRef.current = '';
+        setScopeCheckResetToken((n) => n + 1);
         setScopeCheckLoading(false);
         setScopeCheckError(null);
         setApprovalUndo(null);
@@ -429,10 +553,21 @@ export default function App() {
         setIsRerunning(false);
       }
     },
-    [text]
+    []
   );
 
-  const handleNewRequest = () => {
+  const handleRetrySubmit = useCallback(() => {
+    void submitReview();
+  }, [submitReview]);
+
+  const handleRunAgain = useCallback(() => {
+    const current = reviewRef.current;
+    if (current) {
+      void submitReview(current.requestText, { keepWorkspace: true });
+    }
+  }, [submitReview]);
+
+  const handleNewRequest = useCallback(() => {
     followupAbortRef.current?.abort();
     followupAbortRef.current = null;
     scopeCheckAbortRef.current?.abort();
@@ -456,11 +591,12 @@ export default function App() {
     setRemovedUndo(null);
     setPendingFollowup(null);
     setLastScopeCheck(null);
-    setScopeCheckText('');
+    scopeCheckDraftRef.current = '';
+    setScopeCheckResetToken((n) => n + 1);
     setScopeCheckLoading(false);
     setScopeCheckError(null);
     setComposerOpen(false);
-    setComposerText('');
+    composerDraftRef.current = '';
     setComposerLoading(false);
     setComposerError(null);
     setApprovalUndo(null);
@@ -468,27 +604,33 @@ export default function App() {
     setCloseConflictSuggestion(null);
     setEmptyConflictsNotice(false);
     setAnnouncement('');
-  };
+  }, []);
 
-  const handleSelectMark = (itemId: string) => {
+  const handleSelectMark = useCallback((itemId: string) => {
     setActiveItemId(itemId);
     setRailTab('notes');
-  };
+  }, []);
 
-  const handleJumpToRequest = (itemId: string) => {
-    if (!review) return;
-    const item = review.items.find((i) => i.id === itemId);
+  const handleJumpToRequest = useCallback((itemId: string) => {
+    const current = reviewRef.current;
+    if (!current) return;
+    const item = current.items.find((i) => i.id === itemId);
     const sourceId = item ? getItemSourceId(item) : 'request';
     setActiveItemId(itemId);
     setScrollTarget({ sourceId, itemId, nonce: Date.now() });
-  };
+  }, []);
 
-  const handleJumpToProposalQuote = (sourceId: string, start: number, end: number) => {
+  const handleJumpToProposalQuote = useCallback((sourceId: string, start: number, end: number) => {
     setScrollTarget({ sourceId, start, end, nonce: Date.now() });
-  };
+  }, []);
+
+  const handleScrollHandled = useCallback(() => {
+    setScrollToItemId(null);
+    setScrollTarget(null);
+  }, []);
 
   const handleOpenReplyComposer = useCallback(() => {
-    if (view !== 'workspace' || !review) {
+    if (view !== 'workspace' || !reviewRef.current) {
       scrollToSectionId('after-the-first-reply');
       return;
     }
@@ -498,15 +640,16 @@ export default function App() {
     requestAnimationFrame(() => {
       composerAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     });
-  }, [view, review]);
+  }, [view]);
 
   const handleOpenConflictsNav = useCallback(() => {
-    if (view !== 'workspace' || !review) {
+    const current = reviewRef.current;
+    if (view !== 'workspace' || !current) {
       scrollToSectionId('tile-conflicts');
       return;
     }
     setRailTab('notes');
-    const hasOpen = (review.conflicts ?? []).some((c) => c.status === 'open');
+    const hasOpen = (current.conflicts ?? []).some((c) => c.status === 'open');
     if (!hasOpen) {
       if (emptyConflictsTimerRef.current !== null) {
         window.clearTimeout(emptyConflictsTimerRef.current);
@@ -527,10 +670,10 @@ export default function App() {
         block: 'start',
       });
     });
-  }, [view, review]);
+  }, [view]);
 
   const handleOpenScopeNav = useCallback(() => {
-    if (view !== 'workspace' || !review) {
+    if (view !== 'workspace' || !reviewRef.current) {
       scrollToSectionId('tile-scope-lock');
       return;
     }
@@ -538,161 +681,186 @@ export default function App() {
     requestAnimationFrame(() => {
       notesAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     });
-  }, [view, review]);
+  }, [view]);
 
-  const handleCancelFollowupLoading = () => {
+  const handleCancelFollowupLoading = useCallback(() => {
     followupAbortRef.current?.abort();
     followupAbortRef.current = null;
     setComposerLoading(false);
     setAnnouncement('Cancelled reading the reply.');
-  };
+  }, []);
 
-  const handleCompareReply = async () => {
-    if (!review || composerLoading) return;
-    const replyText = composerText.trim();
-    const existingReplies = getReplySources(review);
-
-    if (!replyText) {
-      setComposerError({ message: 'Paste the client reply before comparing.' });
-      return;
-    }
-    if (replyText.length > MAX_REPLY_CHARS) {
-      setComposerError({
-        message: `Shorten the reply to ${MAX_REPLY_CHARS.toLocaleString('en-US')} characters or fewer.`,
-      });
-      return;
-    }
-    if (existingReplies.length >= MAX_REPLIES) {
-      setComposerError({
-        message: `You have reached the limit of ${MAX_REPLIES} replies for this request.`,
-      });
-      return;
-    }
-
-    followupAbortRef.current?.abort();
-    const controller = new AbortController();
-    followupAbortRef.current = controller;
-
+  const handleCloseComposer = useCallback(() => {
+    setComposerOpen(false);
     setComposerError(null);
-    setComposerLoading(true);
-    setAnnouncement('Reading the reply');
+  }, []);
 
-    const compactItems = review.items.slice(0, MAX_FOLLOWUP_ITEMS).map((item) => ({
-      id: item.id,
-      topic: item.topic,
-      status: item.status,
-      label: item.label.slice(0, 140),
-      quote: item.quote ? item.quote.slice(0, 300) : null,
-      sourceId: getItemSourceId(item),
-    }));
+  const handleClearComposerError = useCallback(() => {
+    setComposerError(null);
+  }, []);
 
-    try {
-      const response = await fetch('/api/followup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          originalText: review.requestText,
-          newText: replyText,
-          items: compactItems,
-          replies: existingReplies.map((r) => r.text),
-        }),
-      });
+  const handleComposerDraftChange = useCallback((val: string) => {
+    composerDraftRef.current = val;
+  }, []);
 
-      const parsed = await parseJsonResponse<FollowupResponse>(response);
+  const handleScopeCheckDraftChange = useCallback((val: string) => {
+    scopeCheckDraftRef.current = val;
+  }, []);
 
-      if (!response.ok) {
-        const message = buildHttpErrorMessage({
-          status: response.status,
-          payload: parsed.ok ? parsed.data : null,
-          response,
-          baseMessage: 'Could not compare this reply right now. Please try again.',
+  const handleClearScopeCheckError = useCallback(() => {
+    setScopeCheckError(null);
+  }, []);
+
+  const handleCompareReply = useCallback(
+    async (rawReplyText: string) => {
+      const current = reviewRef.current;
+      if (!current || composerLoading) return;
+      const replyText = rawReplyText.trim();
+      const existingReplies = getReplySources(current);
+
+      if (!replyText) {
+        setComposerError({ message: 'Paste the client reply before comparing.' });
+        return;
+      }
+      if (replyText.length > MAX_REPLY_CHARS) {
+        setComposerError({
+          message: `Shorten the reply to ${MAX_REPLY_CHARS.toLocaleString('en-US')} characters or fewer.`,
         });
-        setComposerError({ message, canRetry: response.status >= 429 || response.status >= 500 });
+        return;
+      }
+      if (existingReplies.length >= MAX_REPLIES) {
+        setComposerError({
+          message: `You have reached the limit of ${MAX_REPLIES} replies for this request.`,
+        });
         return;
       }
 
-      if (!parsed.ok || !Array.isArray(parsed.data.updates) || !Array.isArray(parsed.data.newItems)) {
+      followupAbortRef.current?.abort();
+      const controller = new AbortController();
+      followupAbortRef.current = controller;
+
+      setComposerError(null);
+      setComposerLoading(true);
+      setAnnouncement('Reading the reply');
+
+      const compactItems = current.items.slice(0, MAX_FOLLOWUP_ITEMS).map((item) => ({
+        id: item.id,
+        topic: item.topic,
+        status: item.status,
+        label: item.label.slice(0, 140),
+        quote: item.quote ? item.quote.slice(0, 300) : null,
+        sourceId: getItemSourceId(item),
+      }));
+
+      try {
+        const response = await fetch('/api/followup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            originalText: current.requestText,
+            newText: replyText,
+            items: compactItems,
+            replies: existingReplies.map((r) => r.text),
+          }),
+        });
+
+        const parsed = await parseJsonResponse<FollowupResponse>(response);
+
+        if (!response.ok) {
+          const message = buildHttpErrorMessage({
+            status: response.status,
+            payload: parsed.ok ? parsed.data : null,
+            response,
+            baseMessage: 'Could not compare this reply right now. Please try again.',
+          });
+          setComposerError({ message, canRetry: response.status >= 429 || response.status >= 500 });
+          return;
+        }
+
+        if (!parsed.ok || !Array.isArray(parsed.data.updates) || !Array.isArray(parsed.data.newItems)) {
+          setComposerError({
+            message: formatApiErrorMessage(
+              'Could not compare this reply right now. Please try again.',
+              'E-BAD',
+              response.headers.get('x-request-id')
+            ),
+            canRetry: true,
+          });
+          return;
+        }
+
+        const data = parsed.data;
+        const nextReplyNum = existingReplies.length + 1;
+        const newSourceId = `reply-${nextReplyNum}`;
+        const newSourceLabel = `Reply ${nextReplyNum}`;
+        const newSource: ReviewSource = {
+          id: newSourceId,
+          kind: 'reply',
+          label: newSourceLabel,
+          text: replyText,
+          addedAt: Date.now(),
+        };
+
+        const rekeyProposal = (p: FollowupProposal): FollowupProposal => ({
+          ...p,
+          sourceId: newSourceId,
+        });
+        const proposals: FollowupProposal[] = [
+          ...data.updates.map(rekeyProposal),
+          ...data.newItems.map(rekeyProposal),
+        ];
+
+        setReview((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            sources: [...getReviewSources(prev), newSource],
+          };
+        });
+
+        setPendingFollowup({
+          sourceId: newSourceId,
+          sourceLabel: newSourceLabel,
+          proposals,
+          droppedCount: data.droppedCount ?? 0,
+          partial: Boolean(data.partial),
+          partialReason: data.partialReason,
+          conflicts: Array.isArray(data.conflicts) ? data.conflicts : [],
+        });
+
+        setComposerOpen(false);
+        composerDraftRef.current = '';
+        setComposerError(null);
+        setRailTab('notes');
+        setAnnouncement(
+          proposals.length > 0
+            ? `${proposals.length} suggested ${proposals.length === 1 ? 'change' : 'changes'} from ${newSourceLabel}`
+            : `${newSourceLabel} added. No new changes suggested.`
+        );
+        requestAnimationFrame(() => {
+          notesAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return;
+        }
         setComposerError({
           message: formatApiErrorMessage(
-            'Could not compare this reply right now. Please try again.',
-            'E-BAD',
-            response.headers.get('x-request-id')
+            'Network error while reading the reply. Check your connection and try again.',
+            'E-NET'
           ),
           canRetry: true,
         });
-        return;
+      } finally {
+        if (followupAbortRef.current === controller) {
+          followupAbortRef.current = null;
+        }
+        setComposerLoading(false);
       }
-
-      const data = parsed.data;
-      const nextReplyNum = existingReplies.length + 1;
-      const newSourceId = `reply-${nextReplyNum}`;
-      const newSourceLabel = `Reply ${nextReplyNum}`;
-      const newSource: ReviewSource = {
-        id: newSourceId,
-        kind: 'reply',
-        label: newSourceLabel,
-        text: replyText,
-        addedAt: Date.now(),
-      };
-
-      const rekeyProposal = (p: FollowupProposal): FollowupProposal => ({
-        ...p,
-        sourceId: newSourceId,
-      });
-      const proposals: FollowupProposal[] = [
-        ...data.updates.map(rekeyProposal),
-        ...data.newItems.map(rekeyProposal),
-      ];
-
-      setReview((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          sources: [...getReviewSources(prev), newSource],
-        };
-      });
-
-      setPendingFollowup({
-        sourceId: newSourceId,
-        sourceLabel: newSourceLabel,
-        proposals,
-        droppedCount: data.droppedCount ?? 0,
-        partial: Boolean(data.partial),
-        partialReason: data.partialReason,
-        conflicts: Array.isArray(data.conflicts) ? data.conflicts : [],
-      });
-
-      setComposerOpen(false);
-      setComposerText('');
-      setComposerError(null);
-      setRailTab('notes');
-      setAnnouncement(
-        proposals.length > 0
-          ? `${proposals.length} suggested ${proposals.length === 1 ? 'change' : 'changes'} from ${newSourceLabel}`
-          : `${newSourceLabel} added. No new changes suggested.`
-      );
-      requestAnimationFrame(() => {
-        notesAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      });
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        return;
-      }
-      setComposerError({
-        message: formatApiErrorMessage(
-          'Network error while reading the reply. Check your connection and try again.',
-          'E-NET'
-        ),
-        canRetry: true,
-      });
-    } finally {
-      if (followupAbortRef.current === controller) {
-        followupAbortRef.current = null;
-      }
-      setComposerLoading(false);
-    }
-  };
+    },
+    [composerLoading]
+  );
 
   const applyProposalToItems = (
     currentItems: ReviewItem[],
@@ -750,13 +918,13 @@ export default function App() {
     return [...currentItems, newItem];
   };
 
-  const scheduleApprovalUndo = (snapshot: ApprovalUndoSnapshot) => {
+  const scheduleApprovalUndo = useCallback((snapshot: ApprovalUndoSnapshot) => {
     if (approvalUndoTimerRef.current !== null) window.clearTimeout(approvalUndoTimerRef.current);
     setApprovalUndo(snapshot);
     approvalUndoTimerRef.current = window.setTimeout(() => {
       setApprovalUndo(null);
     }, 6000);
-  };
+  }, []);
 
   const mergeApprovedFollowupConflicts = (
     currentReview: ReviewResult,
@@ -793,8 +961,6 @@ export default function App() {
       });
     }
 
-    // If an approved follow-up update settled a topic that already has an open conflict,
-    // offer a one-click "Close this conflict" suggestion.
     let suggestedClose: { conflictId: string; label: string } | null = null;
     for (const p of approvedProposals) {
       if (p.kind === 'update' && p.toStatus === 'confirmed') {
@@ -809,68 +975,79 @@ export default function App() {
     return { nextConflicts, addedQuestions, suggestedClose };
   };
 
-  const handleApproveProposal = (proposal: FollowupProposal) => {
-    if (!review || !pendingFollowup) return;
-    const snapshot: ApprovalUndoSnapshot = {
-      label: `Approved: ${proposal.label}`,
-      review,
-      checklist,
-      pendingFollowup,
-    };
-    const nextItems = sortReviewItems(applyProposalToItems(review.items, proposal, Date.now()));
-    const remaining = pendingFollowup.proposals.filter((p) => p.id !== proposal.id);
-    const { nextConflicts, addedQuestions, suggestedClose } = mergeApprovedFollowupConflicts(
-      review,
-      [proposal],
-      pendingFollowup.conflicts,
-      pendingFollowup.sourceLabel
-    );
+  const handleApproveProposal = useCallback(
+    (proposal: FollowupProposal) => {
+      const currentReview = reviewRef.current;
+      const currentPending = pendingFollowupRef.current;
+      if (!currentReview || !currentPending) return;
+      const snapshot: ApprovalUndoSnapshot = {
+        label: `Approved: ${proposal.label}`,
+        review: currentReview,
+        checklist: checklistRef.current,
+        pendingFollowup: currentPending,
+      };
+      const nextItems = sortReviewItems(
+        applyProposalToItems(currentReview.items, proposal, Date.now())
+      );
+      const remaining = currentPending.proposals.filter((p) => p.id !== proposal.id);
+      const { nextConflicts, addedQuestions, suggestedClose } = mergeApprovedFollowupConflicts(
+        currentReview,
+        [proposal],
+        currentPending.conflicts,
+        currentPending.sourceLabel
+      );
 
-    setReview({ ...review, items: nextItems, conflicts: nextConflicts });
-    if (addedQuestions.length > 0) {
-      setAskQuestions((prev) => {
-        const ids = new Set(prev.map((q) => q.id));
-        return [...addedQuestions.filter((q) => !ids.has(q.id)), ...prev];
-      });
-    }
-    if (suggestedClose) {
-      setCloseConflictSuggestion(suggestedClose);
-    }
-    setChecklist((prev) => syncChecklistWithItems(prev, nextItems));
-    setPendingFollowup(remaining.length > 0 ? { ...pendingFollowup, proposals: remaining } : null);
-    scheduleApprovalUndo(snapshot);
-    setAnnouncement(`Approved change: ${proposal.label}. Undo available for 6 seconds.`);
-  };
+      setReview({ ...currentReview, items: nextItems, conflicts: nextConflicts });
+      if (addedQuestions.length > 0) {
+        setAskQuestions((prev) => {
+          const ids = new Set(prev.map((q) => q.id));
+          return [...addedQuestions.filter((q) => !ids.has(q.id)), ...prev];
+        });
+      }
+      if (suggestedClose) {
+        setCloseConflictSuggestion(suggestedClose);
+      }
+      setChecklist((prev) => syncChecklistWithItems(prev, nextItems));
+      setPendingFollowup(remaining.length > 0 ? { ...currentPending, proposals: remaining } : null);
+      scheduleApprovalUndo(snapshot);
+      setAnnouncement(`Approved change: ${proposal.label}. Undo available for 6 seconds.`);
+    },
+    [scheduleApprovalUndo]
+  );
 
-  const handleSkipProposal = (proposalId: string) => {
-    if (!pendingFollowup) return;
-    const remaining = pendingFollowup.proposals.filter((p) => p.id !== proposalId);
-    setPendingFollowup(remaining.length > 0 ? { ...pendingFollowup, proposals: remaining } : null);
-  };
+  const handleSkipProposal = useCallback((proposalId: string) => {
+    setPendingFollowup((prev) => {
+      if (!prev) return null;
+      const remaining = prev.proposals.filter((p) => p.id !== proposalId);
+      return remaining.length > 0 ? { ...prev, proposals: remaining } : null;
+    });
+  }, []);
 
-  const handleApproveAllProposals = () => {
-    if (!review || !pendingFollowup || pendingFollowup.proposals.length === 0) return;
-    const count = pendingFollowup.proposals.length;
+  const handleApproveAllProposals = useCallback(() => {
+    const currentReview = reviewRef.current;
+    const currentPending = pendingFollowupRef.current;
+    if (!currentReview || !currentPending || currentPending.proposals.length === 0) return;
+    const count = currentPending.proposals.length;
     const snapshot: ApprovalUndoSnapshot = {
       label: `Approved ${count} ${count === 1 ? 'change' : 'changes'}.`,
-      review,
-      checklist,
-      pendingFollowup,
+      review: currentReview,
+      checklist: checklistRef.current,
+      pendingFollowup: currentPending,
     };
     const now = Date.now();
-    let nextItems = review.items;
-    pendingFollowup.proposals.forEach((proposal, idx) => {
+    let nextItems = currentReview.items;
+    currentPending.proposals.forEach((proposal, idx) => {
       nextItems = applyProposalToItems(nextItems, proposal, now + idx);
     });
     const sorted = sortReviewItems(nextItems);
     const { nextConflicts, addedQuestions, suggestedClose } = mergeApprovedFollowupConflicts(
-      review,
-      pendingFollowup.proposals,
-      pendingFollowup.conflicts,
-      pendingFollowup.sourceLabel
+      currentReview,
+      currentPending.proposals,
+      currentPending.conflicts,
+      currentPending.sourceLabel
     );
 
-    setReview({ ...review, items: sorted, conflicts: nextConflicts });
+    setReview({ ...currentReview, items: sorted, conflicts: nextConflicts });
     if (addedQuestions.length > 0) {
       setAskQuestions((prev) => {
         const ids = new Set(prev.map((q) => q.id));
@@ -884,70 +1061,70 @@ export default function App() {
     setPendingFollowup(null);
     scheduleApprovalUndo(snapshot);
     setAnnouncement(`Approved ${count} changes. Undo available for 6 seconds.`);
-  };
+  }, [scheduleApprovalUndo]);
 
-  const handleUndoApproval = () => {
-    if (!approvalUndo) return;
-    if (approvalUndoTimerRef.current !== null) window.clearTimeout(approvalUndoTimerRef.current);
-    setReview(approvalUndo.review);
-    setChecklist(approvalUndo.checklist);
-    setPendingFollowup(approvalUndo.pendingFollowup);
-    setApprovalUndo(null);
-    setAnnouncement('Undid last approved change.');
-  };
+  const handleUndoApproval = useCallback(() => {
+    setApprovalUndo((prev) => {
+      if (!prev) return null;
+      if (approvalUndoTimerRef.current !== null) window.clearTimeout(approvalUndoTimerRef.current);
+      setReview(prev.review);
+      setChecklist(prev.checklist);
+      setPendingFollowup(prev.pendingFollowup);
+      setAnnouncement('Undid last approved change.');
+      return null;
+    });
+  }, []);
 
-  const handleSelectTopic = (topic: DecisionTopic) => {
+  const handleSelectTopic = useCallback((topic: DecisionTopic) => {
     setFilter((prev) =>
-      prev.kind === 'topic' && prev.topic === topic
-        ? { kind: 'all' }
-        : { kind: 'topic', topic }
+      prev.kind === 'topic' && prev.topic === topic ? { kind: 'all' } : { kind: 'topic', topic }
     );
     setRailTab('notes');
     notesAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  };
+  }, []);
 
-  const handleCreateUserAnnotation = (
-    start: number,
-    end: number,
-    status: 'confirmed' | 'unclear',
-    sourceId = 'request'
-  ) => {
-    if (!review) return;
-    const sources = getReviewSources(review);
-    const targetSource = sources.find((s) => s.id === sourceId) ?? sources[0];
-    const baseItem = createUserItem({
-      requestText: targetSource.text,
-      start,
-      end,
-      status,
-    });
-    const newItem: ReviewItem = {
-      ...baseItem,
-      sourceId: targetSource.id,
-      history: [
-        {
-          at: Date.now(),
-          from: null,
-          to: status,
-          sourceId: targetSource.id,
-          quote: baseItem.quote,
-          by: 'user',
-        },
-      ],
-    };
-    const nextItems = sortReviewItems([...review.items, newItem]);
-    setReview({ ...review, items: nextItems });
-    setChecklist((prev) => syncChecklistWithItems(prev, nextItems));
-    setActiveItemId(newItem.id);
-    setFilter({ kind: 'all' });
-    setAnnouncement(`Added ${status} note: ${humanizeNoteLabel(newItem)}`);
-  };
+  const handleCreateUserAnnotation = useCallback(
+    (start: number, end: number, status: 'confirmed' | 'unclear', sourceId = 'request') => {
+      const current = reviewRef.current;
+      if (!current) return;
+      const sources = getReviewSources(current);
+      const targetSource = sources.find((s) => s.id === sourceId) ?? sources[0];
+      const baseItem = createUserItem({
+        requestText: targetSource.text,
+        start,
+        end,
+        status,
+      });
+      const newItem: ReviewItem = {
+        ...baseItem,
+        sourceId: targetSource.id,
+        history: [
+          {
+            at: Date.now(),
+            from: null,
+            to: status,
+            sourceId: targetSource.id,
+            quote: baseItem.quote,
+            by: 'user',
+          },
+        ],
+      };
+      const nextItems = sortReviewItems([...current.items, newItem]);
+      setReview({ ...current, items: nextItems });
+      setChecklist((prev) => syncChecklistWithItems(prev, nextItems));
+      setActiveItemId(newItem.id);
+      setFilter({ kind: 'all' });
+      setAnnouncement(`Added ${status} note: ${humanizeNoteLabel(newItem)}`);
+    },
+    []
+  );
 
-  const handleChangeStatus = (itemId: string, nextStatus: ItemStatus) => {
-    if (!review) return;
+  const handleChangeStatus = useCallback((itemId: string, nextStatus: ItemStatus) => {
+    const current = reviewRef.current;
+    if (!current) return;
     const now = Date.now();
     const updated = sortReviewItems(
-      review.items.map((item) => {
+      current.items.map((item) => {
         if (item.id !== itemId) return item;
         const reason =
           nextStatus === 'unclear' && !item.reason
@@ -975,29 +1152,32 @@ export default function App() {
         };
       })
     );
-    setReview({ ...review, items: updated });
+    setReview({ ...current, items: updated });
     setChecklist((prev) => syncChecklistWithItems(prev, updated));
-  };
+  }, []);
 
-  const handleUpdateLabel = (itemId: string, nextLabel: string) => {
-    if (!review) return;
-    const updated = review.items.map((item) =>
-      item.id === itemId ? { ...item, label: nextLabel, edited: true } : item
-    );
-    setReview({ ...review, items: updated });
-    setChecklist((prev) => syncChecklistWithItems(prev, updated));
-  };
+  const handleUpdateLabel = useCallback((itemId: string, nextLabel: string) => {
+    setReview((prev) => {
+      if (!prev) return prev;
+      const updated = prev.items.map((item) =>
+        item.id === itemId ? { ...item, label: nextLabel, edited: true } : item
+      );
+      setChecklist((prevList) => syncChecklistWithItems(prevList, updated));
+      return { ...prev, items: updated };
+    });
+  }, []);
 
-  const handleRemoveItem = (itemId: string) => {
-    if (!review) return;
-    const idx = review.items.findIndex((i) => i.id === itemId);
+  const handleRemoveItem = useCallback((itemId: string) => {
+    const current = reviewRef.current;
+    if (!current) return;
+    const idx = current.items.findIndex((i) => i.id === itemId);
     if (idx < 0) return;
-    const removed = review.items[idx];
-    const updated = review.items.filter((item) => item.id !== itemId);
-    setReview({ ...review, items: updated });
+    const removed = current.items[idx];
+    const updated = current.items.filter((item) => item.id !== itemId);
+    setReview({ ...current, items: updated });
     setChecklist((prev) => syncChecklistWithItems(prev, updated));
-    if (activeItemId === itemId) setActiveItemId(null);
-    if (hoveredItemId === itemId) setHoveredItemId(null);
+    setActiveItemId((prev) => (prev === itemId ? null : prev));
+    setHoveredItemId((prev) => (prev === itemId ? null : prev));
 
     if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current);
     setRemovedUndo({ item: removed, index: idx });
@@ -1005,45 +1185,49 @@ export default function App() {
       setRemovedUndo(null);
     }, 6000);
     setAnnouncement(`Removed ${humanizeNoteLabel(removed)}. Undo available for 6 seconds.`);
-  };
+  }, []);
 
-  const handleUndoRemove = () => {
-    if (!review || !removedUndo) return;
-    if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current);
-    const nextItems = [...review.items];
-    const insertAt = Math.min(removedUndo.index, nextItems.length);
-    nextItems.splice(insertAt, 0, removedUndo.item);
-    setReview({ ...review, items: nextItems });
-    setChecklist((prev) => syncChecklistWithItems(prev, nextItems));
-    setActiveItemId(removedUndo.item.id);
-    setRemovedUndo(null);
-  };
+  const handleUndoRemove = useCallback(() => {
+    const current = reviewRef.current;
+    if (!current) return;
+    setRemovedUndo((prevUndo) => {
+      if (!prevUndo) return null;
+      if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current);
+      const nextItems = [...current.items];
+      const insertAt = Math.min(prevUndo.index, nextItems.length);
+      nextItems.splice(insertAt, 0, prevUndo.item);
+      setReview({ ...current, items: nextItems });
+      setChecklist((prev) => syncChecklistWithItems(prev, nextItems));
+      setActiveItemId(prevUndo.item.id);
+      return null;
+    });
+  }, []);
 
-  const handleEditBriefField = (key: BriefFieldKey, value: string) => {
+  const handleEditBriefField = useCallback((key: BriefFieldKey, value: string) => {
     setBriefOverrides((prev) => ({ ...prev, [key]: value }));
-  };
+  }, []);
 
-  const handleResetBriefField = (key: BriefFieldKey) => {
+  const handleResetBriefField = useCallback((key: BriefFieldKey) => {
     setBriefOverrides((prev) => {
       const next = { ...prev };
       delete next[key];
       return next;
     });
-  };
+  }, []);
 
-  const handleToggleChecklist = (id: string) => {
+  const handleToggleChecklist = useCallback((id: string) => {
     setChecklist((prev) =>
       prev.map((row) => (row.id === id ? { ...row, checked: !row.checked } : row))
     );
-  };
+  }, []);
 
-  const handleUpdateChecklistText = (id: string, textValue: string) => {
+  const handleUpdateChecklistText = useCallback((id: string, textValue: string) => {
     setChecklist((prev) =>
       prev.map((row) => (row.id === id ? { ...row, text: textValue, edited: true } : row))
     );
-  };
+  }, []);
 
-  const handleAddChecklistItem = (textValue: string) => {
+  const handleAddChecklistItem = useCallback((textValue: string) => {
     setChecklist((prev) => [
       ...prev,
       {
@@ -1054,55 +1238,53 @@ export default function App() {
         edited: true,
       },
     ]);
-  };
+  }, []);
 
-  const handleRemoveChecklistItem = (id: string) => {
+  const handleRemoveChecklistItem = useCallback((id: string) => {
     setChecklist((prev) => prev.filter((row) => row.id !== id));
-  };
+  }, []);
 
-  const handleToggleAskQuestion = (id: string) => {
+  const handleToggleAskQuestion = useCallback((id: string) => {
     setAskQuestions((prev) =>
       prev.map((q) => (q.id === id ? { ...q, selected: !q.selected } : q))
     );
-  };
+  }, []);
 
-  const handleUpdateAskQuestionText = (id: string, textValue: string) => {
+  const handleUpdateAskQuestionText = useCallback((id: string, textValue: string) => {
     setAskQuestions((prev) =>
       prev.map((q) => (q.id === id ? { ...q, text: textValue, edited: true } : q))
     );
-  };
+  }, []);
 
-  const handleResolveConflict = (conflictId: string) => {
-    if (!review) return;
-    const target = (review.conflicts ?? []).find((c) => c.id === conflictId);
+  const handleResolveConflict = useCallback((conflictId: string) => {
+    const current = reviewRef.current;
+    if (!current) return;
+    const target = (current.conflicts ?? []).find((c) => c.id === conflictId);
     if (!target) return;
-    const nextConflicts = (review.conflicts ?? []).map((c) =>
+    const nextConflicts = (current.conflicts ?? []).map((c) =>
       c.id === conflictId ? { ...c, status: 'resolved' as const } : c
     );
-    const nextItems = review.items.map((item) =>
+    const nextItems = current.items.map((item) =>
       item.conflictId === conflictId ? { ...item, resolvedByUser: true } : item
     );
-    setReview({ ...review, conflicts: nextConflicts, items: nextItems });
+    setReview({ ...current, conflicts: nextConflicts, items: nextItems });
     setAskQuestions((prev) => prev.filter((q) => q.id !== target.questionId));
-    if (closeConflictSuggestion?.conflictId === conflictId) {
-      setCloseConflictSuggestion(null);
-    }
-    if (activeConflictId === conflictId) {
-      setActiveConflictId(null);
-    }
+    setCloseConflictSuggestion((prev) => (prev?.conflictId === conflictId ? null : prev));
+    setActiveConflictId((prev) => (prev === conflictId ? null : prev));
     setAnnouncement('Conflict marked as resolved.');
-  };
+  }, []);
 
-  const handleDismissConflict = (conflictId: string) => {
-    if (!review) return;
-    const target = (review.conflicts ?? []).find((c) => c.id === conflictId);
+  const handleDismissConflict = useCallback((conflictId: string) => {
+    const current = reviewRef.current;
+    if (!current) return;
+    const target = (current.conflicts ?? []).find((c) => c.id === conflictId);
     if (!target) return;
     const prevMap = target.previousItemStatuses ?? {};
-    const nextConflicts = (review.conflicts ?? []).map((c) =>
+    const nextConflicts = (current.conflicts ?? []).map((c) =>
       c.id === conflictId ? { ...c, status: 'dismissed' as const } : c
     );
     const nextItems = sortReviewItems(
-      review.items.map((item) => {
+      current.items.map((item) => {
         if (item.conflictId !== conflictId && !(item.id in prevMap)) return item;
         const restoredStatus = prevMap[item.id] ?? item.status;
         return {
@@ -1118,200 +1300,205 @@ export default function App() {
         };
       })
     );
-    setReview({ ...review, conflicts: nextConflicts, items: nextItems });
+    setReview({ ...current, conflicts: nextConflicts, items: nextItems });
     setChecklist((prev) => syncChecklistWithItems(prev, nextItems));
     setAskQuestions((prev) => prev.filter((q) => q.id !== target.questionId));
-    if (closeConflictSuggestion?.conflictId === conflictId) {
-      setCloseConflictSuggestion(null);
-    }
-    if (activeConflictId === conflictId) {
-      setActiveConflictId(null);
-    }
+    setCloseConflictSuggestion((prev) => (prev?.conflictId === conflictId ? null : prev));
+    setActiveConflictId((prev) => (prev === conflictId ? null : prev));
     setAnnouncement('Conflict dismissed and previous statuses restored.');
-  };
+  }, []);
 
-  const handleLockScope = (options: {
-    includeWording: boolean;
-    format: MessageFormat;
-    includePending: boolean;
-  }) => {
-    if (!review) return;
-    const nextScope = createNextScopeVersion({
-      existingScope: review.scope,
-      items: review.items,
-      conflicts: review.conflicts,
-      includeWording: options.includeWording,
-      format: options.format,
-      includePending: options.includePending,
+  const handleLockScope = useCallback(
+    (options: { includeWording: boolean; format: MessageFormat; includePending: boolean }) => {
+      const current = reviewRef.current;
+      if (!current) return;
+      const nextScope = createNextScopeVersion({
+        existingScope: current.scope,
+        items: current.items,
+        conflicts: current.conflicts,
+        includeWording: options.includeWording,
+        format: options.format,
+        includePending: options.includePending,
+      });
+      if (!nextScope) return;
+      setReview({ ...current, scope: nextScope });
+      const latest = getLatestScopeVersion(nextScope);
+      if (latest) {
+        setAnnouncement(`Scope v${latest.version} locked.`);
+      }
+    },
+    []
+  );
+
+  const handleToggleClientConfirmed = useCallback((version: number, confirmed: boolean) => {
+    setReview((prev) => {
+      if (!prev || !prev.scope) return prev;
+      const nextVersions = prev.scope.versions.map((ver) =>
+        ver.version === version ? { ...ver, clientConfirmedAt: confirmed ? Date.now() : null } : ver
+      );
+      return {
+        ...prev,
+        scope: {
+          ...prev.scope,
+          versions: nextVersions,
+        },
+      };
     });
-    if (!nextScope) return;
-    setReview({ ...review, scope: nextScope });
-    const latest = getLatestScopeVersion(nextScope);
-    if (latest) {
-      setAnnouncement(`Scope v${latest.version} locked.`);
-    }
-  };
+  }, []);
 
-  const handleToggleClientConfirmed = (version: number, confirmed: boolean) => {
-    if (!review || !review.scope) return;
-    const nextVersions = review.scope.versions.map((ver) =>
-      ver.version === version
-        ? { ...ver, clientConfirmedAt: confirmed ? Date.now() : null }
-        : ver
-    );
-    setReview({
-      ...review,
-      scope: {
-        ...review.scope,
-        versions: nextVersions,
-      },
-    });
-  };
-
-  const handleCheckScope = async () => {
-    if (!review || scopeCheckLoading) return;
-    const latest = getLatestScopeVersion(review.scope);
-    if (!latest) {
-      setScopeCheckError({
-        message: 'Lock the scope first. Then you can check any new request against it.',
-      });
-      return;
-    }
-
-    const candidate = scopeCheckText.trim();
-    if (!candidate) {
-      setScopeCheckError({
-        message: 'Paste a message from the client before checking against scope.',
-      });
-      return;
-    }
-    if (candidate.length > MAX_SCOPE_CHECK_CHARS) {
-      setScopeCheckError({
-        message: `Shorten the message to ${MAX_SCOPE_CHECK_CHARS.toLocaleString('en-US')} characters or fewer.`,
-      });
-      return;
-    }
-
-    scopeCheckAbortRef.current?.abort();
-    const controller = new AbortController();
-    scopeCheckAbortRef.current = controller;
-
-    setScopeCheckError(null);
-    setScopeCheckLoading(true);
-    setAnnouncement('Checking message against locked scope');
-
-    try {
-      const response = await fetch('/api/scope-check', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          newText: candidate,
-          lockedItems: latest.items.map((item) => ({
-            id: item.id,
-            label: item.label,
-            topic: item.topic,
-            quote: item.quote,
-          })),
-        }),
-      });
-
-      const parsed = await parseJsonResponse<ScopeCheckResponse>(response);
-      if (!response.ok) {
-        const message = buildHttpErrorMessage({
-          status: response.status,
-          payload: parsed.ok ? parsed.data : null,
-          response,
-          baseMessage: 'Could not check this message against scope right now. Please try again.',
-        });
+  const handleCheckScope = useCallback(
+    async (rawCandidateText: string) => {
+      const current = reviewRef.current;
+      if (!current || scopeCheckLoading) return;
+      const latest = getLatestScopeVersion(current.scope);
+      if (!latest) {
         setScopeCheckError({
-          message,
-          canRetry: response.status >= 429 || response.status >= 500,
+          message: 'Lock the scope first. Then you can check any new request against it.',
         });
         return;
       }
 
-      if (!parsed.ok || !Array.isArray(parsed.data.items)) {
+      const candidate = rawCandidateText.trim();
+      if (!candidate) {
+        setScopeCheckError({
+          message: 'Paste a message from the client before checking against scope.',
+        });
+        return;
+      }
+      if (candidate.length > MAX_SCOPE_CHECK_CHARS) {
+        setScopeCheckError({
+          message: `Shorten the message to ${MAX_SCOPE_CHECK_CHARS.toLocaleString('en-US')} characters or fewer.`,
+        });
+        return;
+      }
+
+      scopeCheckAbortRef.current?.abort();
+      const controller = new AbortController();
+      scopeCheckAbortRef.current = controller;
+
+      setScopeCheckError(null);
+      setScopeCheckLoading(true);
+      setAnnouncement('Checking message against locked scope');
+
+      try {
+        const response = await fetch('/api/scope-check', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            newText: candidate,
+            lockedItems: latest.items.map((item) => ({
+              id: item.id,
+              label: item.label,
+              topic: item.topic,
+              quote: item.quote,
+            })),
+          }),
+        });
+
+        const parsed = await parseJsonResponse<ScopeCheckResponse>(response);
+        if (!response.ok) {
+          const message = buildHttpErrorMessage({
+            status: response.status,
+            payload: parsed.ok ? parsed.data : null,
+            response,
+            baseMessage:
+              'Could not check this message against scope right now. Please try again.',
+          });
+          setScopeCheckError({
+            message,
+            canRetry: response.status >= 429 || response.status >= 500,
+          });
+          return;
+        }
+
+        if (!parsed.ok || !Array.isArray(parsed.data.items)) {
+          setScopeCheckError({
+            message: formatApiErrorMessage(
+              'Could not check this message against scope right now. Please try again.',
+              'E-BAD',
+              response.headers.get('x-request-id')
+            ),
+            canRetry: true,
+          });
+          return;
+        }
+
+        const data = parsed.data;
+        setLastScopeCheck({
+          newText: candidate,
+          version: latest.version,
+          checkedAt: Date.now(),
+          items: Array.isArray(data.items) ? data.items : [],
+          leftOutIds: [],
+          partial: Boolean(data.partial),
+          partialReason: data.partialReason,
+        });
+        setAnnouncement(
+          data.items.length > 0
+            ? `Found ${data.items.length} ${data.items.length === 1 ? 'ask' : 'asks'} checked against Scope v${latest.version}.`
+            : 'No asks found in this message.'
+        );
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
         setScopeCheckError({
           message: formatApiErrorMessage(
-            'Could not check this message against scope right now. Please try again.',
-            'E-BAD',
-            response.headers.get('x-request-id')
+            'Network error while checking against scope. Check your connection and try again.',
+            'E-NET'
           ),
           canRetry: true,
         });
-        return;
+      } finally {
+        if (scopeCheckAbortRef.current === controller) {
+          scopeCheckAbortRef.current = null;
+        }
+        setScopeCheckLoading(false);
       }
+    },
+    [scopeCheckLoading]
+  );
 
-      const data = parsed.data;
-      setLastScopeCheck({
-        newText: candidate,
-        version: latest.version,
-        checkedAt: Date.now(),
-        items: Array.isArray(data.items) ? data.items : [],
-        leftOutIds: [],
-        partial: Boolean(data.partial),
-        partialReason: data.partialReason,
-      });
-      setAnnouncement(
-        data.items.length > 0
-          ? `Found ${data.items.length} ${data.items.length === 1 ? 'ask' : 'asks'} checked against Scope v${latest.version}.`
-          : 'No asks found in this message.'
-      );
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      setScopeCheckError({
-        message: formatApiErrorMessage(
-          'Network error while checking against scope. Check your connection and try again.',
-          'E-NET'
-        ),
-        canRetry: true,
-      });
-    } finally {
-      if (scopeCheckAbortRef.current === controller) {
-        scopeCheckAbortRef.current = null;
+  const handleAddPendingScopeItem = useCallback((item: ScopeCheckItem, sourceText: string) => {
+    setReview((prev) => {
+      if (!prev) return prev;
+      const scope = prev.scope ?? emptyReviewScope();
+      if (scope.pending.some((p) => p.label.toLowerCase() === item.ask.toLowerCase())) {
+        return prev;
       }
-      setScopeCheckLoading(false);
-    }
-  };
-
-  const handleAddPendingScopeItem = (item: ScopeCheckItem, sourceText: string) => {
-    if (!review) return;
-    const scope = review.scope ?? emptyReviewScope();
-    if (scope.pending.some((p) => p.label.toLowerCase() === item.ask.toLowerCase())) {
-      return;
-    }
-    setReview({
-      ...review,
-      scope: {
-        ...scope,
-        pending: [
-          ...scope.pending,
-          {
-            label: item.ask,
-            topic: item.topic,
-            quote: item.quote,
-            sourceText,
-          },
-        ],
-      },
+      return {
+        ...prev,
+        scope: {
+          ...scope,
+          pending: [
+            ...scope.pending,
+            {
+              label: item.ask,
+              topic: item.topic,
+              quote: item.quote,
+              sourceText,
+            },
+          ],
+        },
+      };
     });
-  };
+  }, []);
 
-  const handleRemovePendingScopeItem = (label: string) => {
-    if (!review || !review.scope) return;
-    setReview({
-      ...review,
-      scope: {
-        ...review.scope,
-        pending: review.scope.pending.filter(
-          (p) => p.label.toLowerCase() !== label.toLowerCase()
-        ),
-      },
+  const handleRemovePendingScopeItem = useCallback((label: string) => {
+    setReview((prev) => {
+      if (!prev || !prev.scope) return prev;
+      return {
+        ...prev,
+        scope: {
+          ...prev.scope,
+          pending: prev.scope.pending.filter(
+            (p) => p.label.toLowerCase() !== label.toLowerCase()
+          ),
+        },
+      };
     });
-  };
+  }, []);
 
-  const handleToggleLeftOutScopeCheck = (itemId: string) => {
+  const handleToggleLeftOutScopeCheck = useCallback((itemId: string) => {
     setLastScopeCheck((prev) => {
       if (!prev) return prev;
       const set = new Set(prev.leftOutIds);
@@ -1319,44 +1506,60 @@ export default function App() {
       else set.add(itemId);
       return { ...prev, leftOutIds: Array.from(set) };
     });
-  };
+  }, []);
 
-  const openConflictCount = useMemo(
-    () => (review?.conflicts ?? []).filter((c) => c.status === 'open').length,
-    [review]
-  );
+  const handleDismissPendingFollowup = useCallback(() => {
+    setPendingFollowup(null);
+  }, []);
 
-  const decisions = useMemo(
-    () => (review ? computeTopicDecisions(review.items, review.conflicts) : []),
-    [review]
-  );
-  const verdict = useMemo(
-    () => (review ? computeVerdict(decisions, openConflictCount) : null),
-    [review, decisions, openConflictCount]
-  );
-
-  const matchingItemIds = useMemo(() => {
-    if (!review || filter.kind === 'all') return null;
-    return new Set(filterNoteItems(review.items, filter).map((i) => i.id));
-  }, [review, filter]);
-
-  const openQuestionCount = useMemo(() => {
-    if (!review) return 0;
-    return askQuestions.filter((q) => !isQuestionResolved(q, review.items)).length;
-  }, [review, askQuestions]);
-
-  const reviewSources = useMemo(
-    () => (review ? getReviewSources(review) : []),
-    [review]
-  );
-  const replySources = useMemo(
-    () => reviewSources.filter((s) => s.kind === 'reply'),
-    [reviewSources]
-  );
-  const latestReplyLabel =
-    replySources.length > 0 ? replySources[replySources.length - 1].label : null;
+  const handleDismissCloseConflictSuggestion = useCallback(() => {
+    setCloseConflictSuggestion(null);
+  }, []);
 
   const showWorkspaceShell = view === 'loading' || (view === 'workspace' && review !== null);
+  const isOrganizersPage = route === 'organizers';
+  const isToolPage = route === 'tool';
+
+  // Defer LandingSections + WebGL shader chunk fetch until right after first paint of IntakeView.
+  useEffect(() => {
+    if (!isToolPage || showWorkspaceShell) return;
+    let cancelled = false;
+    const scheduleIdle = (cb: () => void) => {
+      const win = window as Window & {
+        requestIdleCallback?: (fn: () => void, opts?: { timeout: number }) => number;
+        cancelIdleCallback?: (id: number) => void;
+      };
+      if (typeof win.requestIdleCallback === 'function') {
+        const id = win.requestIdleCallback(cb, { timeout: 250 });
+        return () => win.cancelIdleCallback?.(id);
+      }
+      const id = window.setTimeout(cb, 16);
+      return () => window.clearTimeout(id);
+    };
+    const cancel = scheduleIdle(() => {
+      if (cancelled) return;
+      void loadLandingSections();
+      setShaderReady(true);
+    });
+    return () => {
+      cancelled = true;
+      cancel();
+    };
+  }, [isToolPage, showWorkspaceShell]);
+
+  // If landing loaded directly with a section hash (e.g. /#how-it-works), scroll once LandingSections mounts.
+  useEffect(() => {
+    if (!isToolPage || showWorkspaceShell) return;
+    const rawHash = window.location.hash.replace(/^#/, '');
+    if (!rawHash || rawHash === 'hero-intake') return;
+    const scrollToHash = () => scrollToSectionId(rawHash);
+    if (document.getElementById(rawHash)) {
+      scrollToHash();
+      return;
+    }
+    window.addEventListener('briefready:landing-mounted', scrollToHash, { once: true });
+    return () => window.removeEventListener('briefready:landing-mounted', scrollToHash);
+  }, [isToolPage, showWorkspaceShell]);
 
   // Track when the hero leaves the viewport so Header fades in the "Try it" pill.
   useEffect(() => {
@@ -1529,7 +1732,12 @@ export default function App() {
   const handleNavigateHomeFromOrganizers = useCallback(
     (
       sourceEl?: HTMLElement | null,
-      targetSection?: 'hero-intake' | 'how-it-works' | 'what-you-get' | 'after-the-first-reply' | 'trust'
+      targetSection?:
+        | 'hero-intake'
+        | 'how-it-works'
+        | 'what-you-get'
+        | 'after-the-first-reply'
+        | 'trust'
     ) => {
       if (targetSection === 'hero-intake') {
         savedToolScrollYRef.current = 0;
@@ -1599,13 +1807,10 @@ export default function App() {
     [navigateRoute, route, showWorkspaceShell]
   );
 
-  const isOrganizersPage = route === 'organizers';
-  const isToolPage = route === 'tool';
-
   return (
     <div id="app-shell" className="min-h-screen flex flex-col bg-canvas text-ink">
       <div id="top" className="relative min-h-screen flex flex-col bg-canvas text-ink">
-        {isToolPage && !showWorkspaceShell && (
+        {shaderReady && isToolPage && !showWorkspaceShell && (
           <Suspense fallback={null}>
             <HomeShaderBackground theme={theme} />
           </Suspense>
@@ -1614,349 +1819,203 @@ export default function App() {
           {announcement}
         </div>
 
-      <Header
-        showNewRequest={isToolPage && view === 'workspace'}
-        onNewRequest={handleNewRequest}
-        onOpenHowItDecides={() => setHowOpen(true)}
-        onOpenFollowupComposer={handleOpenReplyComposer}
-        onOpenConflicts={handleOpenConflictsNav}
-        onOpenScope={handleOpenScopeNav}
-        theme={theme}
-        onToggleTheme={handleToggleTheme}
-        scrolled={scrolled}
-        showTryIt={isToolPage && !showWorkspaceShell && heroExited}
-        onTryIt={scrollToTopAndFocusInput}
-        isOrganizersPage={isOrganizersPage}
-        activeRoute={route}
-        onNavigateRoute={handleNavigatePage}
-        onToggleOrganizers={handleToggleOrganizers}
-        onNavigateHomeFromOrganizers={handleNavigateHomeFromOrganizers}
-        organizersBtnRef={organizersBtnRef}
-      />
-
-      {route !== 'tool' ? (
-        <Suspense
-          fallback={
-            <div className="min-h-screen flex items-center justify-center bg-canvas text-ink-3 text-sm pt-[88px]">
-              Loading...
-            </div>
-          }
-        >
-          {route === 'organizers' ? (
-            <Organizers
-              onTryTool={handleTryToolFromOrganizers}
-              onNavigate={handleNavigatePage}
-              onOpenHowItDecides={() => setHowOpen(true)}
-              theme={theme}
-              onToggleTheme={handleToggleTheme}
-            />
-          ) : route === 'about' ? (
-            <About
-              onNavigate={handleNavigatePage}
-              onOpenHowItDecides={() => setHowOpen(true)}
-              theme={theme}
-              onToggleTheme={handleToggleTheme}
-            />
-          ) : route === 'contact' ? (
-            <Contact
-              onNavigate={handleNavigatePage}
-              onOpenHowItDecides={() => setHowOpen(true)}
-              theme={theme}
-              onToggleTheme={handleToggleTheme}
-            />
-          ) : route === 'privacy' ? (
-            <Privacy
-              onNavigate={handleNavigatePage}
-              onOpenHowItDecides={() => setHowOpen(true)}
-              theme={theme}
-              onToggleTheme={handleToggleTheme}
-            />
-          ) : route === 'terms' ? (
-            <Terms
-              onNavigate={handleNavigatePage}
-              onOpenHowItDecides={() => setHowOpen(true)}
-              theme={theme}
-              onToggleTheme={handleToggleTheme}
-            />
-          ) : (
-            <NotFound
-              onNavigate={handleNavigatePage}
-              onOpenHowItDecides={() => setHowOpen(true)}
-              theme={theme}
-              onToggleTheme={handleToggleTheme}
-            />
-          )}
-        </Suspense>
-      ) : (
-      <>
-      <main className="relative flex-1 w-full pt-[88px]" aria-busy={view === 'loading'}>
-        {!showWorkspaceShell ? (
-          <>
-            <IntakeView
-              text={text}
-              onTextChange={(value) => {
-                setText(value);
-                if (error) setError(null);
-              }}
-              onSubmit={submitReview}
-              isLoading={false}
-              error={error}
-              onRetry={() => submitReview()}
-            />
-            <LandingSections
-              theme={theme}
-              onToggleTheme={handleToggleTheme}
-              onOpenHowItDecides={() => setHowOpen(true)}
-              onNavigate={handleNavigatePage}
-            />
-          </>
-        ) : (
-          <section className="w-full max-w-[1280px] mx-auto px-4 sm:px-8 lg:px-12 pt-6 sm:pt-8 pb-12">
-            {/*
-              Mobile order: Verdict (1) -> Paper (2) -> Decisions 2-col (3) -> Notes (4)
-              Desktop order: Row 1 Verdict, Row 2 [Paper sticky 7 cols | Notes 5 cols] inside its own grid box, Row 3 Decisions 4x3
-            */}
-            <div className="flex flex-col gap-6 lg:gap-8">
-              {/* Row 1: Full-width Verdict bento tile */}
-              <div className="order-1">
-                {view === 'loading' ? (
-                  <div className="card-surface rounded-[24px] p-6 sm:p-8 space-y-3">
-                    <div className="h-9 w-64 rounded-full bg-surface-sunk animate-skeleton" />
-                    <div className="h-5 w-[72%] max-w-[540px] rounded-full bg-surface-sunk animate-skeleton" />
-                    <div className="h-4 w-56 rounded-full bg-surface-sunk animate-skeleton" />
-                  </div>
-                ) : (
-                  verdict &&
-                  review && (
-                    <VerdictTile
-                      verdict={verdict}
-                      activeFilterMode={
-                        filter.kind === 'all'
-                          ? 'none'
-                          : filter.kind === 'blockers'
-                            ? 'blockers'
-                            : filter.kind === 'vague'
-                              ? 'vague'
-                              : 'topic'
-                      }
-                      partial={review.partial}
-                      isRerunning={isRerunning}
-                      questionCount={openQuestionCount}
-                      latestReplyLabel={latestReplyLabel}
-                      onOpenAsk={() => {
-                        setRailTab('ask');
-                        notesAnchorRef.current?.scrollIntoView({
-                          behavior: 'smooth',
-                          block: 'nearest',
-                        });
-                      }}
-                      onPrimaryAction={() => {
-                        setFilter((prev) =>
-                          prev.kind === verdict.ctaMode
-                            ? { kind: 'all' }
-                            : { kind: verdict.ctaMode }
-                        );
-                        setRailTab('notes');
-                        notesAnchorRef.current?.scrollIntoView({
-                          behavior: 'smooth',
-                          block: 'nearest',
-                        });
-                      }}
-                      onRunAgain={() => submitReview(review.requestText, { keepWorkspace: true })}
-                    />
-                  )
-                )}
-              </div>
-
-              {/* Row 2 on desktop: real grid container scopes lg:sticky Paper strictly to this row */}
-              <div className="contents lg:grid lg:grid-cols-12 lg:gap-8 lg:items-start lg:order-2">
-                {/* Paper: Mobile #2, Desktop Row 2 left 7 cols (sticky within Row 2 only) */}
-                <div className="order-2 lg:order-none lg:col-span-7 lg:sticky lg:top-[88px] min-w-0 space-y-4">
-                  <AnnotatedPaper
-                    requestText={review ? review.requestText : text}
-                    sources={review ? reviewSources : undefined}
-                    items={review ? review.items : []}
-                    conflicts={review ? review.conflicts : undefined}
-                    activeConflictId={activeConflictId}
-                    onHoverConflict={setActiveConflictId}
-                    onSelectConflict={(conflictId) => {
-                      setActiveConflictId(conflictId);
-                      setRailTab('notes');
-                      requestAnimationFrame(() => {
-                        document
-                          .querySelector(`[data-conflict-id="${conflictId}"]`)
-                          ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                      });
-                    }}
-                    isLoading={view === 'loading'}
-                    matchingItemIds={matchingItemIds}
-                    activeItemId={activeItemId}
-                    hoveredItemId={hoveredItemId}
-                    onSelectMark={handleSelectMark}
-                    onHoverMark={setHoveredItemId}
-                    onSelectMissingTopic={handleSelectTopic}
-                    onCreateUserAnnotation={handleCreateUserAnnotation}
-                    scrollToItemId={scrollToItemId}
-                    scrollTarget={scrollTarget}
-                    onScrollHandled={() => {
-                      setScrollToItemId(null);
-                      setScrollTarget(null);
-                    }}
-                    onOpenReplyComposer={view === 'workspace' ? handleOpenReplyComposer : undefined}
-                    replyComposerOpen={composerOpen}
-                    replyComposerDisabled={replySources.length >= MAX_REPLIES}
-                  />
-
-                  {view === 'workspace' && composerOpen && (
-                    <div ref={composerAnchorRef}>
-                      <Suspense fallback={null}>
-                        <ReplyComposer
-                          open={composerOpen}
-                          replyNumber={replySources.length + 1}
-                          replyCount={replySources.length}
-                          text={composerText}
-                          onTextChange={(val) => {
-                            setComposerText(val);
-                            if (composerError) setComposerError(null);
-                          }}
-                          isLoading={composerLoading}
-                          error={composerError}
-                          onCompare={handleCompareReply}
-                          onCancelLoading={handleCancelFollowupLoading}
-                          onClose={() => {
-                            setComposerOpen(false);
-                            setComposerError(null);
-                          }}
-                          focusRequestId={composerFocusId}
-                        />
-                      </Suspense>
-                    </div>
-                  )}
-                </div>
-
-                {/* Notes rail: Mobile #4, Desktop Row 2 right 5 cols */}
-                <div
-                  ref={notesAnchorRef}
-                  className="order-4 lg:order-none lg:col-span-5 min-w-0"
-                >
-                  {view === 'loading' ? (
-                    <aside aria-label="Loading review notes" className="card-surface rounded-[24px] p-6 space-y-4">
-                      <div className="h-11 w-full rounded-full bg-surface-sunk animate-skeleton" />
-                      <div className="h-24 w-full rounded-[18px] bg-surface-raised border border-line animate-skeleton" />
-                      <div className="h-24 w-full rounded-[18px] bg-surface-raised border border-line animate-skeleton" />
-                      <div className="h-24 w-full rounded-[18px] bg-surface-raised border border-dashed border-line-strong animate-skeleton" />
-                    </aside>
-                  ) : (
-                    review && (
-                      <NotesRail
-                        requestText={review.requestText}
-                        sources={reviewSources}
-                        items={review.items}
-                        conflicts={review.conflicts}
-                        activeConflictId={activeConflictId}
-                        onFocusConflict={setActiveConflictId}
-                        onResolveConflict={handleResolveConflict}
-                        onDismissConflict={handleDismissConflict}
-                        closeConflictSuggestion={closeConflictSuggestion}
-                        onDismissCloseConflictSuggestion={() => setCloseConflictSuggestion(null)}
-                        emptyConflictsNotice={emptyConflictsNotice}
-                        railTab={railTab}
-                        onRailTabChange={setRailTab}
-                        filter={filter}
-                        onClearFilter={() => setFilter({ kind: 'all' })}
-                        activeItemId={activeItemId}
-                        hoveredItemId={hoveredItemId}
-                        onSelectNote={setActiveItemId}
-                        onFocusItem={setHoveredItemId}
-                        onJumpToRequest={handleJumpToRequest}
-                        onChangeStatus={handleChangeStatus}
-                        onUpdateLabel={handleUpdateLabel}
-                        onRemoveItem={handleRemoveItem}
-                        removedItemLabel={removedUndo ? humanizeNoteLabel(removedUndo.item) : null}
-                        onUndoRemove={handleUndoRemove}
-                        pendingFollowup={pendingFollowup}
-                        onApproveProposal={handleApproveProposal}
-                        onSkipProposal={handleSkipProposal}
-                        onApproveAllProposals={handleApproveAllProposals}
-                        onDismissPendingFollowup={() => setPendingFollowup(null)}
-                        onJumpToProposalQuote={handleJumpToProposalQuote}
-                        approvalUndoLabel={approvalUndo ? approvalUndo.label : null}
-                        onUndoApproval={handleUndoApproval}
-                        briefTitle={briefTitle}
-                        onBriefTitleChange={setBriefTitle}
-                        briefOverrides={briefOverrides}
-                        onEditBriefField={handleEditBriefField}
-                        onResetBriefField={handleResetBriefField}
-                        checklist={checklist}
-                        onToggleChecklist={handleToggleChecklist}
-                        onUpdateChecklistText={handleUpdateChecklistText}
-                        onAddChecklistItem={handleAddChecklistItem}
-                        onRemoveChecklistItem={handleRemoveChecklistItem}
-                        askQuestions={askQuestions}
-                        onToggleAskQuestion={handleToggleAskQuestion}
-                        onUpdateAskQuestionText={handleUpdateAskQuestionText}
-                        scope={review.scope}
-                        lastScopeCheck={lastScopeCheck}
-                        scopeCheckText={scopeCheckText}
-                        onScopeCheckTextChange={(val) => {
-                          setScopeCheckText(val);
-                          if (scopeCheckError) setScopeCheckError(null);
-                        }}
-                        scopeCheckLoading={scopeCheckLoading}
-                        scopeCheckError={scopeCheckError}
-                        onLockScope={handleLockScope}
-                        onToggleClientConfirmed={handleToggleClientConfirmed}
-                        onCheckScope={handleCheckScope}
-                        onAddPendingScopeItem={handleAddPendingScopeItem}
-                        onRemovePendingScopeItem={handleRemovePendingScopeItem}
-                        onToggleLeftOutScopeCheck={handleToggleLeftOutScopeCheck}
-                        draftSaved={draftSaved}
-                      />
-                    )
-                  )}
-                </div>
-              </div>
-
-              {/* Decisions 12-tile bento grid: Mobile #3, Desktop Row 3 full width */}
-              <div className="order-3 lg:order-3 min-w-0">
-                {view === 'loading' ? (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-                    {Array.from({ length: 12 }).map((_, i) => (
-                      <div
-                        key={i}
-                        className="h-[84px] rounded-[16px] card-surface animate-skeleton"
-                      />
-                    ))}
-                  </div>
-                ) : (
-                  <DecisionsGrid
-                    decisions={decisions}
-                    activeTopic={filter.kind === 'topic' ? filter.topic : null}
-                    onSelectTopic={handleSelectTopic}
-                  />
-                )}
-              </div>
-            </div>
-          </section>
-        )}
-      </main>
-
-      {showWorkspaceShell && (
-        <Footer
-          onNavigate={handleNavigatePage}
-          onOpenHowItDecides={() => setHowOpen(true)}
+        <Header
+          showNewRequest={isToolPage && view === 'workspace'}
+          onNewRequest={handleNewRequest}
+          onOpenHowItDecides={handleOpenHowItDecides}
+          onOpenFollowupComposer={handleOpenReplyComposer}
+          onOpenConflicts={handleOpenConflictsNav}
+          onOpenScope={handleOpenScopeNav}
           theme={theme}
           onToggleTheme={handleToggleTheme}
+          scrolled={scrolled}
+          showTryIt={isToolPage && !showWorkspaceShell && heroExited}
+          onTryIt={scrollToTopAndFocusInput}
+          isOrganizersPage={isOrganizersPage}
+          activeRoute={route}
+          onNavigateRoute={handleNavigatePage}
+          onToggleOrganizers={handleToggleOrganizers}
+          onNavigateHomeFromOrganizers={handleNavigateHomeFromOrganizers}
+          organizersBtnRef={organizersBtnRef}
         />
-      )}
-      </>
-      )}
 
-      <HowItDecidesSheet
-        open={howOpen}
-        onClose={() => setHowOpen(false)}
-        config={config}
-      />
+        {route !== 'tool' ? (
+          <Suspense
+            fallback={
+              <div className="min-h-screen flex items-center justify-center bg-canvas text-ink-3 text-sm pt-[88px]">
+                Loading...
+              </div>
+            }
+          >
+            {route === 'organizers' ? (
+              <Organizers
+                onTryTool={handleTryToolFromOrganizers}
+                onNavigate={handleNavigatePage}
+                onOpenHowItDecides={handleOpenHowItDecides}
+                theme={theme}
+                onToggleTheme={handleToggleTheme}
+              />
+            ) : route === 'about' ? (
+              <About
+                onNavigate={handleNavigatePage}
+                onOpenHowItDecides={handleOpenHowItDecides}
+                theme={theme}
+                onToggleTheme={handleToggleTheme}
+              />
+            ) : route === 'contact' ? (
+              <Contact
+                onNavigate={handleNavigatePage}
+                onOpenHowItDecides={handleOpenHowItDecides}
+                theme={theme}
+                onToggleTheme={handleToggleTheme}
+              />
+            ) : route === 'privacy' ? (
+              <Privacy
+                onNavigate={handleNavigatePage}
+                onOpenHowItDecides={handleOpenHowItDecides}
+                theme={theme}
+                onToggleTheme={handleToggleTheme}
+              />
+            ) : route === 'terms' ? (
+              <Terms
+                onNavigate={handleNavigatePage}
+                onOpenHowItDecides={handleOpenHowItDecides}
+                theme={theme}
+                onToggleTheme={handleToggleTheme}
+              />
+            ) : (
+              <NotFound
+                onNavigate={handleNavigatePage}
+                onOpenHowItDecides={handleOpenHowItDecides}
+                theme={theme}
+                onToggleTheme={handleToggleTheme}
+              />
+            )}
+          </Suspense>
+        ) : (
+          <main className="relative flex-1 w-full pt-[88px]" aria-busy={view === 'loading'}>
+            {!showWorkspaceShell ? (
+              <>
+                <IntakeView
+                  text={text}
+                  onTextChange={handleIntakeTextChange}
+                  onSubmit={submitReview}
+                  isLoading={false}
+                  error={error}
+                  onRetry={handleRetrySubmit}
+                />
+                <Suspense fallback={<div className="min-h-[1200px]" aria-hidden="true" />}>
+                  <LandingSections
+                    theme={theme}
+                    onToggleTheme={handleToggleTheme}
+                    onOpenHowItDecides={handleOpenHowItDecides}
+                    onNavigate={handleNavigatePage}
+                  />
+                </Suspense>
+              </>
+            ) : (
+              <Suspense fallback={<WorkspaceLoadingSkeleton />}>
+                <WorkspaceView
+                  view={view === 'loading' ? 'loading' : 'workspace'}
+                  text={text}
+                  review={review}
+                  filter={filter}
+                  onChangeFilter={setFilter}
+                  railTab={railTab}
+                  onRailTabChange={setRailTab}
+                  isRerunning={isRerunning}
+                  onRunAgain={handleRunAgain}
+                  onSubmitReview={submitReview}
+                  activeItemId={activeItemId}
+                  onSelectNote={setActiveItemId}
+                  hoveredItemId={hoveredItemId}
+                  onHoverItem={setHoveredItemId}
+                  scrollToItemId={scrollToItemId}
+                  scrollTarget={scrollTarget}
+                  onScrollHandled={handleScrollHandled}
+                  activeConflictId={activeConflictId}
+                  onFocusConflict={setActiveConflictId}
+                  onResolveConflict={handleResolveConflict}
+                  onDismissConflict={handleDismissConflict}
+                  closeConflictSuggestion={closeConflictSuggestion}
+                  onDismissCloseConflictSuggestion={handleDismissCloseConflictSuggestion}
+                  emptyConflictsNotice={emptyConflictsNotice}
+                  onSelectMark={handleSelectMark}
+                  onSelectTopic={handleSelectTopic}
+                  onCreateUserAnnotation={handleCreateUserAnnotation}
+                  onJumpToRequest={handleJumpToRequest}
+                  onChangeStatus={handleChangeStatus}
+                  onUpdateLabel={handleUpdateLabel}
+                  onRemoveItem={handleRemoveItem}
+                  removedUndo={removedUndo}
+                  onUndoRemove={handleUndoRemove}
+                  composerOpen={composerOpen}
+                  composerInitialText={composerDraftRef.current}
+                  onComposerDraftChange={handleComposerDraftChange}
+                  composerLoading={composerLoading}
+                  composerError={composerError}
+                  onClearComposerError={handleClearComposerError}
+                  composerFocusId={composerFocusId}
+                  composerAnchorRef={composerAnchorRef}
+                  notesAnchorRef={notesAnchorRef}
+                  onOpenReplyComposer={handleOpenReplyComposer}
+                  onCompareReply={handleCompareReply}
+                  onCancelFollowupLoading={handleCancelFollowupLoading}
+                  onCloseComposer={handleCloseComposer}
+                  pendingFollowup={pendingFollowup}
+                  onApproveProposal={handleApproveProposal}
+                  onSkipProposal={handleSkipProposal}
+                  onApproveAllProposals={handleApproveAllProposals}
+                  onDismissPendingFollowup={handleDismissPendingFollowup}
+                  onJumpToProposalQuote={handleJumpToProposalQuote}
+                  approvalUndo={approvalUndo}
+                  onUndoApproval={handleUndoApproval}
+                  briefTitle={briefTitle}
+                  onBriefTitleChange={setBriefTitle}
+                  briefOverrides={briefOverrides}
+                  onEditBriefField={handleEditBriefField}
+                  onResetBriefField={handleResetBriefField}
+                  checklist={checklist}
+                  onToggleChecklist={handleToggleChecklist}
+                  onUpdateChecklistText={handleUpdateChecklistText}
+                  onAddChecklistItem={handleAddChecklistItem}
+                  onRemoveChecklistItem={handleRemoveChecklistItem}
+                  askQuestions={askQuestions}
+                  onToggleAskQuestion={handleToggleAskQuestion}
+                  onUpdateAskQuestionText={handleUpdateAskQuestionText}
+                  lastScopeCheck={lastScopeCheck}
+                  scopeCheckInitialText={scopeCheckDraftRef.current}
+                  scopeCheckResetToken={scopeCheckResetToken}
+                  onScopeCheckDraftChange={handleScopeCheckDraftChange}
+                  scopeCheckLoading={scopeCheckLoading}
+                  scopeCheckError={scopeCheckError}
+                  onClearScopeCheckError={handleClearScopeCheckError}
+                  onLockScope={handleLockScope}
+                  onToggleClientConfirmed={handleToggleClientConfirmed}
+                  onCheckScope={handleCheckScope}
+                  onAddPendingScopeItem={handleAddPendingScopeItem}
+                  onRemovePendingScopeItem={handleRemovePendingScopeItem}
+                  onToggleLeftOutScopeCheck={handleToggleLeftOutScopeCheck}
+                  draftSaved={draftSaved}
+                  theme={theme}
+                  onToggleTheme={handleToggleTheme}
+                  onOpenHowItDecides={handleOpenHowItDecides}
+                  onNavigateRoute={handleNavigatePage}
+                />
+              </Suspense>
+            )}
+          </main>
+        )}
+
+        {howMounted && (
+          <Suspense fallback={null}>
+            <HowItDecidesSheet
+              open={howOpen}
+              onClose={handleCloseHowItDecides}
+              config={config}
+            />
+          </Suspense>
+        )}
       </div>
     </div>
   );

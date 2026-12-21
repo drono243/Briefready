@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import type { FollowupProposal } from '../types/review.ts';
-import { SuggestedChangeRow } from '../components/SuggestedChangesCard.tsx';
+import { SuggestedChangeRow } from '../components/SuggestedChangeRow.tsx';
 import { CheckSmallIcon } from '../components/ProofMarks.tsx';
 import { ensureGsapRegistered, gsap } from './gsapSetup.ts';
 import exampleData from './exampleFollowup.json';

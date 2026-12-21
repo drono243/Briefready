@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { ArrowLeft, Award, Info } from 'lucide-react';
 import type { AppRoute } from '../lib/routeTransition.ts';
 import type { ThemeMode } from '../lib/theme.ts';
 import { isPlainLeftClick } from '../lib/siteConfig.ts';
 import { ThemeToggle } from './ThemeToggle.tsx';
-import { prefersReducedMotion, scrollToSectionId, scrollToTopAndFocusInput } from '../landing/gsapSetup.ts';
+import { prefersReducedMotion, scrollToSectionId, scrollToTopAndFocusInput } from '../lib/scroll.ts';
 
 interface HeaderProps {
   showNewRequest: boolean;
@@ -244,7 +244,7 @@ const NAV_ROWS: NavRowItem[] = [
   },
 ];
 
-export function Header({
+export const Header = memo(function Header({
   showNewRequest,
   onNewRequest,
   onOpenHowItDecides,
@@ -427,6 +427,10 @@ export function Header({
       return;
     }
 
+    if (typeof IntersectionObserver === 'undefined') {
+      return;
+    }
+
     const ids: SpySectionId[] = [
       'hero-intake',
       'how-it-works',
@@ -434,51 +438,60 @@ export function Header({
       'after-the-first-reply',
       'trust',
     ];
-    const elements = ids
-      .map((id) => document.getElementById(id))
-      .filter((el): el is HTMLElement => Boolean(el));
+    let observer: IntersectionObserver | null = null;
 
-    if (elements.length === 0 || typeof IntersectionObserver === 'undefined') {
-      return;
-    }
+    const attach = () => {
+      observer?.disconnect();
+      const elements = ids
+        .map((id) => document.getElementById(id))
+        .filter((el): el is HTMLElement => Boolean(el));
 
-    const visibleMap = new Map<SpySectionId, number>();
+      if (elements.length === 0) return;
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          const id = entry.target.id as SpySectionId;
-          if (entry.isIntersecting) {
-            visibleMap.set(id, entry.intersectionRatio);
-          } else {
-            visibleMap.delete(id);
+      const visibleMap = new Map<SpySectionId, number>();
+
+      observer = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            const id = entry.target.id as SpySectionId;
+            if (entry.isIntersecting) {
+              visibleMap.set(id, entry.intersectionRatio);
+            } else {
+              visibleMap.delete(id);
+            }
           }
-        }
 
-        if (visibleMap.size === 0) return;
+          if (visibleMap.size === 0) return;
 
-        // Pick the section whose top is closest to the reading anchor (~180px from top) or highest ratio.
-        let bestId: SpySectionId | null = null;
-        let bestScore = -Infinity;
-        for (const [id, ratio] of visibleMap.entries()) {
-          const el = document.getElementById(id);
-          const topDist = el ? Math.abs(el.getBoundingClientRect().top - 140) : 9999;
-          const score = ratio * 100 - topDist * 0.05;
-          if (score > bestScore) {
-            bestScore = score;
-            bestId = id;
+          // Pick the section whose top is closest to the reading anchor (~180px from top) or highest ratio.
+          let bestId: SpySectionId | null = null;
+          let bestScore = -Infinity;
+          for (const [id, ratio] of visibleMap.entries()) {
+            const el = document.getElementById(id);
+            const topDist = el ? Math.abs(el.getBoundingClientRect().top - 140) : 9999;
+            const score = ratio * 100 - topDist * 0.05;
+            if (score > bestScore) {
+              bestScore = score;
+              bestId = id;
+            }
           }
+          if (bestId) setActiveSection(bestId);
+        },
+        {
+          rootMargin: '-96px 0px -30% 0px',
+          threshold: [0, 0.15, 0.4, 0.7],
         }
-        if (bestId) setActiveSection(bestId);
-      },
-      {
-        rootMargin: '-96px 0px -30% 0px',
-        threshold: [0, 0.15, 0.4, 0.7],
-      }
-    );
+      );
 
-    elements.forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
+      elements.forEach((el) => observer?.observe(el));
+    };
+
+    attach();
+    window.addEventListener('briefready:landing-mounted', attach);
+    return () => {
+      window.removeEventListener('briefready:landing-mounted', attach);
+      observer?.disconnect();
+    };
   }, [showNewRequest, isSubpage]);
 
   const handleRowKeyDown = (e: KeyboardEvent<HTMLElement>, index: number) => {
@@ -925,4 +938,4 @@ export function Header({
       </nav>
     </>
   );
-}
+});

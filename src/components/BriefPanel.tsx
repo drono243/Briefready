@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { ReviewConflict, ReviewItem, ReviewSource } from '../types/review.ts';
 import { getSourceLabel } from '../lib/followup.ts';
 import {
@@ -9,6 +9,7 @@ import {
   formatBriefPlainText,
   formatChecklistText,
   type BriefFieldKey,
+  type BriefFieldModel,
   type BriefOverrides,
   type ChecklistItem,
 } from '../lib/briefBuilder.ts';
@@ -34,7 +35,7 @@ interface BriefPanelProps {
 
 type CopyAction = 'markdown' | 'plain' | 'checklist' | null;
 
-function AutoGrowTextarea({
+const AutoGrowTextarea = memo(function AutoGrowTextarea({
   id,
   value,
   onChange,
@@ -69,7 +70,169 @@ function AutoGrowTextarea({
       className={`w-full resize-none overflow-hidden ${className}`}
     />
   );
-}
+});
+
+const BriefFieldRow = memo(function BriefFieldRow({
+  field,
+  overrideValue,
+  sources,
+  onEditField,
+  onResetField,
+}: {
+  field: BriefFieldModel;
+  overrideValue: string | undefined;
+  sources?: ReviewSource[];
+  onEditField: (key: BriefFieldKey, value: string) => void;
+  onResetField: (key: BriefFieldKey) => void;
+}) {
+  const isOverridden = overrideValue !== undefined;
+  const currentValue = isOverridden ? overrideValue : field.value;
+  const isFallback = !isOverridden && !field.hasConfirmed;
+
+  return (
+    <div className="py-4 space-y-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label
+          htmlFor={`brief-field-${field.key}`}
+          className="text-[13px] leading-[18px] font-medium text-ink-2"
+        >
+          {field.label}
+        </label>
+        {isOverridden && (
+          <div className="flex items-center gap-3">
+            <span className="text-[13px] leading-[18px] text-ink-3">
+              Edited by you
+            </span>
+            <button
+              type="button"
+              onClick={() => onResetField(field.key)}
+              className="text-[13px] leading-[18px] text-ink-2 underline underline-offset-4 hover:text-ink cursor-pointer"
+            >
+              Reset
+            </button>
+          </div>
+        )}
+      </div>
+
+      <AutoGrowTextarea
+        id={`brief-field-${field.key}`}
+        value={currentValue}
+        onChange={(next) => onEditField(field.key, next)}
+        minHeight={40}
+        className={`rounded-[10px] border border-transparent hover:border-line focus:border-line-strong bg-transparent focus:bg-surface-sunk px-2 -mx-2 py-1.5 text-[14px] leading-[22px] transition-colors duration-150 ${
+          isFallback ? 'text-ink-3' : 'text-ink'
+        }`}
+      />
+
+      {!isOverridden && field.hasConfirmed && field.supportingQuoteRefs.length > 0 && (
+        <div className="space-y-1">
+          {field.supportingQuoteRefs.map((ref) => (
+            <p
+              key={`${ref.sourceId}-${ref.quote}`}
+              className="text-[13px] leading-[19px] text-ink-3"
+            >
+              &ldquo;{ref.quote}&rdquo;
+              {ref.sourceId !== 'request' && (
+                <span className="ml-1.5 text-[12px] text-ink-3">
+                  ({getSourceLabel(ref.sourceId, sources)})
+                </span>
+              )}
+            </p>
+          ))}
+        </div>
+      )}
+
+      {!isOverridden && field.hasConflict && field.conflictLines && field.conflictLines.length > 0 && (
+        <div className="space-y-1">
+          {field.conflictLines.map((line, idx) => (
+            <p
+              key={`conflict-${field.key}-${idx}`}
+              className="text-[13px] leading-[19px] text-ink-2"
+            >
+              {line}
+            </p>
+          ))}
+        </div>
+      )}
+
+      {!isOverridden && !field.hasConfirmed && !field.hasConflict && field.unclearQuoteRefs.length > 0 && (
+        <div className="space-y-1">
+          {field.unclearQuoteRefs.map((ref) => (
+            <p
+              key={`${ref.sourceId}-${ref.quote}`}
+              className="text-[13px] leading-[19px] text-ink-2"
+            >
+              Client said: &ldquo;{ref.quote}&rdquo;, which needs clarifying
+              {ref.sourceId !== 'request' && (
+                <span className="ml-1.5 text-[12px] text-ink-3">
+                  ({getSourceLabel(ref.sourceId, sources)})
+                </span>
+              )}
+            </p>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+});
+
+const ChecklistRow = memo(function ChecklistRow({
+  row,
+  onToggleChecklist,
+  onUpdateChecklistText,
+  onRemoveChecklistItem,
+}: {
+  row: ChecklistItem;
+  onToggleChecklist: (id: string) => void;
+  onUpdateChecklistText: (id: string, text: string) => void;
+  onRemoveChecklistItem: (id: string) => void;
+}) {
+  return (
+    <li className="group flex items-center gap-2 rounded-[16px] border border-line bg-surface-raised px-2 py-1">
+      <label className="relative min-w-[44px] min-h-[44px] inline-flex items-center justify-center shrink-0 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={row.checked}
+          onChange={() => onToggleChecklist(row.id)}
+          aria-label={`Mark "${row.text}" complete`}
+          className="sr-only peer"
+        />
+        <span
+          aria-hidden="true"
+          className={`w-5 h-5 rounded-[6px] border inline-flex items-center justify-center transition-colors duration-150 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink ${
+            row.checked
+              ? 'bg-primary-fill border-primary-fill text-primary-text'
+              : 'bg-surface-sunk border-line-strong text-transparent'
+          }`}
+        >
+          <CheckSmallIcon size={13} />
+        </span>
+      </label>
+
+      <label htmlFor={`checklist-text-${row.id}`} className="sr-only">
+        Edit deliverable text
+      </label>
+      <input
+        id={`checklist-text-${row.id}`}
+        type="text"
+        value={row.text}
+        onChange={(e) => onUpdateChecklistText(row.id, e.target.value)}
+        className={`flex-1 min-w-0 min-h-[44px] bg-transparent border border-transparent focus:border-line-strong focus:bg-surface-sunk rounded-[10px] px-2 text-[14px] leading-[20px] ${
+          row.checked ? 'line-through text-ink-3' : 'text-ink'
+        }`}
+      />
+
+      <button
+        type="button"
+        onClick={() => onRemoveChecklistItem(row.id)}
+        aria-label={`Remove deliverable ${row.text}`}
+        className="row-menu-trigger min-w-[44px] min-h-[44px] rounded-full text-ink-3 hover:text-ink hover:bg-surface-sunk inline-flex items-center justify-center shrink-0 transition-colors duration-150 cursor-pointer"
+      >
+        <TrashIcon size={16} />
+      </button>
+    </li>
+  );
+});
 
 async function writeClipboard(value: string): Promise<boolean> {
   if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
@@ -96,7 +259,7 @@ async function writeClipboard(value: string): Promise<boolean> {
   }
 }
 
-export function BriefPanel({
+export const BriefPanel = memo(function BriefPanel({
   requestText,
   sources,
   items,
@@ -370,97 +533,16 @@ export function BriefPanel({
 
         {/* 3. Thirteen structured fields derived strictly from Confirmed items */}
         <div className="divide-y divide-line border-t border-line">
-          {fields.map((field) => {
-            const isOverridden = overrides[field.key] !== undefined;
-            const currentValue = isOverridden ? overrides[field.key] ?? '' : field.value;
-            const isFallback = !isOverridden && !field.hasConfirmed;
-
-            return (
-              <div key={field.key} className="py-4 space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label
-                    htmlFor={`brief-field-${field.key}`}
-                    className="text-[13px] leading-[18px] font-medium text-ink-2"
-                  >
-                    {field.label}
-                  </label>
-                  {isOverridden && (
-                    <div className="flex items-center gap-3">
-                      <span className="text-[13px] leading-[18px] text-ink-3">
-                        Edited by you
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onResetField(field.key)}
-                        className="text-[13px] leading-[18px] text-ink-2 underline underline-offset-4 hover:text-ink cursor-pointer"
-                      >
-                        Reset
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                <AutoGrowTextarea
-                  id={`brief-field-${field.key}`}
-                  value={currentValue}
-                  onChange={(next) => onEditField(field.key, next)}
-                  minHeight={40}
-                  className={`rounded-[10px] border border-transparent hover:border-line focus:border-line-strong bg-transparent focus:bg-surface-sunk px-2 -mx-2 py-1.5 text-[14px] leading-[22px] transition-colors duration-150 ${
-                    isFallback ? 'text-ink-3' : 'text-ink'
-                  }`}
-                />
-
-                {!isOverridden && field.hasConfirmed && field.supportingQuoteRefs.length > 0 && (
-                  <div className="space-y-1">
-                    {field.supportingQuoteRefs.map((ref) => (
-                      <p
-                        key={`${ref.sourceId}-${ref.quote}`}
-                        className="text-[13px] leading-[19px] text-ink-3"
-                      >
-                        &ldquo;{ref.quote}&rdquo;
-                        {ref.sourceId !== 'request' && (
-                          <span className="ml-1.5 text-[12px] text-ink-3">
-                            ({getSourceLabel(ref.sourceId, sources)})
-                          </span>
-                        )}
-                      </p>
-                    ))}
-                  </div>
-                )}
-
-                {!isOverridden && field.hasConflict && field.conflictLines && field.conflictLines.length > 0 && (
-                  <div className="space-y-1">
-                    {field.conflictLines.map((line, idx) => (
-                      <p
-                        key={`conflict-${field.key}-${idx}`}
-                        className="text-[13px] leading-[19px] text-ink-2"
-                      >
-                        {line}
-                      </p>
-                    ))}
-                  </div>
-                )}
-
-                {!isOverridden && !field.hasConfirmed && !field.hasConflict && field.unclearQuoteRefs.length > 0 && (
-                  <div className="space-y-1">
-                    {field.unclearQuoteRefs.map((ref) => (
-                      <p
-                        key={`${ref.sourceId}-${ref.quote}`}
-                        className="text-[13px] leading-[19px] text-ink-2"
-                      >
-                        Client said: &ldquo;{ref.quote}&rdquo;, which needs clarifying
-                        {ref.sourceId !== 'request' && (
-                          <span className="ml-1.5 text-[12px] text-ink-3">
-                            ({getSourceLabel(ref.sourceId, sources)})
-                          </span>
-                        )}
-                      </p>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+          {fields.map((field) => (
+            <BriefFieldRow
+              key={field.key}
+              field={field}
+              overrideValue={overrides[field.key]}
+              sources={sources}
+              onEditField={onEditField}
+              onResetField={onResetField}
+            />
+          ))}
         </div>
 
         {/* 4. To be confirmed summary with priorities */}
@@ -542,53 +624,13 @@ export function BriefPanel({
         ) : (
           <ul className="space-y-2">
             {checklist.map((row) => (
-              <li
+              <ChecklistRow
                 key={row.id}
-                className="group flex items-center gap-2 rounded-[16px] border border-line bg-surface-raised px-2 py-1"
-              >
-                {/* Custom checkbox */}
-                <label className="relative min-w-[44px] min-h-[44px] inline-flex items-center justify-center shrink-0 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={row.checked}
-                    onChange={() => onToggleChecklist(row.id)}
-                    aria-label={`Mark "${row.text}" complete`}
-                    className="sr-only peer"
-                  />
-                  <span
-                    aria-hidden="true"
-                    className={`w-5 h-5 rounded-[6px] border inline-flex items-center justify-center transition-colors duration-150 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink ${
-                      row.checked
-                        ? 'bg-primary-fill border-primary-fill text-primary-text'
-                        : 'bg-surface-sunk border-line-strong text-transparent'
-                    }`}
-                  >
-                    <CheckSmallIcon size={13} />
-                  </span>
-                </label>
-
-                <label htmlFor={`checklist-text-${row.id}`} className="sr-only">
-                  Edit deliverable text
-                </label>
-                <input
-                  id={`checklist-text-${row.id}`}
-                  type="text"
-                  value={row.text}
-                  onChange={(e) => onUpdateChecklistText(row.id, e.target.value)}
-                  className={`flex-1 min-w-0 min-h-[44px] bg-transparent border border-transparent focus:border-line-strong focus:bg-surface-sunk rounded-[10px] px-2 text-[14px] leading-[20px] ${
-                    row.checked ? 'line-through text-ink-3' : 'text-ink'
-                  }`}
-                />
-
-                <button
-                  type="button"
-                  onClick={() => onRemoveChecklistItem(row.id)}
-                  aria-label={`Remove deliverable ${row.text}`}
-                  className="row-menu-trigger min-w-[44px] min-h-[44px] rounded-full text-ink-3 hover:text-ink hover:bg-surface-sunk inline-flex items-center justify-center shrink-0 transition-colors duration-150 cursor-pointer"
-                >
-                  <TrashIcon size={16} />
-                </button>
-              </li>
+                row={row}
+                onToggleChecklist={onToggleChecklist}
+                onUpdateChecklistText={onUpdateChecklistText}
+                onRemoveChecklistItem={onRemoveChecklistItem}
+              />
             ))}
           </ul>
         )}
@@ -617,4 +659,4 @@ export function BriefPanel({
       </section>
     </div>
   );
-}
+});

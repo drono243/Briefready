@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   DecisionTopic,
   FollowupProposal,
@@ -16,6 +16,12 @@ import type { AskQuestionState, MessageFormat } from '../lib/askBuilder.ts';
 import { getJumpLabel, getSourceLabel } from '../lib/followup.ts';
 import { getItemScopeBadge, getLatestScopeVersion } from '../lib/scopeBuilder.ts';
 import {
+  filterNoteItems,
+  getFilterChipLabel,
+  type NotesFilter,
+  type RailTab,
+} from '../lib/notesFilter.ts';
+import {
   DISPLAY_TOPIC_NAMES,
   WHY_IT_MATTERS,
   humanizeNoteLabel,
@@ -26,18 +32,13 @@ import { AskPanel } from './AskPanel.tsx';
 import { MoreIcon, ProofMarkIcon } from './ProofMarks.tsx';
 import { NoteMenuPortal } from './NoteMenuPortal.tsx';
 
+export type { NotesFilter, RailTab };
+export { filterNoteItems };
+
 const SuggestedChangesCard = lazy(() => import('./SuggestedChangesCard.tsx'));
 const ItemHistoryPopover = lazy(() => import('./ItemHistoryPopover.tsx'));
 const ConflictCard = lazy(() => import('./ConflictCard.tsx'));
 const ScopePanel = lazy(() => import('./ScopePanel.tsx'));
-
-export type RailTab = 'notes' | 'brief' | 'ask' | 'scope';
-
-export type NotesFilter =
-  | { kind: 'all' }
-  | { kind: 'blockers' }
-  | { kind: 'vague' }
-  | { kind: 'topic'; topic: DecisionTopic };
 
 interface NotesRailProps {
   requestText: string;
@@ -88,42 +89,237 @@ interface NotesRailProps {
   onUpdateAskQuestionText: (id: string, text: string) => void;
   scope?: ReviewScope;
   lastScopeCheck?: LastScopeCheckState | null;
-  scopeCheckText?: string;
-  onScopeCheckTextChange?: (value: string) => void;
+  scopeCheckInitialText?: string;
+  scopeCheckResetToken?: number;
+  onScopeCheckDraftChange?: (value: string) => void;
   scopeCheckLoading?: boolean;
   scopeCheckError?: { message: string; canRetry?: boolean } | null;
+  onClearScopeCheckError?: () => void;
   onLockScope?: (options: {
     includeWording: boolean;
     format: MessageFormat;
     includePending: boolean;
   }) => void;
   onToggleClientConfirmed?: (version: number, confirmed: boolean) => void;
-  onCheckScope?: () => void;
+  onCheckScope?: (checkText: string) => void;
   onAddPendingScopeItem?: (item: ScopeCheckItem, sourceText: string) => void;
   onRemovePendingScopeItem?: (label: string) => void;
   onToggleLeftOutScopeCheck?: (itemId: string) => void;
   draftSaved: boolean;
 }
 
-export function filterNoteItems(items: ReviewItem[], filter: NotesFilter): ReviewItem[] {
-  if (filter.kind === 'all') return items;
-  if (filter.kind === 'blockers') {
-    return items.filter((item) => isBlockerTopic(item.topic) && item.status !== 'confirmed');
-  }
-  if (filter.kind === 'vague') {
-    return items.filter((item) => item.status === 'unclear');
-  }
-  return items.filter((item) => item.topic === filter.topic);
+interface NoteRowProps {
+  item: ReviewItem;
+  sources?: ReviewSource[];
+  isSelected: boolean;
+  isHovered: boolean;
+  isEditing: boolean;
+  isMenuOpen: boolean;
+  scopeBadge: ReturnType<typeof getItemScopeBadge>;
+  latestScopeVersionNumber: number | null;
+  onFocusItem: (itemId: string | null) => void;
+  onSelectNote: (itemId: string) => void;
+  onToggleMenu: (itemId: string) => void;
+  onJumpToRequest: (itemId: string) => void;
+  onCommitEdit: (itemId: string, nextLabel: string) => void;
+  onCancelEdit: () => void;
+  registerMenuTrigger: (itemId: string, el: HTMLButtonElement | null) => void;
 }
 
-function getFilterChipLabel(filter: NotesFilter): string | null {
-  if (filter.kind === 'all') return null;
-  if (filter.kind === 'blockers') return 'Blocking a quote';
-  if (filter.kind === 'vague') return 'Vague wording';
-  return DISPLAY_TOPIC_NAMES[filter.topic];
-}
+const NoteRow = memo(function NoteRow({
+  item,
+  sources,
+  isSelected,
+  isHovered,
+  isEditing,
+  isMenuOpen,
+  scopeBadge,
+  latestScopeVersionNumber,
+  onFocusItem,
+  onSelectNote,
+  onToggleMenu,
+  onJumpToRequest,
+  onCommitEdit,
+  onCancelEdit,
+  registerMenuTrigger,
+}: NoteRowProps) {
+  const label = humanizeNoteLabel(item);
+  const [editingDraft, setEditingDraft] = useState(label);
+  const editInputRef = useRef<HTMLInputElement | null>(null);
 
-export function NotesRail({
+  useEffect(() => {
+    if (isEditing) {
+      setEditingDraft(label);
+      requestAnimationFrame(() => editInputRef.current?.focus());
+    }
+  }, [isEditing, label]);
+
+  const hasAnchor =
+    item.status !== 'missing' &&
+    item.quote !== null &&
+    item.start !== null &&
+    item.end !== null;
+  const isUserEdited = Boolean(item.edited || item.origin === 'user');
+
+  return (
+    <li
+      onMouseEnter={() => onFocusItem(item.id)}
+      onMouseLeave={() => onFocusItem(null)}
+      onClick={() => onSelectNote(item.id)}
+      className={`group rounded-[18px] p-4 transition-colors duration-150 animate-row-enter ${
+        item.status === 'missing'
+          ? 'border border-dashed bg-surface-raised'
+          : 'border bg-surface-raised'
+      } ${
+        isSelected || isHovered
+          ? 'border-ink'
+          : item.status === 'missing'
+            ? 'border-line-strong'
+            : 'border-line'
+      }`}
+      style={isSelected ? { borderColor: 'var(--text)' } : undefined}
+    >
+      <div className="flex items-start gap-3">
+        <ProofMarkIcon
+          status={item.status}
+          size={16}
+          className={`mt-0.5 ${
+            item.status === 'missing' ? 'text-ink-3' : 'text-ink'
+          }`}
+        />
+
+        <div className="min-w-0 flex-1 space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            {isEditing ? (
+              <form
+                className="flex-1 flex flex-col gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  onCommitEdit(item.id, editingDraft);
+                }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <label htmlFor={`edit-note-${item.id}`} className="sr-only">
+                  Edit note label
+                </label>
+                <input
+                  ref={editInputRef}
+                  id={`edit-note-${item.id}`}
+                  type="text"
+                  value={editingDraft}
+                  onChange={(e) => setEditingDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      onCancelEdit();
+                    }
+                  }}
+                  className="w-full min-h-[40px] rounded-[10px] border border-line-strong bg-surface-sunk px-3 text-[14px] text-ink"
+                />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="submit"
+                    className="min-h-[36px] px-3.5 rounded-full bg-primary-fill text-primary-text text-[13px] font-medium cursor-pointer"
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onCancelEdit}
+                    className="min-h-[36px] px-3 rounded-full border border-line-strong bg-transparent text-ink-2 text-[13px] cursor-pointer hover:text-ink"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <p className="text-[15px] leading-[21px] font-medium text-ink min-w-0">
+                {label}
+              </p>
+            )}
+
+            {!isEditing && (
+              <button
+                ref={(el) => registerMenuTrigger(item.id, el)}
+                type="button"
+                aria-label={`Actions for ${label}`}
+                aria-haspopup="menu"
+                aria-expanded={isMenuOpen}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleMenu(item.id);
+                }}
+                className="row-menu-trigger w-9 h-9 -mt-1.5 -mr-1.5 rounded-full text-ink-3 hover:text-ink hover:bg-surface-sunk inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors duration-150"
+              >
+                <MoreIcon size={18} />
+              </button>
+            )}
+          </div>
+
+          {item.quote && item.status !== 'missing' && (
+            <blockquote className="pl-3 border-l-2 border-line-strong text-[14px] leading-[21px] text-ink-2">
+              &ldquo;{item.quote}&rdquo;
+            </blockquote>
+          )}
+
+          {item.status !== 'confirmed' && (
+            <p className="text-[13px] leading-[19px] text-ink-2">
+              {WHY_IT_MATTERS[item.topic]}
+            </p>
+          )}
+
+          {(hasAnchor ||
+            isUserEdited ||
+            scopeBadge !== null ||
+            Boolean(item.resolvedByUser) ||
+            (item.sourceId && item.sourceId !== 'request')) && (
+            <div className="flex flex-wrap items-center gap-3 pt-0.5">
+              {hasAnchor && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onJumpToRequest(item.id);
+                  }}
+                  className="text-[13px] leading-[18px] text-ink-2 underline underline-offset-4 hover:text-ink cursor-pointer"
+                >
+                  {getJumpLabel(item.sourceId, sources)}
+                </button>
+              )}
+              {scopeBadge === 'in-scope' && latestScopeVersionNumber !== null && (
+                <span className="px-2 py-0.5 rounded-full border border-line bg-surface-sunk text-[12px] leading-[16px] text-ink-2">
+                  In scope v{latestScopeVersionNumber}
+                </span>
+              )}
+              {scopeBadge === 'changed' && (
+                <span className="px-2 py-0.5 rounded-full border border-line-strong bg-surface-sunk text-[12px] leading-[16px] font-medium text-ink">
+                  Changed since lock
+                </span>
+              )}
+              {item.sourceId && item.sourceId !== 'request' && (
+                <span className="text-[13px] leading-[18px] text-ink-3">
+                  From {getSourceLabel(item.sourceId, sources)}
+                </span>
+              )}
+              {item.resolvedByUser && (
+                <span className="text-[13px] leading-[18px] text-ink-3">
+                  Resolved by you
+                </span>
+              )}
+              {isUserEdited && (
+                <span className="text-[13px] leading-[18px] text-ink-3">
+                  Edited by you
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </li>
+  );
+});
+
+export const NotesRail = memo(function NotesRail({
   requestText,
   sources,
   items,
@@ -172,10 +368,12 @@ export function NotesRail({
   onUpdateAskQuestionText,
   scope,
   lastScopeCheck = null,
-  scopeCheckText = '',
-  onScopeCheckTextChange,
+  scopeCheckInitialText = '',
+  scopeCheckResetToken = 0,
+  onScopeCheckDraftChange,
   scopeCheckLoading = false,
   scopeCheckError = null,
+  onClearScopeCheckError,
   onLockScope,
   onToggleClientConfirmed,
   onCheckScope,
@@ -187,15 +385,15 @@ export function NotesRail({
   const [menuItemId, setMenuItemId] = useState<string | null>(null);
   const [historyItemId, setHistoryItemId] = useState<string | null>(null);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
-  const [editingDraft, setEditingDraft] = useState('');
   const menuTriggersRef = useRef<Map<string, HTMLButtonElement | null>>(new Map());
-  const editInputRef = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => {
-    if (editingItemId) {
-      requestAnimationFrame(() => editInputRef.current?.focus());
+  const registerMenuTrigger = useCallback((itemId: string, el: HTMLButtonElement | null) => {
+    if (el) {
+      menuTriggersRef.current.set(itemId, el);
+    } else {
+      menuTriggersRef.current.delete(itemId);
     }
-  }, [editingItemId]);
+  }, []);
 
   const filteredItems = useMemo(() => filterNoteItems(items, filter), [items, filter]);
 
@@ -237,23 +435,45 @@ export function NotesRail({
     [conflicts]
   );
 
+  const scopeBadgesById = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof getItemScopeBadge>>();
+    if (!scope || scope.versions.length === 0) return map;
+    for (const item of items) {
+      const badge = getItemScopeBadge(item, scope);
+      if (badge !== null) {
+        map.set(item.id, badge);
+      }
+    }
+    return map;
+  }, [items, scope]);
+
   const activeMenuItem = menuItemId ? items.find((i) => i.id === menuItemId) ?? null : null;
   const activeMenuAnchor = menuItemId ? menuTriggersRef.current.get(menuItemId) ?? null : null;
   const activeHistoryItem = historyItemId ? items.find((i) => i.id === historyItemId) ?? null : null;
   const filterChip = getFilterChipLabel(filter);
 
-  const startEditing = (item: ReviewItem) => {
+  const startEditing = useCallback((item: ReviewItem) => {
     setEditingItemId(item.id);
-    setEditingDraft(humanizeNoteLabel(item));
-  };
+  }, []);
 
-  const commitEdit = (itemId: string) => {
-    const trimmed = editingDraft.trim();
-    if (trimmed) {
-      onUpdateLabel(itemId, trimmed);
-    }
+  const cancelEdit = useCallback(() => {
     setEditingItemId(null);
-  };
+  }, []);
+
+  const commitEdit = useCallback(
+    (itemId: string, nextLabel: string) => {
+      const trimmed = nextLabel.trim();
+      if (trimmed) {
+        onUpdateLabel(itemId, trimmed);
+      }
+      setEditingItemId(null);
+    },
+    [onUpdateLabel]
+  );
+
+  const handleToggleMenu = useCallback((itemId: string) => {
+    setMenuItemId((prev) => (prev === itemId ? null : itemId));
+  }, []);
 
   const latestScopeVersion = useMemo(() => getLatestScopeVersion(scope), [scope]);
 
@@ -491,181 +711,26 @@ export function NotesRail({
                   </div>
 
                   <ul className="space-y-2.5">
-                    {group.items.map((item) => {
-                      const isSelected = activeItemId === item.id;
-                      const isHovered = hoveredItemId === item.id;
-                      const isEditing = editingItemId === item.id;
-                      const hasAnchor =
-                        item.status !== 'missing' &&
-                        item.quote !== null &&
-                        item.start !== null &&
-                        item.end !== null;
-                      const isUserEdited = Boolean(item.edited || item.origin === 'user');
-                      const scopeBadge = getItemScopeBadge(item, scope);
-
-                      return (
-                        <li
-                          key={item.id}
-                          onMouseEnter={() => onFocusItem(item.id)}
-                          onMouseLeave={() => onFocusItem(null)}
-                          onClick={() => onSelectNote(item.id)}
-                          className={`group rounded-[18px] p-4 transition-colors duration-150 animate-row-enter ${
-                            item.status === 'missing'
-                              ? 'border border-dashed bg-surface-raised'
-                              : 'border bg-surface-raised'
-                          } ${
-                            isSelected || isHovered
-                              ? 'border-ink'
-                              : item.status === 'missing'
-                                ? 'border-line-strong'
-                                : 'border-line'
-                          }`}
-                          style={isSelected ? { borderColor: 'var(--text)' } : undefined}
-                        >
-                          <div className="flex items-start gap-3">
-                            <ProofMarkIcon
-                              status={item.status}
-                              size={16}
-                              className={`mt-0.5 ${
-                                item.status === 'missing' ? 'text-ink-3' : 'text-ink'
-                              }`}
-                            />
-
-                            <div className="min-w-0 flex-1 space-y-2">
-                              <div className="flex items-start justify-between gap-2">
-                                {isEditing ? (
-                                  <form
-                                    className="flex-1 flex flex-col gap-2"
-                                    onSubmit={(e) => {
-                                      e.preventDefault();
-                                      commitEdit(item.id);
-                                    }}
-                                    onClick={(e) => e.stopPropagation()}
-                                  >
-                                    <label htmlFor={`edit-note-${item.id}`} className="sr-only">
-                                      Edit note label
-                                    </label>
-                                    <input
-                                      ref={editInputRef}
-                                      id={`edit-note-${item.id}`}
-                                      type="text"
-                                      value={editingDraft}
-                                      onChange={(e) => setEditingDraft(e.target.value)}
-                                      onKeyDown={(e) => {
-                                        if (e.key === 'Escape') {
-                                          e.preventDefault();
-                                          setEditingItemId(null);
-                                        }
-                                      }}
-                                      className="w-full min-h-[40px] rounded-[10px] border border-line-strong bg-surface-sunk px-3 text-[14px] text-ink"
-                                    />
-                                    <div className="flex items-center gap-2">
-                                      <button
-                                        type="submit"
-                                        className="min-h-[36px] px-3.5 rounded-full bg-primary-fill text-primary-text text-[13px] font-medium cursor-pointer"
-                                      >
-                                        Save
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setEditingItemId(null)}
-                                        className="min-h-[36px] px-3 rounded-full border border-line-strong bg-transparent text-ink-2 text-[13px] cursor-pointer hover:text-ink"
-                                      >
-                                        Cancel
-                                      </button>
-                                    </div>
-                                  </form>
-                                ) : (
-                                  <p className="text-[15px] leading-[21px] font-medium text-ink min-w-0">
-                                    {humanizeNoteLabel(item)}
-                                  </p>
-                                )}
-
-                                {!isEditing && (
-                                  <button
-                                    ref={(el) => {
-                                      menuTriggersRef.current.set(item.id, el);
-                                    }}
-                                    type="button"
-                                    aria-label={`Actions for ${humanizeNoteLabel(item)}`}
-                                    aria-haspopup="menu"
-                                    aria-expanded={menuItemId === item.id}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setMenuItemId((prev) => (prev === item.id ? null : item.id));
-                                    }}
-                                    className="row-menu-trigger w-9 h-9 -mt-1.5 -mr-1.5 rounded-full text-ink-3 hover:text-ink hover:bg-surface-sunk inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors duration-150"
-                                  >
-                                    <MoreIcon size={18} />
-                                  </button>
-                                )}
-                              </div>
-
-                              {/* Quote in body font with 2px left rule (no monospace, no offsets) */}
-                              {item.quote && item.status !== 'missing' && (
-                                <blockquote className="pl-3 border-l-2 border-line-strong text-[14px] leading-[21px] text-ink-2">
-                                  &ldquo;{item.quote}&rdquo;
-                                </blockquote>
-                              )}
-
-                              {/* Why it matters line for Unclear / Missing */}
-                              {item.status !== 'confirmed' && (
-                                <p className="text-[13px] leading-[19px] text-ink-2">
-                                  {WHY_IT_MATTERS[item.topic]}
-                                </p>
-                              )}
-
-                              {/* Quiet metadata row */}
-                              {(hasAnchor ||
-                                isUserEdited ||
-                                scopeBadge !== null ||
-                                Boolean(item.resolvedByUser) ||
-                                (item.sourceId && item.sourceId !== 'request')) && (
-                                <div className="flex flex-wrap items-center gap-3 pt-0.5">
-                                  {hasAnchor && (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        onJumpToRequest(item.id);
-                                      }}
-                                      className="text-[13px] leading-[18px] text-ink-2 underline underline-offset-4 hover:text-ink cursor-pointer"
-                                    >
-                                      {getJumpLabel(item.sourceId, sources)}
-                                    </button>
-                                  )}
-                                  {scopeBadge === 'in-scope' && latestScopeVersion && (
-                                    <span className="px-2 py-0.5 rounded-full border border-line bg-surface-sunk text-[12px] leading-[16px] text-ink-2">
-                                      In scope v{latestScopeVersion.version}
-                                    </span>
-                                  )}
-                                  {scopeBadge === 'changed' && (
-                                    <span className="px-2 py-0.5 rounded-full border border-line-strong bg-surface-sunk text-[12px] leading-[16px] font-medium text-ink">
-                                      Changed since lock
-                                    </span>
-                                  )}
-                                  {item.sourceId && item.sourceId !== 'request' && (
-                                    <span className="text-[13px] leading-[18px] text-ink-3">
-                                      From {getSourceLabel(item.sourceId, sources)}
-                                    </span>
-                                  )}
-                                  {item.resolvedByUser && (
-                                    <span className="text-[13px] leading-[18px] text-ink-3">
-                                      Resolved by you
-                                    </span>
-                                  )}
-                                  {isUserEdited && (
-                                    <span className="text-[13px] leading-[18px] text-ink-3">
-                                      Edited by you
-                                    </span>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </li>
-                      );
-                    })}
+                    {group.items.map((item) => (
+                      <NoteRow
+                        key={item.id}
+                        item={item}
+                        sources={sources}
+                        isSelected={activeItemId === item.id}
+                        isHovered={hoveredItemId === item.id}
+                        isEditing={editingItemId === item.id}
+                        isMenuOpen={menuItemId === item.id}
+                        scopeBadge={scopeBadgesById.get(item.id) ?? null}
+                        latestScopeVersionNumber={latestScopeVersion ? latestScopeVersion.version : null}
+                        onFocusItem={onFocusItem}
+                        onSelectNote={onSelectNote}
+                        onToggleMenu={handleToggleMenu}
+                        onJumpToRequest={onJumpToRequest}
+                        onCommitEdit={commitEdit}
+                        onCancelEdit={cancelEdit}
+                        registerMenuTrigger={registerMenuTrigger}
+                      />
+                    ))}
                   </ul>
                 </section>
               ))}
@@ -760,15 +825,17 @@ export function NotesRail({
               conflicts={conflicts}
               scope={scope}
               lastScopeCheck={lastScopeCheck}
-              checkText={scopeCheckText}
-              onCheckTextChange={(val) => onScopeCheckTextChange?.(val)}
+              initialCheckText={scopeCheckInitialText}
+              resetKey={scopeCheckResetToken}
+              onCheckTextDraftChange={onScopeCheckDraftChange}
               checkLoading={scopeCheckLoading}
               checkError={scopeCheckError}
+              onClearCheckError={onClearScopeCheckError}
               onLockScope={(opts) => onLockScope?.(opts)}
               onToggleClientConfirmed={(ver, confirmed) =>
                 onToggleClientConfirmed?.(ver, confirmed)
               }
-              onCheckScope={() => onCheckScope?.()}
+              onCheckScope={(candidateText) => onCheckScope?.(candidateText)}
               onAddPendingItem={(item, src) => onAddPendingScopeItem?.(item, src)}
               onRemovePendingItem={(label) => onRemovePendingScopeItem?.(label)}
               onToggleLeftOut={(id) => onToggleLeftOutScopeCheck?.(id)}
@@ -778,4 +845,4 @@ export function NotesRail({
       )}
     </aside>
   );
-}
+});

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { DecisionTopic } from '../types/review.ts';
 import type { TopicDecision } from '../lib/topics.ts';
 import { GitCompareArrows } from 'lucide-react';
@@ -9,7 +10,7 @@ interface DecisionsGridProps {
   onSelectTopic: (topic: DecisionTopic) => void;
 }
 
-export function DecisionsGrid({
+export const DecisionsGrid = memo(function DecisionsGrid({
   decisions,
   activeTopic,
   onSelectTopic,
@@ -90,4 +91,4 @@ export function DecisionsGrid({
       </div>
     </section>
   );
-}
+});

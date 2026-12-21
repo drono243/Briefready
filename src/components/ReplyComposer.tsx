@@ -1,4 +1,7 @@
 import {
+  lazy,
+  memo,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -8,30 +11,34 @@ import {
 } from 'react';
 import { MAX_REPLIES, MAX_REPLY_CHARS } from '../types/review.ts';
 import { UploadIcon } from './ProofMarks.tsx';
-import { UploadModal } from './UploadModal.tsx';
+
+const loadUploadModal = () => import('./UploadModal.tsx');
+const UploadModal = lazy(loadUploadModal);
 
 interface ReplyComposerProps {
   open: boolean;
   replyNumber: number;
   replyCount: number;
-  text: string;
-  onTextChange: (value: string) => void;
+  initialText?: string;
+  onDraftChange?: (value: string) => void;
   isLoading: boolean;
   error: { message: string; canRetry?: boolean } | null;
-  onCompare: () => void;
+  onClearError?: () => void;
+  onCompare: (replyText: string) => void;
   onCancelLoading: () => void;
   onClose: () => void;
   focusRequestId?: number;
 }
 
-export function ReplyComposer({
+export const ReplyComposer = memo(function ReplyComposer({
   open,
   replyNumber,
   replyCount,
-  text,
-  onTextChange,
+  initialText = '',
+  onDraftChange,
   isLoading,
   error,
+  onClearError,
   onCompare,
   onCancelLoading,
   onClose,
@@ -39,12 +46,28 @@ export function ReplyComposer({
 }: ReplyComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const uploadBtnRef = useRef<HTMLButtonElement>(null);
+  const [text, setText] = useState(initialText);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploadMounted, setUploadMounted] = useState(false);
+
+  // Sync local text when replyNumber changes (e.g. a reply was just submitted) or reopened with a reset draft.
+  useEffect(() => {
+    setText(initialText);
+  }, [initialText, replyNumber]);
 
   const atMaxReplies = replyCount >= MAX_REPLIES;
   const trimmedLen = text.trim().length;
   const isOverLimit = text.length > MAX_REPLY_CHARS;
   const overBy = text.length - MAX_REPLY_CHARS;
+
+  const updateText = useCallback(
+    (next: string) => {
+      setText(next);
+      onDraftChange?.(next);
+      if (error) onClearError?.();
+    },
+    [onDraftChange, error, onClearError]
+  );
 
   useLayoutEffect(() => {
     const el = textareaRef.current;
@@ -69,7 +92,7 @@ export function ReplyComposer({
 
   const handleUseFileText = useCallback(
     (extractedText: string) => {
-      onTextChange(extractedText);
+      updateText(extractedText);
       requestAnimationFrame(() => {
         const el = textareaRef.current;
         if (!el) return;
@@ -77,14 +100,14 @@ export function ReplyComposer({
         el.setSelectionRange(extractedText.length, extractedText.length);
       });
     },
-    [onTextChange]
+    [updateText]
   );
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault();
       if (!isLoading && !atMaxReplies && trimmedLen > 0 && !isOverLimit) {
-        onCompare();
+        onCompare(text);
       }
     } else if (e.key === 'Escape' && !isLoading) {
       e.preventDefault();
@@ -138,7 +161,7 @@ export function ReplyComposer({
               ref={textareaRef}
               id="followup-reply-textarea"
               value={text}
-              onChange={(e) => onTextChange(e.target.value)}
+              onChange={(e) => updateText(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder="Paste the client's reply here..."
               aria-invalid={isOverLimit || Boolean(error)}
@@ -168,7 +191,7 @@ export function ReplyComposer({
               {error.canRetry && (
                 <button
                   type="button"
-                  onClick={onCompare}
+                  onClick={() => onCompare(text)}
                   className="min-h-[36px] px-4 rounded-full border border-line-strong bg-surface-raised text-[13px] font-medium text-ink whitespace-nowrap cursor-pointer hover:bg-surface"
                 >
                   Retry
@@ -182,7 +205,7 @@ export function ReplyComposer({
               <button
                 type="button"
                 disabled={atMaxReplies || trimmedLen === 0 || isOverLimit}
-                onClick={onCompare}
+                onClick={() => onCompare(text)}
                 className="min-h-[44px] px-5 rounded-full bg-primary-fill text-primary-text text-[14px] font-medium whitespace-nowrap hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity duration-150 cursor-pointer"
               >
                 Compare with the brief
@@ -191,7 +214,12 @@ export function ReplyComposer({
                 ref={uploadBtnRef}
                 type="button"
                 disabled={atMaxReplies}
-                onClick={() => setUploadOpen(true)}
+                onMouseEnter={() => void loadUploadModal()}
+                onFocus={() => void loadUploadModal()}
+                onClick={() => {
+                  setUploadMounted(true);
+                  setUploadOpen(true);
+                }}
                 className="min-h-[44px] px-4 rounded-full border border-line-strong bg-transparent text-ink text-[14px] font-medium whitespace-nowrap inline-flex items-center gap-2 hover:bg-surface-raised disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-150 cursor-pointer"
               >
                 <UploadIcon size={15} />
@@ -210,16 +238,20 @@ export function ReplyComposer({
         </>
       )}
 
-      <UploadModal
-        open={uploadOpen}
-        hasExistingText={text.trim().length > 0}
-        incomingBatch={null}
-        openerRef={uploadBtnRef}
-        onClose={handleCloseUpload}
-        onUseText={handleUseFileText}
-      />
+      {uploadMounted && (
+        <Suspense fallback={null}>
+          <UploadModal
+            open={uploadOpen}
+            hasExistingText={text.trim().length > 0}
+            incomingBatch={null}
+            openerRef={uploadBtnRef}
+            onClose={handleCloseUpload}
+            onUseText={handleUseFileText}
+          />
+        </Suspense>
+      )}
     </section>
   );
-}
+});
 
 export default ReplyComposer;

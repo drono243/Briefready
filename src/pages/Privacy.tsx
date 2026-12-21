@@ -1,8 +1,7 @@
 import { ExternalLink } from 'lucide-react';
 import type { AppRoute } from '../lib/routeTransition.ts';
 import type { ThemeMode } from '../lib/theme.ts';
-import { MAX_FILE_BYTES, MAX_PDF_PAGES } from '../lib/fileExtract.ts';
-import { MAX_DRAFT_BYTES } from '../lib/schemas.ts';
+import { MAX_DRAFT_BYTES, MAX_FILE_BYTES, MAX_PDF_PAGES } from '../lib/limits.ts';
 import { MAX_REPLIES, MAX_REPLY_CHARS, MAX_REQUEST_CHARS, MAX_SCOPE_CHECK_CHARS } from '../types/review.ts';
 import {
   buildSupportMailto,

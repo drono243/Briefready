@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { VerdictSummary } from '../lib/topics.ts';
 
 interface VerdictTileProps {
@@ -12,7 +13,7 @@ interface VerdictTileProps {
   onRunAgain: () => void;
 }
 
-export function VerdictTile({
+export const VerdictTile = memo(function VerdictTile({
   verdict,
   activeFilterMode,
   partial,
@@ -91,4 +92,4 @@ export function VerdictTile({
       )}
     </section>
   );
-}
+});

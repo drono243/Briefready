@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReviewItem } from '../types/review.ts';
 import {
   PRIORITY_META,
@@ -22,7 +22,7 @@ interface AskPanelProps {
 
 const INITIAL_VISIBLE_COUNT = 7;
 
-function AutoGrowTextarea({
+const AutoGrowTextarea = memo(function AutoGrowTextarea({
   id,
   value,
   onChange,
@@ -50,7 +50,73 @@ function AutoGrowTextarea({
       className="w-full resize-none overflow-hidden rounded-[10px] border border-transparent hover:border-line focus:border-line-strong bg-transparent focus:bg-surface-sunk px-2 -mx-2 py-1.5 text-[14px] leading-[21px] text-ink transition-colors duration-150"
     />
   );
-}
+});
+
+const AskQuestionRow = memo(function AskQuestionRow({
+  question,
+  topicName,
+  quote,
+  onToggleSelect,
+  onUpdateText,
+}: {
+  question: AskQuestionState;
+  topicName: string;
+  quote: string | null;
+  onToggleSelect: (id: string) => void;
+  onUpdateText: (id: string, text: string) => void;
+}) {
+  return (
+    <li
+      className={`rounded-[18px] p-3.5 transition-colors duration-150 ${
+        question.selected
+          ? 'border border-line-strong bg-surface-raised'
+          : 'border border-line bg-surface-raised opacity-75'
+      }`}
+    >
+      <div className="flex items-start gap-2">
+        <label className="relative min-w-[44px] min-h-[44px] inline-flex items-center justify-center shrink-0 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={question.selected}
+            onChange={() => onToggleSelect(question.id)}
+            aria-label={`Include question: ${question.text}`}
+            className="sr-only peer"
+          />
+          <span
+            aria-hidden="true"
+            className={`w-5 h-5 rounded-[6px] border inline-flex items-center justify-center transition-colors duration-150 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink ${
+              question.selected
+                ? 'bg-primary-fill border-primary-fill text-primary-text'
+                : 'bg-surface-sunk border-line-strong text-transparent'
+            }`}
+          >
+            <CheckSmallIcon size={13} />
+          </span>
+        </label>
+
+        <div className="min-w-0 flex-1 space-y-1">
+          <label htmlFor={`ask-edit-${question.id}`} className="sr-only">
+            Edit question text
+          </label>
+          <AutoGrowTextarea
+            id={`ask-edit-${question.id}`}
+            value={question.text}
+            onChange={(val) => onUpdateText(question.id, val)}
+          />
+          <p className="text-[13px] leading-[19px] text-ink-3 truncate">
+            {question.fromConflict && (
+              <span className="inline-block mr-2 text-[12px] font-medium text-ink-2 border border-line-strong rounded-full px-2 py-0.5 bg-surface-sunk align-baseline">
+                From a conflict
+              </span>
+            )}
+            {topicName}
+            {quote ? `: \u201C${quote}\u201D` : ''}
+          </p>
+        </div>
+      </div>
+    </li>
+  );
+});
 
 async function writeClipboard(value: string): Promise<boolean> {
   if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
@@ -77,7 +143,7 @@ async function writeClipboard(value: string): Promise<boolean> {
   }
 }
 
-export function AskPanel({
+export const AskPanel = memo(function AskPanel({
   questions,
   items,
   onToggleSelect,
@@ -134,9 +200,17 @@ export function AskPanel({
   );
   const selectedCount = selectedQuestions.length;
 
-  const chatPreview = useMemo(() => formatChatMessage(visiblePool), [visiblePool]);
-  const emailPreview = useMemo(() => formatEmailMessage(visiblePool), [visiblePool]);
-  const activePreview = format === 'chat' ? chatPreview : emailPreview;
+  const activePreview = useMemo(
+    () => (format === 'chat' ? formatChatMessage(visiblePool) : formatEmailMessage(visiblePool)),
+    [format, visiblePool]
+  );
+  const contextById = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof getQuestionContext>>();
+    for (const q of displayedQuestions) {
+      map.set(q.id, getQuestionContext(q, items));
+    }
+    return map;
+  }, [displayedQuestions, items]);
   const whatsAppUrl = useMemo(() => buildWhatsAppUrl(visiblePool), [visiblePool]);
   const mailtoUrl = useMemo(() => buildMailtoUrl(visiblePool), [visiblePool]);
 
@@ -220,59 +294,16 @@ export function AskPanel({
 
                 <ul className="space-y-2.5 mt-3">
                   {group.map((q) => {
-                    const ctx = getQuestionContext(q, items);
+                    const ctx = contextById.get(q.id) ?? getQuestionContext(q, items);
                     return (
-                      <li
+                      <AskQuestionRow
                         key={q.id}
-                        className={`rounded-[18px] p-3.5 transition-colors duration-150 ${
-                          q.selected
-                            ? 'border border-line-strong bg-surface-raised'
-                            : 'border border-line bg-surface-raised opacity-75'
-                        }`}
-                      >
-                        <div className="flex items-start gap-2">
-                          {/* Custom checkbox */}
-                          <label className="relative min-w-[44px] min-h-[44px] inline-flex items-center justify-center shrink-0 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={q.selected}
-                              onChange={() => onToggleSelect(q.id)}
-                              aria-label={`Include question: ${q.text}`}
-                              className="sr-only peer"
-                            />
-                            <span
-                              aria-hidden="true"
-                              className={`w-5 h-5 rounded-[6px] border inline-flex items-center justify-center transition-colors duration-150 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink ${
-                                q.selected
-                                  ? 'bg-primary-fill border-primary-fill text-primary-text'
-                                  : 'bg-surface-sunk border-line-strong text-transparent'
-                              }`}
-                            >
-                              <CheckSmallIcon size={13} />
-                            </span>
-                          </label>
-
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <label htmlFor={`ask-edit-${q.id}`} className="sr-only">
-                              Edit question text
-                            </label>
-                            <AutoGrowTextarea
-                              id={`ask-edit-${q.id}`}
-                              value={q.text}
-                              onChange={(val) => onUpdateText(q.id, val)}
-                            />
-                            <p className="text-[13px] leading-[19px] text-ink-3 truncate">
-                              {q.fromConflict && (
-                                <span className="inline-block mr-2 text-[12px] font-medium text-ink-2 border border-line-strong rounded-full px-2 py-0.5 bg-surface-sunk align-baseline">
-                                  From a conflict
-                                </span>
-                              )}
-                              {ctx.topicName}
-                              {ctx.quote ? `: \u201C${ctx.quote}\u201D` : ''}
-                            </p>
-                          </div>
-                        </div>
-                      </li>
+                        question={q}
+                        topicName={ctx.topicName}
+                        quote={ctx.quote}
+                        onToggleSelect={onToggleSelect}
+                        onUpdateText={onUpdateText}
+                      />
                     );
                   })}
                 </ul>
@@ -423,4 +454,4 @@ export function AskPanel({
       </section>
     </div>
   );
-}
+});

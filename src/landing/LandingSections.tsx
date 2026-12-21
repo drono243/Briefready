@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { memo, useEffect } from 'react';
 import type { AppRoute } from '../lib/routeTransition.ts';
 import type { ThemeMode } from '../lib/theme.ts';
 import type { FooterNavigateOptions } from '../components/Footer.tsx';
@@ -19,7 +19,7 @@ interface LandingSectionsProps {
   ) => void;
 }
 
-export function LandingSections({
+export const LandingSections = memo(function LandingSections({
   theme,
   onToggleTheme,
   onOpenHowItDecides,
@@ -47,6 +47,7 @@ export function LandingSections({
       }, 150);
     };
 
+    window.dispatchEvent(new Event('briefready:landing-mounted'));
     window.addEventListener('resize', onResize, { passive: true });
     return () => {
       cancelAnimationFrame(raf);
@@ -69,4 +70,6 @@ export function LandingSections({
       />
     </div>
   );
-}
+});
+
+export default LandingSections;

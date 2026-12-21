@@ -141,3 +141,6 @@ export function HowItDecidesSheet({ open, onClose, config }: HowItDecidesSheetPr
     </div>
   );
 }
+
+export default HowItDecidesSheet;
+

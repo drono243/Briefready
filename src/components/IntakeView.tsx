@@ -1,4 +1,7 @@
 import {
+  lazy,
+  memo,
+  Suspense,
   useCallback,
   useLayoutEffect,
   useRef,
@@ -9,7 +12,10 @@ import {
 import { ChevronRight } from 'lucide-react';
 import { MAX_REQUEST_CHARS, SAMPLE_REQUESTS } from '../types/review.ts';
 import { ProofMarkIcon, UploadIcon } from './ProofMarks.tsx';
-import { UploadModal, type IncomingFileBatch } from './UploadModal.tsx';
+import type { IncomingFileBatch } from './UploadModal.tsx';
+
+const loadUploadModal = () => import('./UploadModal.tsx');
+const UploadModal = lazy(loadUploadModal);
 
 interface IntakeViewProps {
   text: string;
@@ -20,7 +26,7 @@ interface IntakeViewProps {
   onRetry: () => void;
 }
 
-export function IntakeView({
+export const IntakeView = memo(function IntakeView({
   text,
   onTextChange,
   onSubmit,
@@ -35,6 +41,7 @@ export function IntakeView({
   const pendingCaretAtEndRef = useRef(false);
 
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploadMounted, setUploadMounted] = useState(false);
   const [incomingBatch, setIncomingBatch] = useState<IncomingFileBatch | null>(null);
   const [paperDragOver, setPaperDragOver] = useState(false);
   const [fileAnnouncement, setFileAnnouncement] = useState('');
@@ -86,6 +93,7 @@ export function IntakeView({
   const handlePaperDragEnter = (event: DragEvent<HTMLDivElement>) => {
     if (!hasDraggedFiles(event) || isLoading) return;
     event.preventDefault();
+    void loadUploadModal();
     paperDragDepthRef.current += 1;
     setPaperDragOver(true);
   };
@@ -118,11 +126,13 @@ export function IntakeView({
       file: files[0],
       multipleDropped: files.length > 1,
     });
+    setUploadMounted(true);
     setUploadOpen(true);
   };
 
   const handleOpenUpload = () => {
     setIncomingBatch(null);
+    setUploadMounted(true);
     setUploadOpen(true);
   };
 
@@ -294,6 +304,8 @@ export function IntakeView({
                 <button
                   ref={uploadButtonRef}
                   type="button"
+                  onMouseEnter={() => void loadUploadModal()}
+                  onFocus={() => void loadUploadModal()}
                   onClick={handleOpenUpload}
                   disabled={isLoading}
                   className="min-h-[44px] px-5 rounded-full border border-line bg-transparent text-ink-2 text-[14px] font-medium inline-flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors duration-200 hover:text-ink hover:border-line-strong hover:bg-surface-raised disabled:opacity-50"
@@ -352,16 +364,20 @@ export function IntakeView({
         </div>
       </div>
 
-      <UploadModal
-        open={uploadOpen}
-        hasExistingText={text.trim().length > 0}
-        incomingBatch={incomingBatch}
-        openerRef={uploadButtonRef}
-        onClose={handleCloseUpload}
-        onUseText={handleUseText}
-        onAfterUseText={handleAfterUseText}
-      />
+      {uploadMounted && (
+        <Suspense fallback={null}>
+          <UploadModal
+            open={uploadOpen}
+            hasExistingText={text.trim().length > 0}
+            incomingBatch={incomingBatch}
+            openerRef={uploadButtonRef}
+            onClose={handleCloseUpload}
+            onUseText={handleUseText}
+            onAfterUseText={handleAfterUseText}
+          />
+        </Suspense>
+      )}
     </section>
   );
-}
+});
 

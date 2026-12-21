@@ -1,7 +1,7 @@
 import type { AppRoute } from '../lib/routeTransition.ts';
 import type { ThemeMode } from '../lib/theme.ts';
 import { Footer, type FooterNavigateOptions } from '../components/Footer.tsx';
-import { scrollToTopAndFocusInput } from './gsapSetup.ts';
+import { scrollToTopAndFocusInput } from '../lib/scroll.ts';
 
 interface LandingClosingProps {
   theme: ThemeMode;

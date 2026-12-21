@@ -6,6 +6,14 @@ import {
   MAX_SCOPE_LOCKED_ITEMS,
   MAX_SCOPE_VERSIONS,
 } from '../types/review.ts';
+import {
+  MAX_DRAFT_AGE_MS,
+  MAX_DRAFT_BYTES,
+  sanitizePlainText,
+  sanitizeSingleLine,
+} from './limits.ts';
+
+export { MAX_DRAFT_AGE_MS, MAX_DRAFT_BYTES, sanitizePlainText, sanitizeSingleLine };
 
 export const MAX_MODEL_ITEMS = 40;
 export const MAX_MODEL_QUESTIONS = 12;
@@ -17,8 +25,6 @@ export const MAX_LABEL_LENGTH = 120;
 export const MAX_REASON_LENGTH = 240;
 export const MAX_CONFLICT_REASON_LENGTH = 200;
 export const MAX_QUESTION_LENGTH = 200;
-export const MAX_DRAFT_BYTES = 400 * 1024; // 400 KB
-export const MAX_DRAFT_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 export const ALLOWED_ITEM_STATUSES = ['confirmed', 'unclear', 'missing'] as const;
 export const ALLOWED_FOLLOWUP_TO_STATUSES = ['confirmed', 'unclear'] as const;
@@ -43,32 +49,6 @@ export const ALLOWED_TOPIC_STATES = ['stated', 'unclear', 'absent'] as const;
 export const ALLOWED_ITEM_ORIGINS = ['model', 'rule', 'user'] as const;
 
 export const ALLOWED_RAIL_TABS = ['notes', 'brief', 'ask', 'scope'] as const;
-
-/**
- * Removes NUL and ASCII control characters except newline (\n) and tab (\t),
- * converts CRLF/CR to LF, and normalizes Unicode to NFC.
- */
-export function sanitizePlainText(input: string): string {
-  return input
-    .normalize('NFC')
-    .replace(/\r\n/g, '\n')
-    .replace(/\r/g, '\n')
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
-}
-
-/**
- * Removes all control characters including newlines for single-line fields.
- */
-export function sanitizeSingleLine(input: string, maxLength: number): string {
-  return input
-    .normalize('NFC')
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u001F\u007F]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, maxLength);
-}
 
 /**
  * Strict server request schema: exact { text: string } with no extra fields.

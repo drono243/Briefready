@@ -1,6 +1,6 @@
 import type { ItemStatus, ReviewItem, ReviewResult } from '../types/review.ts';
 
-import { MAX_DRAFT_AGE_MS, MAX_DRAFT_BYTES, sanitizePlainText } from './schemas.ts';
+import { MAX_DRAFT_AGE_MS, MAX_DRAFT_BYTES, sanitizePlainText } from './limits.ts';
 
 const DRAFT_STORAGE_KEY = 'briefready_draft_v1';
 

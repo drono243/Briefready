@@ -48,8 +48,7 @@ import {
   SAMPLE_REQUESTS,
   TOPIC_LABELS,
 } from '../types/review.ts';
-import { MAX_FILE_BYTES, MAX_PDF_PAGES } from '../lib/fileExtract.ts';
-import { MAX_DRAFT_BYTES } from '../lib/schemas.ts';
+import { MAX_DRAFT_BYTES, MAX_FILE_BYTES, MAX_PDF_PAGES } from '../lib/limits.ts';
 import { Footer, type FooterNavigateOptions } from '../components/Footer.tsx';
 import { StatusChip } from '../components/StatusChip.tsx';
 import type { AppRoute } from '../lib/routeTransition.ts';
