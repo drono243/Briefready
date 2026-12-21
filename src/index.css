@@ -6,58 +6,118 @@
 */
 html[data-theme="light"] {
   color-scheme: light;
-  --bg: #fdfcfc;
-  --surface: #f5f3f1;
-  --surface-raised: #fdfcfc;
-  --surface-sunk: #ebe8e4;
-  --line: #ebe8e4;
-  --line-strong: #d9d4ce;
-  --text: #000000;
-  --text-2: #44403b;
-  --text-3: #777169;
-  --primary-fill: #000000;
-  --primary-text: #fdfcfc;
-  --mark-confirmed: rgba(0, 0, 0, 0.05);
-  --mark-unclear: rgba(0, 0, 0, 0.09);
-  --mark-underline: #000000;
+  --bg: #f5f5f5;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-sunk: #ebebeb;
+  --paper: #fffdf8;
+  --line: #e5e5e5;
+  --line-strong: #d4d4d4;
+  --text: #111111;
+  --text-2: #404040;
+  --text-3: #636363;
+  --primary-fill: #111111;
+  --primary-text: #ffffff;
+
+  /* Status tokens (status signaling only — never for buttons or decoration) */
+  --status-confirmed: #146c36;
+  --status-confirmed-bg: #e9f7ee;
+  --status-confirmed-border: #bfe5cd;
+  --status-unclear: #92500a;
+  --status-unclear-bg: #fef4e2;
+  --status-unclear-border: #f5d8a3;
+  --status-missing: #b4123c;
+  --status-missing-bg: #fdecef;
+  --status-missing-border: #f5beca;
+  --status-conflict: #6d28d9;
+  --status-conflict-bg: #f2ecfd;
+  --status-conflict-border: #d8c7f8;
+  --status-info: #404040;
+  --status-info-bg: #ebebeb;
+  --status-info-border: #d4d4d4;
+
+  /* Marks on paper (refined further in workspace stage) */
+  --mark-confirmed: rgba(20, 108, 54, 0.08);
+  --mark-unclear: rgba(146, 80, 10, 0.10);
+  --mark-underline: #146c36;
   --card-inset: none;
-  --ruled-line: rgba(0, 0, 0, 0.04);
-  --backdrop: rgba(0, 0, 0, 0.25);
-  --scrollbar-thumb: #d9d4ce;
-  --scrollbar-thumb-hover: #777169;
+  --ruled-line: rgba(17, 17, 17, 0.045);
+  --backdrop: rgba(0, 0, 0, 0.28);
+  --scrollbar-thumb: #d4d4d4;
+  --scrollbar-thumb-hover: #636363;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.03);
   --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.06);
-  --wavy-url: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='5' viewBox='0 0 12 5'%3E%3Cpath d='M0 3.2 Q3 0.6 6 3.2 T12 3.2' fill='none' stroke='%23000000' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  --wavy-url: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='5' viewBox='0 0 12 5'%3E%3Cpath d='M0 3.2 Q3 0.6 6 3.2 T12 3.2' fill='none' stroke='%2392500a' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
   --capsule-bg: rgba(253, 252, 252, 0.82);
   --capsule-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
   --capsule-scrim: rgba(253, 252, 252, 0.4);
+
+  /* Radii & motion tokens */
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --motion-slow: 320ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-move: cubic-bezier(0.2, 0, 0, 1);
 }
 
 html[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0b0b0a;
-  --surface: #141413;
-  --surface-raised: #1b1a19;
-  --surface-sunk: #0f0f0e;
-  --line: rgba(255, 255, 255, 0.08);
-  --line-strong: rgba(255, 255, 255, 0.16);
-  --text: #f5f3f1;
-  --text-2: #c9c4bc;
-  --text-3: #8f8981;
-  --primary-fill: #f5f3f1;
-  --primary-text: #0b0b0a;
-  --mark-confirmed: rgba(255, 255, 255, 0.07);
-  --mark-unclear: rgba(255, 255, 255, 0.12);
-  --mark-underline: #f5f3f1;
+  --bg: #0a0a0a;
+  --surface: #141414;
+  --surface-raised: #1c1c1c;
+  --surface-sunk: #0f0f0f;
+  --paper: #121212;
+  --line: rgba(255, 255, 255, 0.10);
+  --line-strong: rgba(255, 255, 255, 0.18);
+  --text: #f5f5f5;
+  --text-2: #c7c7c7;
+  --text-3: #949494;
+  --primary-fill: #f5f5f5;
+  --primary-text: #0a0a0a;
+
+  /* Status tokens (12% status opacity backgrounds on dark) */
+  --status-confirmed: #4ade80;
+  --status-confirmed-bg: rgba(74, 222, 128, 0.12);
+  --status-confirmed-border: rgba(74, 222, 128, 0.28);
+  --status-unclear: #fbbf24;
+  --status-unclear-bg: rgba(251, 191, 36, 0.12);
+  --status-unclear-border: rgba(251, 191, 36, 0.28);
+  --status-missing: #fb7185;
+  --status-missing-bg: rgba(251, 113, 133, 0.12);
+  --status-missing-border: rgba(251, 113, 133, 0.28);
+  --status-conflict: #c4b5fd;
+  --status-conflict-bg: rgba(196, 181, 253, 0.12);
+  --status-conflict-border: rgba(196, 181, 253, 0.28);
+  --status-info: #c7c7c7;
+  --status-info-bg: rgba(255, 255, 255, 0.06);
+  --status-info-border: rgba(255, 255, 255, 0.14);
+
+  /* Marks on paper (refined further in workspace stage) */
+  --mark-confirmed: rgba(74, 222, 128, 0.12);
+  --mark-unclear: rgba(251, 191, 36, 0.12);
+  --mark-underline: #4ade80;
   --card-inset: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --ruled-line: rgba(255, 255, 255, 0.04);
+  --ruled-line: rgba(255, 255, 255, 0.045);
   --backdrop: rgba(0, 0, 0, 0.64);
   --scrollbar-thumb: rgba(255, 255, 255, 0.18);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.34);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --shadow-popover: 0 16px 40px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  --wavy-url: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='5' viewBox='0 0 12 5'%3E%3Cpath d='M0 3.2 Q3 0.6 6 3.2 T12 3.2' fill='none' stroke='%23f5f3f1' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  --wavy-url: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='5' viewBox='0 0 12 5'%3E%3Cpath d='M0 3.2 Q3 0.6 6 3.2 T12 3.2' fill='none' stroke='%23fbbf24' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
   --capsule-bg: rgba(20, 20, 19, 0.78);
   --capsule-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --capsule-scrim: rgba(11, 11, 10, 0.4);
+
+  /* Radii & motion tokens */
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --motion-slow: 320ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-move: cubic-bezier(0.2, 0, 0, 1);
 }
 
 @theme {
@@ -69,6 +129,7 @@ html[data-theme="dark"] {
   --color-surface: var(--surface);
   --color-surface-raised: var(--surface-raised);
   --color-surface-sunk: var(--surface-sunk);
+  --color-paper: var(--paper);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
   --color-ink: var(--text);
@@ -76,6 +137,22 @@ html[data-theme="dark"] {
   --color-ink-3: var(--text-3);
   --color-primary-fill: var(--primary-fill);
   --color-primary-text: var(--primary-text);
+
+  --color-confirmed: var(--status-confirmed);
+  --color-confirmed-bg: var(--status-confirmed-bg);
+  --color-confirmed-border: var(--status-confirmed-border);
+  --color-unclear: var(--status-unclear);
+  --color-unclear-bg: var(--status-unclear-bg);
+  --color-unclear-border: var(--status-unclear-border);
+  --color-missing: var(--status-missing);
+  --color-missing-bg: var(--status-missing-bg);
+  --color-missing-border: var(--status-missing-border);
+  --color-conflict: var(--status-conflict);
+  --color-conflict-bg: var(--status-conflict-bg);
+  --color-conflict-border: var(--status-conflict-border);
+  --color-info: var(--status-info);
+  --color-info-bg: var(--status-info-bg);
+  --color-info-border: var(--status-info-border);
 }
 
 @layer base {
@@ -149,17 +226,17 @@ html.theme-transition *::after {
 }
 
 @layer components {
-  /* Surface elevation helper with dark-mode 1px inner top highlight */
+  /* Surface elevation helpers (canvas → card → popover) */
   .card-surface {
     background-color: var(--surface);
     border: 1px solid var(--line);
-    box-shadow: var(--card-inset);
+    box-shadow: var(--shadow-card);
   }
 
   .card-raised {
     background-color: var(--surface-raised);
     border: 1px solid var(--line);
-    box-shadow: var(--card-inset);
+    box-shadow: var(--shadow-card);
   }
 
   .card-popover {

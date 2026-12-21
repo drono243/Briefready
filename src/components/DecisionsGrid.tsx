@@ -1,5 +1,6 @@
 import type { DecisionTopic } from '../types/review.ts';
 import type { TopicDecision } from '../lib/topics.ts';
+import { GitCompareArrows } from 'lucide-react';
 import { ProofMarkIcon } from './ProofMarks.tsx';
 
 interface DecisionsGridProps {
@@ -58,17 +59,12 @@ export function DecisionsGrid({
                   {d.name}
                 </span>
                 {d.hasConflict ? (
-                  <svg
-                    width="15"
-                    height="15"
-                    viewBox="0 0 16 16"
-                    fill="none"
+                  <GitCompareArrows
+                    size={15}
+                    strokeWidth={1.75}
                     aria-hidden="true"
-                    className="text-ink mt-0.5 shrink-0"
-                  >
-                    <line x1="2" y1="6.5" x2="14" y2="6.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                    <line x1="2" y1="10.5" x2="14" y2="10.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                  </svg>
+                    className="text-conflict mt-0.5 shrink-0"
+                  />
                 ) : (
                   <ProofMarkIcon
                     status={markStatus}

@@ -20,6 +20,7 @@
     "eslint": "^10.17.0",
     "express": "^4.21.2",
     "gsap": "^3.15.1",
+    "lucide-react": "^1.94.0",
     "mammoth": "^1.13.1",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.0.1",
