@@ -1,5 +1,7 @@
 import { useEffect } from 'react';
+import type { AppRoute } from '../lib/routeTransition.ts';
 import type { ThemeMode } from '../lib/theme.ts';
+import type { FooterNavigateOptions } from '../components/Footer.tsx';
 import { ensureGsapRegistered, ScrollTrigger } from './gsapSetup.ts';
 import { LandingStory } from './LandingStory.tsx';
 import { LandingBento } from './LandingBento.tsx';
@@ -11,12 +13,17 @@ interface LandingSectionsProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
   onOpenHowItDecides: () => void;
+  onNavigate?: (
+    route: Exclude<AppRoute, 'not-found'>,
+    options?: FooterNavigateOptions
+  ) => void;
 }
 
 export function LandingSections({
   theme,
   onToggleTheme,
   onOpenHowItDecides,
+  onNavigate,
 }: LandingSectionsProps) {
   useEffect(() => {
     ensureGsapRegistered();
@@ -58,6 +65,7 @@ export function LandingSections({
         theme={theme}
         onToggleTheme={onToggleTheme}
         onOpenHowItDecides={onOpenHowItDecides}
+        onNavigate={onNavigate}
       />
     </div>
   );

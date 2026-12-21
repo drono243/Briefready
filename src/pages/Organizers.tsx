@@ -50,11 +50,20 @@ import {
 } from '../types/review.ts';
 import { MAX_FILE_BYTES, MAX_PDF_PAGES } from '../lib/fileExtract.ts';
 import { MAX_DRAFT_BYTES } from '../lib/schemas.ts';
-import { Footer } from '../components/Footer.tsx';
+import { Footer, type FooterNavigateOptions } from '../components/Footer.tsx';
 import { StatusChip } from '../components/StatusChip.tsx';
+import type { AppRoute } from '../lib/routeTransition.ts';
+import type { ThemeMode } from '../lib/theme.ts';
 
 interface OrganizersProps {
   onTryTool: (sampleText?: string) => void;
+  onNavigate?: (
+    route: Exclude<AppRoute, 'not-found'>,
+    options?: FooterNavigateOptions
+  ) => void;
+  onOpenHowItDecides?: () => void;
+  theme?: ThemeMode;
+  onToggleTheme?: () => void;
 }
 
 interface SectionLink {
@@ -382,7 +391,13 @@ function SectionHeading({
   );
 }
 
-export default function Organizers({ onTryTool }: OrganizersProps) {
+export default function Organizers({
+  onTryTool,
+  onNavigate,
+  onOpenHowItDecides,
+  theme,
+  onToggleTheme,
+}: OrganizersProps) {
   const [activeId, setActiveId] = useState<string>(SECTION_LINKS[0].id);
 
   // Gentle one-time fade reveal on scroll; falls back immediately if unsupported or throws.
@@ -1349,7 +1364,12 @@ export default function Organizers({ onTryTool }: OrganizersProps) {
         </div>
       </div>
 
-      <Footer />
+      <Footer
+        onNavigate={onNavigate}
+        onOpenHowItDecides={onOpenHowItDecides}
+        theme={theme}
+        onToggleTheme={onToggleTheme}
+      />
     </div>
   );
 }

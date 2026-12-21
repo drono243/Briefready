@@ -1,16 +1,101 @@
 import { flushSync } from 'react-dom';
 
-export type AppRoute = 'tool' | 'organizers';
+export type AppRoute =
+  | 'tool'
+  | 'organizers'
+  | 'about'
+  | 'contact'
+  | 'privacy'
+  | 'terms'
+  | 'not-found';
+
+export const ROUTE_PATHS: Record<Exclude<AppRoute, 'not-found'>, string> = {
+  tool: '/',
+  organizers: '/organizers',
+  about: '/about',
+  contact: '/contact',
+  privacy: '/privacy',
+  terms: '/terms',
+};
+
+const ROUTE_META: Record<AppRoute, { title: string; description: string }> = {
+  tool: {
+    title: 'BriefReady - Read the request before you reply',
+    description:
+      "Review a client request before replying. Sorts every point into Confirmed, Unclear, or Missing using only the client's exact words.",
+  },
+  organizers: {
+    title: 'For organizers - BriefReady',
+    description:
+      'Architecture, evidence rules, Round 1 research, and build notes for BriefReady.',
+  },
+  about: {
+    title: 'About - BriefReady',
+    description:
+      'How BriefReady helps freelancers turn vague client requests into evidence-backed requirements without inventing scope. Built by Team Iflixeditor.',
+  },
+  contact: {
+    title: 'Contact & Support - BriefReady',
+    description:
+      'Get support, report a bug, share feedback, or reach out about partnerships with the BriefReady team.',
+  },
+  privacy: {
+    title: 'Privacy Policy - BriefReady',
+    description:
+      'How BriefReady handles pasted text, browser-parsed files, Gemini API processing, local browser drafts, logs, and cookies.',
+  },
+  terms: {
+    title: 'Terms of Service - BriefReady',
+    description:
+      'Terms of use, AI output limitations, verification responsibilities, and acceptable use for BriefReady.',
+  },
+  'not-found': {
+    title: 'Page not found - BriefReady',
+    description: 'The page you requested could not be found on BriefReady.',
+  },
+};
 
 export function getRouteFromPathname(pathname: string): AppRoute {
   const normalized = pathname.replace(/\/+$/, '') || '/';
-  return normalized === '/organizers' ? 'organizers' : 'tool';
+  switch (normalized) {
+    case '/':
+      return 'tool';
+    case '/organizers':
+      return 'organizers';
+    case '/about':
+      return 'about';
+    case '/contact':
+      return 'contact';
+    case '/privacy':
+      return 'privacy';
+    case '/terms':
+      return 'terms';
+    default:
+      return 'not-found';
+  }
 }
 
 export function getDocumentTitle(route: AppRoute): string {
-  return route === 'organizers'
-    ? 'For organizers - BriefReady'
-    : 'BriefReady - Read the request before you reply';
+  return ROUTE_META[route].title;
+}
+
+export function getDocumentDescription(route: AppRoute): string {
+  return ROUTE_META[route].description;
+}
+
+export function syncDocumentMeta(route: AppRoute): void {
+  if (typeof document === 'undefined') return;
+  const meta = ROUTE_META[route];
+  document.title = meta.title;
+
+  const setMeta = (selector: string, content: string) => {
+    const el = document.querySelector<HTMLMetaElement>(selector);
+    if (el) el.setAttribute('content', content);
+  };
+
+  setMeta('meta[name="description"]', meta.description);
+  setMeta('meta[property="og:title"]', meta.title);
+  setMeta('meta[property="og:description"]', meta.description);
 }
 
 interface ViewTransitionLike {

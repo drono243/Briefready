@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
-import { ArrowLeft, Award } from 'lucide-react';
+import { ArrowLeft, Award, Info } from 'lucide-react';
+import type { AppRoute } from '../lib/routeTransition.ts';
 import type { ThemeMode } from '../lib/theme.ts';
+import { isPlainLeftClick } from '../lib/siteConfig.ts';
 import { ThemeToggle } from './ThemeToggle.tsx';
 import { prefersReducedMotion, scrollToSectionId, scrollToTopAndFocusInput } from '../landing/gsapSetup.ts';
 
@@ -17,6 +19,11 @@ interface HeaderProps {
   showTryIt?: boolean;
   onTryIt?: () => void;
   isOrganizersPage?: boolean;
+  activeRoute?: AppRoute;
+  onNavigateRoute?: (
+    route: Exclude<AppRoute, 'not-found'>,
+    options?: { sourceEl?: HTMLElement | null; sectionId?: string }
+  ) => void;
   onToggleOrganizers?: (sourceEl?: HTMLElement | null) => void;
   onNavigateHomeFromOrganizers?: (sourceEl?: HTMLElement | null, targetSection?: SpySectionId) => void;
   organizersBtnRef?: RefObject<HTMLButtonElement | null>;
@@ -250,10 +257,13 @@ export function Header({
   showTryIt = false,
   onTryIt,
   isOrganizersPage = false,
+  activeRoute = 'tool',
+  onNavigateRoute,
   onToggleOrganizers,
   onNavigateHomeFromOrganizers,
   organizersBtnRef,
 }: HeaderProps) {
+  const isSubpage = isOrganizersPage || activeRoute !== 'tool';
   const [rendered, setRendered] = useState(false);
   const [closing, setClosing] = useState(false);
   const [desktopLeft, setDesktopLeft] = useState<number>(16);
@@ -412,7 +422,7 @@ export function Header({
 
   // Scroll spy tracking active home page section using IntersectionObserver.
   useEffect(() => {
-    if (showNewRequest || isOrganizersPage) {
+    if (showNewRequest || isSubpage) {
       setActiveSection(null);
       return;
     }
@@ -469,7 +479,7 @@ export function Header({
 
     elements.forEach((el) => observer.observe(el));
     return () => observer.disconnect();
-  }, [showNewRequest, isOrganizersPage]);
+  }, [showNewRequest, isSubpage]);
 
   const handleRowKeyDown = (e: KeyboardEvent<HTMLElement>, index: number) => {
     const count = NAV_ROWS.length;
@@ -535,13 +545,17 @@ export function Header({
       return;
     }
 
-    if (isOrganizersPage) {
+    if (isSubpage) {
       closeMenu(false, () => {
         if (onNavigateHomeFromOrganizers) {
           onNavigateHomeFromOrganizers(
             window.innerWidth >= 768 ? organizersBtnRef?.current : triggerMobileRef.current,
             row.kind === 'try' ? 'hero-intake' : row.spyId
           );
+        } else if (onNavigateRoute) {
+          onNavigateRoute('tool', {
+            sectionId: row.kind === 'try' ? 'hero-intake' : row.spyId,
+          });
         } else {
           onToggleOrganizers?.();
         }
@@ -580,12 +594,15 @@ export function Header({
             }`}
           >
             <a
-              href="#top"
+              href="/"
               onClick={(e) => {
+                if (!isPlainLeftClick(e)) return;
                 e.preventDefault();
                 closeMenu(false);
                 if (isOrganizersPage && onToggleOrganizers) {
                   onToggleOrganizers(organizersBtnRef?.current ?? e.currentTarget);
+                } else if (isSubpage && onNavigateRoute) {
+                  onNavigateRoute('tool', { sourceEl: e.currentTarget, sectionId: 'hero-intake' });
                 } else if (showNewRequest) {
                   onNewRequest();
                 } else {
@@ -596,6 +613,26 @@ export function Header({
             >
               BriefReady
             </a>
+
+            {onNavigateRoute && (
+              <a
+                href="/about"
+                aria-current={activeRoute === 'about' ? 'page' : undefined}
+                onClick={(e) => {
+                  if (!isPlainLeftClick(e)) return;
+                  e.preventDefault();
+                  closeMenu(false);
+                  onNavigateRoute('about', { sourceEl: e.currentTarget });
+                }}
+                className={`hidden lg:inline-flex items-center h-[36px] px-2.5 rounded-full text-[14px] whitespace-nowrap transition-colors duration-150 ${
+                  activeRoute === 'about'
+                    ? 'text-ink font-medium'
+                    : 'text-ink-2 hover:text-ink'
+                }`}
+              >
+                About
+              </a>
+            )}
 
             <button
               ref={triggerDesktopRef}
@@ -676,12 +713,15 @@ export function Header({
           }`}
         >
           <a
-            href="#top"
+            href="/"
             onClick={(e) => {
+              if (!isPlainLeftClick(e)) return;
               e.preventDefault();
               closeMenu(false);
               if (isOrganizersPage && onToggleOrganizers) {
                 onToggleOrganizers(e.currentTarget);
+              } else if (isSubpage && onNavigateRoute) {
+                onNavigateRoute('tool', { sourceEl: e.currentTarget, sectionId: 'hero-intake' });
               } else if (showNewRequest) {
                 onNewRequest();
               } else {
@@ -757,6 +797,31 @@ export function Header({
                       </>
                     )}
                   </button>
+                </li>
+              )}
+
+              {onNavigateRoute && (
+                <li
+                  className={`lg:hidden ${
+                    closing ? 'animate-nav-row-exit' : reduced ? '' : 'animate-nav-row-enter'
+                  }`}
+                >
+                  <a
+                    href="/about"
+                    aria-current={activeRoute === 'about' ? 'page' : undefined}
+                    onClick={(e) => {
+                      if (!isPlainLeftClick(e)) return;
+                      e.preventDefault();
+                      const el = e.currentTarget;
+                      closeMenu(false, () => onNavigateRoute('about', { sourceEl: el }));
+                    }}
+                    className={`nav-stack-row w-full h-[52px] rounded-[16px] capsule-surface px-4 flex items-center gap-3 text-[15px] font-medium cursor-pointer transition-[border-color] duration-150 ${
+                      activeRoute === 'about' ? 'border-ink text-ink' : 'text-ink hover:border-line-strong'
+                    }`}
+                  >
+                    <Info size={16} strokeWidth={1.75} aria-hidden="true" className="text-ink-3 shrink-0" />
+                    <span>About</span>
+                  </a>
                 </li>
               )}
 

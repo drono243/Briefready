@@ -23,9 +23,10 @@ import {
 } from './types/review.ts';
 import { buildConflictQuestionText } from './lib/conflicts.ts';
 import {
-  getDocumentTitle,
   getRouteFromPathname,
+  ROUTE_PATHS,
   runCircularRouteTransition,
+  syncDocumentMeta,
   type AppRoute,
 } from './lib/routeTransition.ts';
 import {
@@ -86,6 +87,11 @@ import {
 const ReplyComposer = lazy(() => import('./components/ReplyComposer.tsx'));
 const HomeShaderBackground = lazy(() => import('./components/HomeShaderBackground.tsx'));
 const Organizers = lazy(() => import('./pages/Organizers.tsx'));
+const About = lazy(() => import('./pages/About.tsx'));
+const Contact = lazy(() => import('./pages/Contact.tsx'));
+const Privacy = lazy(() => import('./pages/Privacy.tsx'));
+const Terms = lazy(() => import('./pages/Terms.tsx'));
+const NotFound = lazy(() => import('./pages/NotFound.tsx'));
 
 type ViewMode = 'intake' | 'loading' | 'workspace';
 
@@ -1381,10 +1387,31 @@ export default function App() {
     return () => window.removeEventListener('scroll', onScroll);
   }, [showWorkspaceShell]);
 
-  // Keep document title in sync with the active route.
+  // Keep document title and meta description in sync with the active route.
   useEffect(() => {
-    document.title = getDocumentTitle(route);
+    syncDocumentMeta(route);
   }, [route]);
+
+  const focusHeadingForRoute = useCallback(
+    (targetRoute: AppRoute) => {
+      const idMap: Record<AppRoute, string> = {
+        tool: showWorkspaceShell ? 'workspace-verdict-heading' : '',
+        organizers: 'organizers-heading',
+        about: 'about-heading',
+        contact: 'contact-heading',
+        privacy: 'privacy-heading',
+        terms: 'terms-heading',
+        'not-found': 'not-found-heading',
+      };
+      const targetId = idMap[targetRoute];
+      if (targetId) {
+        document.getElementById(targetId)?.focus({ preventScroll: true });
+      } else {
+        organizersBtnRef.current?.focus({ preventScroll: true });
+      }
+    },
+    [showWorkspaceShell]
+  );
 
   const navigateRoute = useCallback(
     (
@@ -1403,24 +1430,25 @@ export default function App() {
         return;
       }
 
-      if (nextRoute === 'organizers') {
+      if (route === 'tool' && nextRoute !== 'tool') {
         savedToolScrollYRef.current = window.scrollY;
       }
 
+      const useCircular = route === 'organizers' || nextRoute === 'organizers';
       const direction = nextRoute === 'organizers' ? 'open' : 'close';
       const applyRoute = () => {
-        if (shouldPush) {
-          const targetPath = nextRoute === 'organizers' ? '/organizers' : '/';
+        if (shouldPush && nextRoute !== 'not-found') {
+          const targetPath = ROUTE_PATHS[nextRoute];
           if (window.location.pathname !== targetPath) {
             window.history.pushState({ route: nextRoute }, '', targetPath);
           }
         }
         setRoute(nextRoute);
-        document.title = getDocumentTitle(nextRoute);
-        if (nextRoute === 'organizers') {
-          window.scrollTo({ top: 0, behavior: 'auto' });
-        } else {
+        syncDocumentMeta(nextRoute);
+        if (nextRoute === 'tool') {
           window.scrollTo({ top: savedToolScrollYRef.current, behavior: 'auto' });
+        } else {
+          window.scrollTo({ top: 0, behavior: 'auto' });
         }
       };
 
@@ -1430,16 +1458,14 @@ export default function App() {
           options.afterNavigate();
           return;
         }
-        requestAnimationFrame(() => {
-          if (nextRoute === 'organizers') {
-            document.getElementById('organizers-heading')?.focus({ preventScroll: true });
-          } else if (showWorkspaceShell) {
-            document.getElementById('workspace-verdict-heading')?.focus({ preventScroll: true });
-          } else {
-            organizersBtnRef.current?.focus({ preventScroll: true });
-          }
-        });
+        requestAnimationFrame(() => focusHeadingForRoute(nextRoute));
       };
+
+      if (!useCircular) {
+        applyRoute();
+        finishFocus();
+        return;
+      }
 
       routeTransitioningRef.current = true;
       const started = runCircularRouteTransition({
@@ -1454,7 +1480,7 @@ export default function App() {
         routeTransitioningRef.current = false;
       }
     },
-    [route, showWorkspaceShell]
+    [route, focusHeadingForRoute]
   );
 
   // Sync with browser Back / Forward buttons.
@@ -1511,7 +1537,12 @@ export default function App() {
       navigateRoute('tool', {
         sourceEl,
         afterNavigate: () => {
-          if (targetSection === 'hero-intake') {
+          if (showWorkspaceShell) {
+            window.scrollTo({ top: 0, behavior: 'auto' });
+            requestAnimationFrame(() => {
+              document.getElementById('workspace-verdict-heading')?.focus({ preventScroll: true });
+            });
+          } else if (targetSection === 'hero-intake') {
             scrollToTopAndFocusInput();
           } else if (targetSection) {
             window.setTimeout(() => scrollToSectionId(targetSection), 60);
@@ -1519,15 +1550,62 @@ export default function App() {
         },
       });
     },
-    [navigateRoute]
+    [navigateRoute, showWorkspaceShell]
+  );
+
+  const handleNavigatePage = useCallback(
+    (
+      targetRoute: Exclude<AppRoute, 'not-found'>,
+      options?: { sourceEl?: HTMLElement | null; sectionId?: string }
+    ) => {
+      const sectionId = options?.sectionId;
+      if (targetRoute === 'tool' && sectionId) {
+        if (sectionId === 'hero-intake') {
+          savedToolScrollYRef.current = 0;
+        }
+        if (route === 'tool') {
+          if (showWorkspaceShell) {
+            requestAnimationFrame(() => {
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+              document.getElementById('workspace-verdict-heading')?.focus({ preventScroll: true });
+            });
+          } else if (sectionId === 'hero-intake') {
+            scrollToTopAndFocusInput();
+          } else {
+            scrollToSectionId(sectionId);
+          }
+          return;
+        }
+        navigateRoute('tool', {
+          sourceEl: options?.sourceEl,
+          afterNavigate: () => {
+            if (showWorkspaceShell) {
+              window.scrollTo({ top: 0, behavior: 'auto' });
+              requestAnimationFrame(() => {
+                document.getElementById('workspace-verdict-heading')?.focus({ preventScroll: true });
+              });
+            } else if (sectionId === 'hero-intake') {
+              scrollToTopAndFocusInput();
+            } else {
+              window.setTimeout(() => scrollToSectionId(sectionId), 60);
+            }
+          },
+        });
+        return;
+      }
+
+      navigateRoute(targetRoute, { sourceEl: options?.sourceEl });
+    },
+    [navigateRoute, route, showWorkspaceShell]
   );
 
   const isOrganizersPage = route === 'organizers';
+  const isToolPage = route === 'tool';
 
   return (
     <div id="app-shell" className="min-h-screen flex flex-col bg-canvas text-ink">
       <div id="top" className="relative min-h-screen flex flex-col bg-canvas text-ink">
-        {!isOrganizersPage && !showWorkspaceShell && (
+        {isToolPage && !showWorkspaceShell && (
           <Suspense fallback={null}>
             <HomeShaderBackground theme={theme} />
           </Suspense>
@@ -1537,7 +1615,7 @@ export default function App() {
         </div>
 
       <Header
-        showNewRequest={!isOrganizersPage && view === 'workspace'}
+        showNewRequest={isToolPage && view === 'workspace'}
         onNewRequest={handleNewRequest}
         onOpenHowItDecides={() => setHowOpen(true)}
         onOpenFollowupComposer={handleOpenReplyComposer}
@@ -1546,15 +1624,17 @@ export default function App() {
         theme={theme}
         onToggleTheme={handleToggleTheme}
         scrolled={scrolled}
-        showTryIt={!isOrganizersPage && !showWorkspaceShell && heroExited}
+        showTryIt={isToolPage && !showWorkspaceShell && heroExited}
         onTryIt={scrollToTopAndFocusInput}
         isOrganizersPage={isOrganizersPage}
+        activeRoute={route}
+        onNavigateRoute={handleNavigatePage}
         onToggleOrganizers={handleToggleOrganizers}
         onNavigateHomeFromOrganizers={handleNavigateHomeFromOrganizers}
         organizersBtnRef={organizersBtnRef}
       />
 
-      {isOrganizersPage ? (
+      {route !== 'tool' ? (
         <Suspense
           fallback={
             <div className="min-h-screen flex items-center justify-center bg-canvas text-ink-3 text-sm pt-[88px]">
@@ -1562,7 +1642,50 @@ export default function App() {
             </div>
           }
         >
-          <Organizers onTryTool={handleTryToolFromOrganizers} />
+          {route === 'organizers' ? (
+            <Organizers
+              onTryTool={handleTryToolFromOrganizers}
+              onNavigate={handleNavigatePage}
+              onOpenHowItDecides={() => setHowOpen(true)}
+              theme={theme}
+              onToggleTheme={handleToggleTheme}
+            />
+          ) : route === 'about' ? (
+            <About
+              onNavigate={handleNavigatePage}
+              onOpenHowItDecides={() => setHowOpen(true)}
+              theme={theme}
+              onToggleTheme={handleToggleTheme}
+            />
+          ) : route === 'contact' ? (
+            <Contact
+              onNavigate={handleNavigatePage}
+              onOpenHowItDecides={() => setHowOpen(true)}
+              theme={theme}
+              onToggleTheme={handleToggleTheme}
+            />
+          ) : route === 'privacy' ? (
+            <Privacy
+              onNavigate={handleNavigatePage}
+              onOpenHowItDecides={() => setHowOpen(true)}
+              theme={theme}
+              onToggleTheme={handleToggleTheme}
+            />
+          ) : route === 'terms' ? (
+            <Terms
+              onNavigate={handleNavigatePage}
+              onOpenHowItDecides={() => setHowOpen(true)}
+              theme={theme}
+              onToggleTheme={handleToggleTheme}
+            />
+          ) : (
+            <NotFound
+              onNavigate={handleNavigatePage}
+              onOpenHowItDecides={() => setHowOpen(true)}
+              theme={theme}
+              onToggleTheme={handleToggleTheme}
+            />
+          )}
         </Suspense>
       ) : (
       <>
@@ -1584,6 +1707,7 @@ export default function App() {
               theme={theme}
               onToggleTheme={handleToggleTheme}
               onOpenHowItDecides={() => setHowOpen(true)}
+              onNavigate={handleNavigatePage}
             />
           </>
         ) : (
@@ -1817,7 +1941,14 @@ export default function App() {
         )}
       </main>
 
-      {showWorkspaceShell && <Footer />}
+      {showWorkspaceShell && (
+        <Footer
+          onNavigate={handleNavigatePage}
+          onOpenHowItDecides={() => setHowOpen(true)}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
+        />
+      )}
       </>
       )}
 
