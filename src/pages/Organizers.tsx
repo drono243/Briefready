@@ -1,0 +1,1355 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import {
+  ArrowRight,
+  BarChart3,
+  CircleCheck,
+  CircleDashed,
+  CircleQuestionMark,
+  ClipboardList,
+  Clock,
+  Code2,
+  Cpu,
+  Database,
+  ExternalLink,
+  Eye,
+  FileCheck,
+  FileText,
+  Gauge,
+  GitCompareArrows,
+  Highlighter,
+  History,
+  Info,
+  Languages,
+  Layers,
+  LayoutDashboard,
+  Link2,
+  Lock,
+  Mail,
+  MessageSquare,
+  MessageSquareReply,
+  Mic,
+  Receipt,
+  Server,
+  ShieldCheck,
+  SlidersHorizontal,
+  SunMoon,
+  TriangleAlert,
+  Upload,
+  UserX,
+  type LucideIcon,
+} from 'lucide-react';
+import {
+  DECISION_TOPICS,
+  MAX_REPLIES,
+  MAX_REPLY_CHARS,
+  MAX_REQUEST_CHARS,
+  MAX_SCOPE_CHECK_CHARS,
+  MAX_SCOPE_VERSIONS,
+  SAMPLE_REQUESTS,
+  TOPIC_LABELS,
+} from '../types/review.ts';
+import { MAX_FILE_BYTES, MAX_PDF_PAGES } from '../lib/fileExtract.ts';
+import { MAX_DRAFT_BYTES } from '../lib/schemas.ts';
+import { Footer } from '../components/Footer.tsx';
+import { StatusChip } from '../components/StatusChip.tsx';
+
+interface OrganizersProps {
+  onTryTool: (sampleText?: string) => void;
+}
+
+interface SectionLink {
+  id: string;
+  label: string;
+}
+
+const SECTION_LINKS: SectionLink[] = [
+  { id: 'org-tour', label: 'Take the tour' },
+  { id: 'org-why', label: 'Why' },
+  { id: 'org-what', label: 'What it does' },
+  { id: 'org-how', label: 'How it works' },
+  { id: 'org-working', label: 'Working today' },
+  { id: 'org-tech', label: 'Tech choices' },
+  { id: 'org-changed', label: 'What changed' },
+  { id: 'org-trust', label: 'Trust & safety' },
+  { id: 'org-nologin', label: 'No login' },
+  { id: 'org-next', label: 'Coming next' },
+  { id: 'org-improving', label: 'Keep improving' },
+  { id: 'org-limits', label: 'Honest limits' },
+  { id: 'org-built', label: 'How it was built' },
+];
+
+const REPO_URL = 'https://github.com/drono243/Briefready';
+
+const CONTRADICTORY_SAMPLE =
+  SAMPLE_REQUESTS.find((s) => s.id === 'contradictory')?.text ??
+  'We want a simple site, just a landing page, but customers should be able to create accounts, pay online and chat with support. Launch before Diwali. Keep it minimal but premium.';
+
+const MAX_FILE_MB = Math.round(MAX_FILE_BYTES / (1024 * 1024));
+const MAX_DRAFT_KB = Math.round(MAX_DRAFT_BYTES / 1024);
+
+const REDDIT_EVIDENCE: Array<{ url: string; label: string; summary: string }> = [
+  {
+    url: 'https://www.reddit.com/r/freelance/comments/1ozc3zq/lost_2300_to_scope_creep_on_one_project_how_do/',
+    label: 'r/freelance: Lost $2,300 to scope creep on one project',
+    summary: 'a landing page scoped at 20 hours grew to 43',
+  },
+  {
+    url: 'https://www.reddit.com/r/freelance/comments/1n7sk5o/trying_to_get_out_of_hellish_contract/',
+    label: 'r/freelance: Trying to get out of hellish contract',
+    summary: 'a barely defined brief',
+  },
+  {
+    url: 'https://www.reddit.com/r/freelance/comments/1pm5j8y/freelanced_on_an_academic_simulation_project/',
+    label: 'r/freelance: Freelanced on an academic simulation project',
+    summary: 'the meaning of the agreed work shifted at payment time',
+  },
+  {
+    url: 'https://www.reddit.com/r/Entrepreneur/comments/1pyqmp5/how_to_politely_tell_a_client_the_project_is/',
+    label: 'r/Entrepreneur: How to politely tell a client the project is done',
+    summary: 'changes kept coming after approval',
+  },
+  {
+    url: 'https://www.reddit.com/r/digital_marketing/comments/1pdc4xd/why_were_losing_money_on_creator_marketing/',
+    label: 'r/digital_marketing: Why we are losing money on creator marketing',
+    summary: 'a broad service label pulled in unplanned tasks',
+  },
+  {
+    url: 'https://www.reddit.com/r/agency/comments/1no7ej5/small_favors_can_eat_your_margins_heres_how_you/',
+    label: 'r/agency: Small favors can eat your margins',
+    summary: 'small favours piled up',
+  },
+];
+
+const IGNITION_URL =
+  'https://www.thedrum.com/news/2025/05/22/cash-flow-crunch-us-agencies-struggle-grow-late-payments-and-scope-creep-bite';
+
+const WORKING_FEATURES: Array<{ Icon: LucideIcon; title: string; detail: string }> = [
+  {
+    Icon: FileText,
+    title: 'Paste or try three samples',
+    detail: `Paste up to ${MAX_REQUEST_CHARS.toLocaleString('en-US')} characters, or start from Very vague, Partly clear, or Contradictory.`,
+  },
+  {
+    Icon: Upload,
+    title: 'Browser-only file reading',
+    detail: `Read PDF (up to ${MAX_PDF_PAGES} pages), DOCX, TXT, and MD files up to ${MAX_FILE_MB} MB right in the browser.`,
+  },
+  {
+    Icon: Highlighter,
+    title: 'Annotated original',
+    detail: 'Jump straight to quoted text on the ruled paper and add your own proofreader marks.',
+  },
+  {
+    Icon: History,
+    title: 'Edit status and history',
+    detail: 'Change labels, edit status, and inspect a timestamped history of every change per item.',
+  },
+  {
+    Icon: GitCompareArrows,
+    title: 'Conflict warnings',
+    detail: 'Flags statements that pull against each other, quotes both sides, and never picks a side.',
+  },
+  {
+    Icon: ClipboardList,
+    title: 'Editable brief & checklist',
+    detail: 'Build a brief and deliverables checklist from Confirmed items; copy or download as Markdown.',
+  },
+  {
+    Icon: MessageSquare,
+    title: 'Prioritised questions',
+    detail: 'Generate follow-up questions formatted for Chat or Email, ready to copy or share.',
+  },
+  {
+    Icon: MessageSquareReply,
+    title: 'Follow-up replies',
+    detail: `Paste up to ${MAX_REPLIES} client replies (${MAX_REPLY_CHARS.toLocaleString('en-US')} chars each) and review old/new changes before approving.`,
+  },
+  {
+    Icon: Lock,
+    title: 'Scope lock & change check',
+    detail: `Lock confirmed points as versioned snapshots (up to ${MAX_SCOPE_VERSIONS}) and check new asks up to ${MAX_SCOPE_CHECK_CHARS.toLocaleString('en-US')} chars.`,
+  },
+  {
+    Icon: SunMoon,
+    title: 'Themes, keyboard, local drafts',
+    detail: `Light and dark modes, keyboard friendly controls, and validated browser drafts kept for 7 days (up to ${MAX_DRAFT_KB} KB).`,
+  },
+];
+
+const TECH_CHOICES: Array<{
+  Icon: LucideIcon;
+  layer: string;
+  choice: string;
+  reason: string;
+}> = [
+  {
+    Icon: Layers,
+    layer: 'UI & State',
+    choice: 'React 19 + TypeScript',
+    reason: 'Many linked views update from one typed state, and mistakes surface before release.',
+  },
+  {
+    Icon: Code2,
+    layer: 'Build & Styling',
+    choice: 'Vite + Tailwind CSS v4',
+    reason: 'Fast builds and one set of color tokens for both themes.',
+  },
+  {
+    Icon: Server,
+    layer: 'Backend',
+    choice: 'Express, runs serverless on Vercel',
+    reason: 'The API key stays on the server; one small codebase across server/app.ts and api/index.ts.',
+  },
+  {
+    Icon: Cpu,
+    layer: 'AI Model',
+    choice: 'Gemini via @google/genai (store: false)',
+    reason:
+      'Structured output for messy human writing, checked by our own code. Default gemini-3.5-flash-lite, fallback order gemini-3.1-flash-lite then gemini-helium (optional GEMINI_MODEL override goes first).',
+  },
+  {
+    Icon: FileCheck,
+    layer: 'Validation',
+    choice: 'Zod',
+    reason: 'Request payloads, model JSON output, and saved browser drafts are all validated strictly.',
+  },
+  {
+    Icon: Upload,
+    layer: 'File Reading',
+    choice: 'pdfjs-dist + mammoth',
+    reason: 'Files are read on the user device and the file itself is never uploaded; only the extracted text goes for review.',
+  },
+  {
+    Icon: Database,
+    layer: 'Storage',
+    choice: 'No database',
+    reason: 'Nothing of the client is stored on a server to leak, and there is no sign-up wall.',
+  },
+  {
+    Icon: Eye,
+    layer: 'Motion & Visuals',
+    choice: 'GSAP, Lucide, Paper shaders',
+    reason: 'Motion on the landing page, clear UI symbols, and a subtle wave shader on the home screen.',
+  },
+];
+
+const CHANGES_ALONG_THE_WAY: Array<{
+  topic: string;
+  before: string;
+  now: string;
+  why: string;
+}> = [
+  {
+    topic: 'File reading',
+    before: 'Earlier the server sent uploaded files to the model.',
+    now: 'Now the browser extracts the text locally.',
+    why: 'Better privacy, fewer server endpoints, and less to attack.',
+  },
+  {
+    topic: 'File types',
+    before: 'Earlier PDF, DOCX, XLSX, and PPTX.',
+    now: 'Now PDF, DOCX, TXT, and MD.',
+    why: 'We kept the text formats a client brief can be read from reliably.',
+  },
+  {
+    topic: 'Input',
+    before: 'Round 1 plan said pasted text only; file upload was not planned.',
+    now: 'Both pasted text and local PDF, DOCX, TXT, and MD files are accepted.',
+    why: 'Real briefs often arrive as documents rather than plain chat messages.',
+  },
+  {
+    topic: 'Framework',
+    before: 'Round 1 plan said Next.js with TypeScript.',
+    now: 'React 19 with Vite and an Express API (serverless on Vercel).',
+    why: 'For a one-page tool nothing needed server rendering, and the build environment we used produces this setup.',
+  },
+  {
+    topic: 'Models',
+    before: 'Round 1 plan named one model: Gemini 3.5 Flash-Lite.',
+    now: 'Default gemini-3.5-flash-lite with fallback order gemini-3.1-flash-lite, then gemini-helium (plus optional GEMINI_MODEL override).',
+    why: 'If a model is rejected or unavailable (for example 404 or unsupported), the review can still fall back to the next model.',
+  },
+  {
+    topic: 'Quote rule',
+    before: 'Round 1 plan said items without an exact quote are removed or sent to manual review.',
+    now: 'A Confirmed item whose quote cannot be found verbatim, exceeds 15 words, or contains a vague term is downgraded to Unclear with a reason.',
+    why: 'The user still sees the point, and nothing is hidden or invented.',
+  },
+  {
+    topic: 'Automated tests',
+    before: 'Round 1 plan listed Vitest and Playwright.',
+    now: 'No Vitest or Playwright suites exist in this repo. Verification uses TypeScript check, security lint, Vite build, and manual testing.',
+    why: 'Time went into making the core review flow and security controls solid.',
+  },
+  {
+    topic: 'Beyond the Round 1 plan',
+    before: 'Single pasted request reviewed once.',
+    now: 'Added follow-up replies with approval, conflict warnings, and scope lock with change check.',
+    why: 'Real client threads keep moving, so freelancers need to spot clashes early and check new asks against agreed scope.',
+  },
+];
+
+const COMING_NEXT: Array<{ Icon: LucideIcon; title: string; detail: string }> = [
+  {
+    Icon: UserX,
+    title: 'Optional sign-up and login',
+    detail: 'Sign in with email or phone OTP only if you want synced history.',
+  },
+  {
+    Icon: LayoutDashboard,
+    title: 'Dashboard of requests and clients',
+    detail: 'One place for all reviewed requests, clients, and scope versions.',
+  },
+  {
+    Icon: BarChart3,
+    title: 'Scope insights charts',
+    detail: 'Most-missed topics, unclear points per client, and scope changes over time.',
+  },
+  {
+    Icon: Mail,
+    title: 'Automation and imports',
+    detail: 'Import messages from Gmail or WhatsApp and set follow-up reminders.',
+  },
+  {
+    Icon: Mic,
+    title: 'Voice notes and scanned documents',
+    detail: 'Speech-to-text for client voice notes and OCR for scanned PDFs and photos.',
+  },
+  {
+    Icon: Languages,
+    title: 'Regional languages',
+    detail: 'Support for Hindi, Gujarati, and other regional languages.',
+  },
+  {
+    Icon: Link2,
+    title: 'Client approval link',
+    detail: 'Share a link so the client can directly confirm the locked scope.',
+  },
+  {
+    Icon: Receipt,
+    title: 'Estimate and invoice drafts',
+    detail: 'Turn an agreed scope snapshot straight into quote and invoice drafts.',
+  },
+  {
+    Icon: Layers,
+    title: 'Project-type templates and team sharing',
+    detail: 'Reusable topic checklists by project type and shared workspaces.',
+  },
+];
+
+const KEEP_IMPROVING: string[] = [
+  'Simpler layout for daily use',
+  'Fewer clicks from message to reply',
+  'Fast loading on low-end phones and slow networks',
+  'Better accessibility',
+  'Clearer wording in place of jargon',
+];
+
+function Reveal({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return (
+    <div data-org-reveal="" className={`org-reveal ${className}`}>
+      {children}
+    </div>
+  );
+}
+
+function SectionHeading({
+  id,
+  kicker,
+  title,
+  description,
+}: {
+  id?: string;
+  kicker: string;
+  title: string;
+  description?: string;
+}) {
+  return (
+    <div className="space-y-2 max-w-[680px]">
+      <p className="font-mono text-xs font-medium tracking-[0.06em] uppercase text-ink-3">
+        {kicker}
+      </p>
+      <h2
+        id={id}
+        className="font-display text-[26px] leading-[32px] sm:text-[32px] sm:leading-[38px] font-medium tracking-[-0.02em] text-ink"
+      >
+        {title}
+      </h2>
+      {description && (
+        <p className="text-[16px] leading-[25px] text-ink-2">{description}</p>
+      )}
+    </div>
+  );
+}
+
+export default function Organizers({ onTryTool }: OrganizersProps) {
+  const [activeId, setActiveId] = useState<string>(SECTION_LINKS[0].id);
+
+  // Gentle one-time fade reveal on scroll; falls back immediately if unsupported or throws.
+  useEffect(() => {
+    const nodes = Array.from(document.querySelectorAll<HTMLElement>('[data-org-reveal]'));
+    if (nodes.length === 0) return;
+
+    const showAll = () => {
+      nodes.forEach((n) => n.classList.add('is-visible'));
+    };
+
+    try {
+      const reduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (reduced || typeof IntersectionObserver === 'undefined') {
+        showAll();
+        return;
+      }
+
+      const io = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (entry.isIntersecting) {
+              entry.target.classList.add('is-visible');
+              io.unobserve(entry.target);
+            }
+          }
+        },
+        { rootMargin: '0px 0px -8% 0px', threshold: 0.05 }
+      );
+
+      nodes.forEach((n) => io.observe(n));
+      return () => io.disconnect();
+    } catch {
+      showAll();
+    }
+  }, []);
+
+  // Track active section in the sticky desktop index.
+  useEffect(() => {
+    try {
+      if (typeof IntersectionObserver === 'undefined') return;
+      const els = SECTION_LINKS.map((s) => document.getElementById(s.id)).filter(
+        (el): el is HTMLElement => Boolean(el)
+      );
+      if (els.length === 0) return;
+
+      const visible = new Map<string, number>();
+      const io = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (entry.isIntersecting) visible.set(entry.target.id, entry.intersectionRatio);
+            else visible.delete(entry.target.id);
+          }
+          if (visible.size === 0) return;
+          let best = SECTION_LINKS[0].id;
+          let bestTop = Infinity;
+          for (const id of visible.keys()) {
+            const el = document.getElementById(id);
+            if (!el) continue;
+            const dist = Math.abs(el.getBoundingClientRect().top - 120);
+            if (dist < bestTop) {
+              bestTop = dist;
+              best = id;
+            }
+          }
+          setActiveId(best);
+        },
+        { rootMargin: '-96px 0px -45% 0px', threshold: [0, 0.25, 0.6] }
+      );
+
+      els.forEach((el) => io.observe(el));
+      return () => io.disconnect();
+    } catch {
+      // Safe no-op fallback.
+    }
+  }, []);
+
+  const handleJump = (id: string) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+    setActiveId(id);
+  };
+
+  return (
+    <div className="min-h-screen bg-canvas text-ink flex flex-col overflow-x-clip">
+      <div className="flex-1 w-full max-w-[1000px] mx-auto px-4 sm:px-8 pt-[104px] sm:pt-[116px] pb-20">
+        {/* 1. Hero */}
+        <header className="pb-14 sm:pb-16 border-b border-line">
+          <div className="inline-flex items-center gap-2 rounded-lg border border-confirmed-border bg-confirmed-bg px-3 py-1.5 text-xs font-medium text-confirmed mb-6">
+            <CircleCheck size={14} strokeWidth={1.75} aria-hidden="true" />
+            <span>For hackathon judges</span>
+          </div>
+
+          <h1
+            id="organizers-heading"
+            tabIndex={-1}
+            className="type-display text-[36px] leading-[40px] sm:text-[54px] sm:leading-[58px] font-medium text-ink focus:outline-none"
+          >
+            Why we built BriefReady
+          </h1>
+          <p className="mt-4 text-[18px] leading-[28px] sm:text-[21px] sm:leading-[32px] text-ink-2 max-w-[600px]">
+            A client message is not yet a project brief.
+          </p>
+          <p className="mt-3 text-[14px] leading-[22px] text-ink-3">
+            Built by Ruturaj Kulkarni, from three years of freelancing.
+          </p>
+
+          <div className="mt-8 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => onTryTool()}
+              className="min-h-[44px] px-6 rounded-full bg-primary-fill text-primary-text text-[14px] font-medium inline-flex items-center gap-2 whitespace-nowrap cursor-pointer transition-opacity duration-150 hover:opacity-90 active:scale-[0.98]"
+            >
+              <span>Try the tool</span>
+              <ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+            <a
+              href={REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[44px] px-5 rounded-full border border-line-strong bg-surface text-ink text-[14px] font-medium inline-flex items-center gap-2 whitespace-nowrap transition-colors duration-150 hover:bg-surface-sunk active:scale-[0.98]"
+            >
+              <span>View code</span>
+              <ExternalLink size={15} strokeWidth={1.75} aria-hidden="true" />
+            </a>
+          </div>
+        </header>
+
+        {/* Mobile / tablet compact horizontal scroller (contained, zero page overflow at 375px) */}
+        <nav
+          aria-label="Page sections"
+          className="lg:hidden py-4 border-b border-line flex items-center gap-2 overflow-x-auto max-w-full"
+        >
+          {SECTION_LINKS.map((link) => (
+            <button
+              key={link.id}
+              type="button"
+              onClick={() => handleJump(link.id)}
+              className={`shrink-0 min-h-[36px] px-3 rounded-lg text-xs font-medium whitespace-nowrap border cursor-pointer transition-colors duration-150 ${
+                activeId === link.id
+                  ? 'bg-primary-fill text-primary-text border-primary-fill'
+                  : 'bg-surface text-ink-2 border-line hover:text-ink hover:border-line-strong'
+              }`}
+            >
+              {link.label}
+            </button>
+          ))}
+        </nav>
+
+        {/* Main 2-column grid with sticky desktop index */}
+        <div className="mt-10 lg:mt-14 lg:grid lg:grid-cols-[176px_minmax(0,1fr)] lg:gap-12 items-start">
+          <aside className="hidden lg:block sticky top-[96px]">
+            <nav aria-label="Page sections" className="space-y-1">
+              <p className="px-3 pb-2 font-mono text-xs uppercase tracking-[0.06em] text-ink-3">
+                On this page
+              </p>
+              {SECTION_LINKS.map((link) => {
+                const isActive = activeId === link.id;
+                return (
+                  <button
+                    key={link.id}
+                    type="button"
+                    onClick={() => handleJump(link.id)}
+                    aria-current={isActive ? 'location' : undefined}
+                    className={`w-full text-left px-3 py-1.5 rounded-lg text-[13px] leading-[18px] cursor-pointer transition-colors duration-150 ${
+                      isActive
+                        ? 'bg-surface-sunk text-ink font-medium'
+                        : 'text-ink-3 hover:text-ink hover:bg-surface'
+                    }`}
+                  >
+                    {link.label}
+                  </button>
+                );
+              })}
+            </nav>
+          </aside>
+
+          <div className="min-w-0 space-y-20">
+            {/* 2. Take the tour */}
+            <section id="org-tour" className="scroll-mt-[100px] space-y-6">
+              <Reveal>
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <SectionHeading
+                    kicker="01 · Walkthrough"
+                    title="Take the tour"
+                    description="Walk through the full loop using the built-in Contradictory sample."
+                  />
+                  <span className="font-mono text-xs text-ink-3">About two minutes.</span>
+                </div>
+              </Reveal>
+
+              <Reveal>
+                <div className="card-surface rounded-xl p-5 sm:p-6 space-y-5">
+                  <div className="rounded-lg border border-line bg-paper p-4 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-ink-3 font-mono">
+                        Sample: Contradictory
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onTryTool(CONTRADICTORY_SAMPLE)}
+                        className="min-h-[36px] px-3 rounded-lg border border-line-strong bg-surface text-xs font-medium text-ink inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors duration-150 hover:bg-surface-sunk"
+                      >
+                        <span>Load this sample</span>
+                        <ArrowRight size={13} strokeWidth={1.75} aria-hidden="true" />
+                      </button>
+                    </div>
+                    <p className="text-[14px] leading-[22px] text-ink">
+                      &ldquo;{CONTRADICTORY_SAMPLE}&rdquo;
+                    </p>
+                  </div>
+
+                  <ol className="divide-y divide-line">
+                    {[
+                      {
+                        step: 'Load the "Contradictory" sample',
+                        note: 'Click the Contradictory sample beneath the input box (or use "Load this sample" above).',
+                      },
+                      {
+                        step: 'Review it',
+                        note: 'Click "Review request" (or press Ctrl / Cmd + Enter).',
+                      },
+                      {
+                        step: 'See Confirmed, Unclear, Missing, and the conflict warning',
+                        note: 'Even in rules-only fallback mode, built-in rules find 2 Confirmed points, 7 Unclear items ("simple", "minimal", "premium", and "before Diwali" without a year), 7 Missing topics, and a scope conflict between "just a landing page" and "create accounts, pay online and chat with support".',
+                      },
+                      {
+                        step: 'Open the Brief tab',
+                        note: 'Only Confirmed items fill the brief and deliverables checklist, with zero model call needed.',
+                      },
+                      {
+                        step: 'Copy the questions from the Ask tab',
+                        note: 'Switch between Chat and Email formats and copy the prioritised list to send back to the client.',
+                      },
+                      {
+                        step: 'Paste a client reply',
+                        note: 'Click "Add client reply" on the paper to compare a follow-up message and approve or skip each proposed change.',
+                      },
+                      {
+                        step: 'Lock the scope and check a new request',
+                        note: 'Open the Scope tab, lock Confirmed points into a versioned snapshot, then paste a new message to see if it is inside scope, new, changes existing scope, or is unclear.',
+                      },
+                    ].map((item, idx) => (
+                      <li key={item.step} className="py-3.5 first:pt-0 last:pb-0 flex items-start gap-4">
+                        <span className="shrink-0 w-7 h-7 rounded-lg bg-surface-sunk border border-line text-xs font-mono font-medium text-ink flex items-center justify-center tabular-nums mt-0.5">
+                          {idx + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-[15px] leading-[22px] font-medium text-ink">
+                            {item.step}
+                          </p>
+                          <p className="text-[14px] leading-[21px] text-ink-2 mt-0.5">
+                            {item.note}
+                          </p>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              </Reveal>
+            </section>
+
+            {/* 3. Why (given the most space) */}
+            <section id="org-why" className="scroll-mt-[100px] space-y-8">
+              <Reveal>
+                <SectionHeading
+                  kicker="02 · The problem"
+                  title="Why"
+                  description="A single vague sentence sounds harmless until the work begins."
+                />
+              </Reveal>
+
+              <Reveal>
+                <div className="card-surface rounded-xl p-6 sm:p-8 space-y-8">
+                  <div className="rounded-xl border border-line bg-paper p-5 sm:p-6">
+                    <p className="font-mono text-xs text-ink-3 mb-2">Typical incoming message</p>
+                    <p className="font-display text-[22px] leading-[30px] sm:text-[26px] sm:leading-[34px] text-ink">
+                      &ldquo;Build a modern website quickly&rdquo;
+                    </p>
+                    <p className="mt-3 text-[15px] leading-[24px] text-ink-2">
+                      Five words, yet almost every decision that shapes effort, price, and handover
+                      is hidden inside it.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {[
+                      {
+                        label: 'Pages',
+                        desc: 'One scrolling page or twelve distinct templates?',
+                      },
+                      {
+                        label: 'Budget',
+                        desc: 'Does a quick project mean a small budget, and in which currency?',
+                      },
+                      {
+                        label: 'Deadline',
+                        desc: 'Is "quickly" Friday, next month, or before a holiday this year?',
+                      },
+                      {
+                        label: 'Definition of done',
+                        desc: 'Who approves the work, and what counts as finished?',
+                      },
+                    ].map((gap) => (
+                      <div
+                        key={gap.label}
+                        className="rounded-xl border border-missing-border bg-missing-bg p-4 space-y-1"
+                      >
+                        <div className="flex items-center gap-2 text-missing">
+                          <CircleDashed size={15} strokeWidth={1.75} aria-hidden="true" />
+                          <span className="text-sm font-medium">{gap.label}</span>
+                        </div>
+                        <p className="text-[14px] leading-[20px] text-ink-2">{gap.desc}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="space-y-4 text-[16px] leading-[26px] text-ink-2">
+                    <p>
+                      A freelancer who guesses fills those blanks silently and pays for it later
+                      through rework, unpaid extras, and disputes after launch.
+                    </p>
+                    <p>
+                      When the project stalls, the only record anyone has is the original message,
+                      where the client never actually agreed to the assumptions made on day one.
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl border border-line-strong bg-surface-sunk p-5 sm:p-6">
+                    <p className="font-mono text-xs uppercase tracking-[0.06em] text-ink-3 mb-2">
+                      Our rule
+                    </p>
+                    <p className="font-display text-[20px] leading-[28px] sm:text-[22px] sm:leading-[30px] font-medium text-ink">
+                      Nothing is presented as fact unless the client&apos;s own words support it.
+                    </p>
+                  </div>
+                </div>
+              </Reveal>
+
+              {/* Evidence card */}
+              <Reveal>
+                <div className="card-surface rounded-xl p-6 sm:p-8 space-y-6">
+                  <div className="space-y-1">
+                    <p className="font-mono text-xs uppercase tracking-[0.06em] text-ink-3">
+                      Round 1 research
+                    </p>
+                    <h3 className="font-display text-[20px] leading-[26px] sm:text-[22px] sm:leading-[28px] font-medium text-ink">
+                      Evidence from our Round 1 research
+                    </h3>
+                  </div>
+
+                  <div className="space-y-3">
+                    <p className="text-[14px] leading-[21px] text-ink-2">
+                      Six public Reddit discussions where freelancers and agencies describe scope
+                      growing after work began:
+                    </p>
+                    <ul className="divide-y divide-line rounded-xl border border-line bg-surface-raised overflow-hidden">
+                      {REDDIT_EVIDENCE.map((item) => (
+                        <li key={item.url} className="p-3.5 sm:px-4">
+                          <a
+                            href={item.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="group inline-flex items-start gap-2 text-[14px] leading-[20px] text-ink hover:underline"
+                          >
+                            <ExternalLink
+                              size={14}
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                              className="shrink-0 mt-1 text-ink-3 group-hover:text-ink"
+                            />
+                            <span>
+                              <span className="font-medium">{item.label}</span>{' '}
+                              <span className="text-ink-2">({item.summary})</span>
+                            </span>
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="rounded-xl border border-line bg-surface-sunk p-4 sm:p-5 space-y-2">
+                    <p className="font-mono text-xs uppercase tracking-[0.04em] text-ink-3">
+                      Context figures
+                    </p>
+                    <p className="text-[14px] leading-[22px] text-ink-2">
+                      An Ignition survey of 273 US agency leaders, reported by{' '}
+                      <a
+                        href={IGNITION_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-ink underline underline-offset-2 hover:opacity-80 inline-flex items-center gap-1"
+                      >
+                        <span>The Drum</span>
+                        <ExternalLink size={12} strokeWidth={1.75} aria-hidden="true" />
+                      </a>
+                      , found 57% losing $1,000 to $5,000 a month to unbilled scope creep, 30%
+                      losing more than $5,000, and 1% billing for all out-of-scope work.
+                    </p>
+                  </div>
+
+                  <p className="text-xs leading-[18px] text-ink-3">
+                    These are self-reported accounts and a vendor survey of agencies, not of solo
+                    freelancers. They show a pattern, not how often it happens.
+                  </p>
+                </div>
+              </Reveal>
+            </section>
+
+            {/* 4. What it does */}
+            <section id="org-what" className="scroll-mt-[100px] space-y-6">
+              <Reveal>
+                <SectionHeading
+                  kicker="03 · Before & after"
+                  title="What it does"
+                  description="Turns one vague client message into marked points, a brief, and questions."
+                />
+              </Reveal>
+
+              <Reveal>
+                <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] gap-4 items-stretch">
+                  <div className="card-surface rounded-xl p-5 flex flex-col justify-between gap-4">
+                    <div className="space-y-3">
+                      <span className="font-mono text-xs text-ink-3 uppercase tracking-[0.06em]">
+                        Before
+                      </span>
+                      <div className="rounded-lg border border-line bg-paper p-4 text-[15px] leading-[24px] text-ink">
+                        Build a modern website quickly
+                      </div>
+                    </div>
+                    <p className="text-xs leading-[18px] text-ink-3">
+                      Plain text with no quotes verified, no gaps listed, and no reply ready.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-center py-1 md:py-0 text-ink-3">
+                    <ArrowRight
+                      size={20}
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                      className="rotate-90 md:rotate-0"
+                    />
+                  </div>
+
+                  <div className="card-surface rounded-xl p-5 space-y-4">
+                    <span className="font-mono text-xs text-ink-3 uppercase tracking-[0.06em]">
+                      After
+                    </span>
+
+                    <div className="space-y-2.5">
+                      <div className="flex items-start justify-between gap-2 rounded-lg border border-line bg-paper p-3">
+                        <span className="text-sm text-ink">&ldquo;website&rdquo;</span>
+                        <StatusChip status="confirmed" />
+                      </div>
+                      <div className="flex items-start justify-between gap-2 rounded-lg border border-line bg-paper p-3">
+                        <span className="text-sm text-ink">&ldquo;modern&rdquo;, &ldquo;quickly&rdquo;</span>
+                        <StatusChip status="unclear" />
+                      </div>
+                      <div className="flex items-start justify-between gap-2 rounded-lg border border-line bg-paper p-3">
+                        <span className="text-sm text-ink">Pages, budget, deadline, done criteria</span>
+                        <StatusChip status="missing" />
+                      </div>
+                    </div>
+
+                    <div className="pt-3 border-t border-line grid grid-cols-2 gap-2 text-xs text-ink-2">
+                      <div className="rounded-lg bg-surface-sunk px-3 py-2 flex items-center gap-1.5">
+                        <ClipboardList size={14} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />
+                        <span>Brief from Confirmed</span>
+                      </div>
+                      <div className="rounded-lg bg-surface-sunk px-3 py-2 flex items-center gap-1.5">
+                        <MessageSquare size={14} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />
+                        <span>Prioritised questions</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </Reveal>
+            </section>
+
+            {/* 5. How it works */}
+            <section id="org-how" className="scroll-mt-[100px] space-y-6">
+              <Reveal>
+                <SectionHeading
+                  kicker="04 · Architecture"
+                  title="How it works"
+                  description="The language model proposes items, then fixed server code verifies every quote before it reaches the screen."
+                />
+              </Reveal>
+
+              <Reveal>
+                <div className="card-surface rounded-xl p-5 sm:p-6 space-y-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {[
+                      {
+                        step: '1',
+                        title: 'Input text',
+                        text: 'Pasted text or browser-extracted file text (normalized to NFC, control chars stripped).',
+                      },
+                      {
+                        step: '2',
+                        title: 'Model reads it',
+                        text: 'Gemini reads inside a random delimiter with store: false, no tools, and a strict JSON schema.',
+                      },
+                      {
+                        step: '3',
+                        title: 'Server verifies quotes',
+                        text: 'Code searches for each quote verbatim in the original text and recomputes character offsets.',
+                      },
+                      {
+                        step: '4',
+                        title: 'Quote gate',
+                        text: 'Found (15 words or fewer, no vague words) can be Confirmed. Not found, longer than 15 words, or vague becomes Unclear.',
+                      },
+                      {
+                        step: '5',
+                        title: 'Extra fixed rules',
+                        text: 'Rules flag vague words, budgets without currency (such as 40k), and dates without a year.',
+                      },
+                      {
+                        step: '6',
+                        title: 'User edits and approves',
+                        text: 'You stay in control: mark, edit, resolve conflicts, approve replies, and lock scope.',
+                      },
+                    ].map((node) => (
+                      <div
+                        key={node.step}
+                        className="rounded-xl border border-line bg-surface-raised p-4 space-y-1.5"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="w-6 h-6 rounded-md bg-surface-sunk border border-line text-xs font-mono font-medium text-ink flex items-center justify-center tabular-nums">
+                            {node.step}
+                          </span>
+                          <h3 className="text-sm font-medium text-ink">{node.title}</h3>
+                        </div>
+                        <p className="text-[13px] leading-[19px] text-ink-2">{node.text}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-line">
+                    <div className="rounded-lg border border-confirmed-border bg-confirmed-bg px-4 py-3 flex items-start gap-2.5">
+                      <CircleCheck size={16} strokeWidth={1.75} aria-hidden="true" className="text-confirmed mt-0.5 shrink-0" />
+                      <p className="text-xs leading-[18px] text-ink">
+                        <span className="font-medium">Found cleanly:</span> eligible to stay Confirmed with exact character offsets.
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-unclear-border bg-unclear-bg px-4 py-3 flex items-start gap-2.5">
+                      <CircleQuestionMark size={16} strokeWidth={1.75} aria-hidden="true" className="text-unclear mt-0.5 shrink-0" />
+                      <p className="text-xs leading-[18px] text-ink">
+                        <span className="font-medium">Not found, over 15 words, or vague:</span> downgraded automatically to Unclear.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs leading-[19px] text-ink-2">
+                    <div className="rounded-lg bg-surface-sunk p-3.5">
+                      <p className="font-medium text-ink mb-1">
+                        {DECISION_TOPICS.length} decision topics every time
+                      </p>
+                      <p>{DECISION_TOPICS.map((t) => TOPIC_LABELS[t]).join(', ')}.</p>
+                    </div>
+                    <div className="rounded-lg bg-surface-sunk p-3.5">
+                      <p className="font-medium text-ink mb-1">Brief without a model call</p>
+                      <p>Built client-side purely from Confirmed points, so nothing unconfirmed enters the brief.</p>
+                    </div>
+                    <div className="rounded-lg bg-surface-sunk p-3.5">
+                      <p className="font-medium text-ink mb-1">Rules-only partial review</p>
+                      <p>If Gemini fails, a rules-only partial review still returns wording flags, missing topics, and conflicts.</p>
+                    </div>
+                  </div>
+                </div>
+              </Reveal>
+            </section>
+
+            {/* 6. Working today */}
+            <section id="org-working" className="scroll-mt-[100px] space-y-6">
+              <Reveal>
+                <div className="flex flex-wrap items-end justify-between gap-4">
+                  <SectionHeading
+                    kicker="05 · Verified in code"
+                    title="Working today"
+                    description="Every feature below is confirmed in this codebase and works without login."
+                  />
+                  <StatusChip status="confirmed" label="Working" size="md" />
+                </div>
+              </Reveal>
+
+              <Reveal>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {WORKING_FEATURES.map(({ Icon, title, detail }) => (
+                    <div
+                      key={title}
+                      className="card-surface rounded-xl p-4 flex items-start gap-3.5"
+                    >
+                      <span className="shrink-0 w-9 h-9 rounded-lg bg-surface-sunk border border-line flex items-center justify-center text-ink">
+                        <Icon size={17} strokeWidth={1.75} aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="text-[14px] leading-[20px] font-medium text-ink">
+                            {title}
+                          </h3>
+                          <span className="shrink-0 inline-flex items-center gap-1 rounded-md border border-confirmed-border bg-confirmed-bg px-2 py-0.5 text-[11px] leading-[14px] font-medium text-confirmed">
+                            Working
+                          </span>
+                        </div>
+                        <p className="text-[13px] leading-[19px] text-ink-2">{detail}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </Reveal>
+            </section>
+
+            {/* 7. Our tech choices */}
+            <section id="org-tech" className="scroll-mt-[100px] space-y-6">
+              <Reveal>
+                <SectionHeading
+                  kicker="06 · Stack"
+                  title="Our tech choices and why they suit this product"
+                />
+              </Reveal>
+
+              <Reveal>
+                <div className="hidden md:block card-surface rounded-xl overflow-hidden">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-line bg-surface-sunk text-xs font-mono uppercase tracking-[0.04em] text-ink-3">
+                        <th className="py-3 px-5 font-medium">Layer</th>
+                        <th className="py-3 px-5 font-medium">Choice</th>
+                        <th className="py-3 px-5 font-medium">Why</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line text-[14px] leading-[20px]">
+                      {TECH_CHOICES.map(({ Icon, layer, choice, reason }) => (
+                        <tr key={layer} className="align-top">
+                          <td className="py-3.5 px-5 whitespace-nowrap">
+                            <span className="inline-flex items-center gap-2 font-medium text-ink">
+                              <Icon size={15} strokeWidth={1.75} aria-hidden="true" className="text-ink-3" />
+                              {layer}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-5 font-mono text-[13px] text-ink">
+                            {choice}
+                          </td>
+                          <td className="py-3.5 px-5 text-ink-2">{reason}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="md:hidden space-y-3">
+                  {TECH_CHOICES.map(({ Icon, layer, choice, reason }) => (
+                    <div key={layer} className="card-surface rounded-xl p-4 space-y-1.5">
+                      <div className="flex items-center gap-2 text-ink font-medium text-sm">
+                        <Icon size={15} strokeWidth={1.75} aria-hidden="true" className="text-ink-3" />
+                        <span>{layer}</span>
+                      </div>
+                      <p className="font-mono text-xs text-ink break-words">{choice}</p>
+                      <p className="text-[13px] leading-[19px] text-ink-2">{reason}</p>
+                    </div>
+                  ))}
+                </div>
+              </Reveal>
+            </section>
+
+            {/* 8. What we changed along the way */}
+            <section id="org-changed" className="scroll-mt-[100px] space-y-6">
+              <Reveal>
+                <SectionHeading
+                  kicker="07 · Trade-offs"
+                  title="What we changed along the way"
+                  description="Real differences between our Round 1 technical plan and the working code."
+                />
+              </Reveal>
+
+              <Reveal>
+                <div className="card-surface rounded-xl overflow-hidden divide-y divide-line">
+                  {CHANGES_ALONG_THE_WAY.map((row) => (
+                    <div key={row.topic} className="p-5 sm:p-6 space-y-3">
+                      <h3 className="text-[15px] font-medium text-ink">{row.topic}</h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[13px] leading-[20px]">
+                        <div className="rounded-lg bg-surface-sunk p-3">
+                          <p className="font-mono text-[11px] uppercase tracking-[0.04em] text-ink-3 mb-1">
+                            Before
+                          </p>
+                          <p className="text-ink-2">{row.before}</p>
+                        </div>
+                        <div className="rounded-lg border border-confirmed-border bg-confirmed-bg p-3">
+                          <p className="font-mono text-[11px] uppercase tracking-[0.04em] text-confirmed mb-1">
+                            Now
+                          </p>
+                          <p className="text-ink">{row.now}</p>
+                        </div>
+                        <div className="rounded-lg border border-line bg-surface-raised p-3">
+                          <p className="font-mono text-[11px] uppercase tracking-[0.04em] text-ink-3 mb-1">
+                            Why
+                          </p>
+                          <p className="text-ink-2">{row.why}</p>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </Reveal>
+            </section>
+
+            {/* 9. Trust, privacy and failure handling */}
+            <section id="org-trust" className="scroll-mt-[100px] space-y-6">
+              <Reveal>
+                <SectionHeading
+                  kicker="08 · Security"
+                  title="Trust, privacy and failure handling"
+                  description="Controls verified directly in the server and client code."
+                />
+              </Reveal>
+
+              <Reveal>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {[
+                    {
+                      Icon: ShieldCheck,
+                      title: 'Server-side API key',
+                      detail:
+                        'GEMINI_API_KEY is read only from server environment variables. Production source maps are off, and no keys ship to the browser.',
+                    },
+                    {
+                      Icon: Lock,
+                      title: 'Same-origin check',
+                      detail:
+                        'Origin headers must match the request host, APP_URL, ALLOWED_ORIGINS, or Vercel host env vars. Foreign origins get 403; no wildcard CORS.',
+                    },
+                    {
+                      Icon: Gauge,
+                      title: 'Rate limiting',
+                      detail:
+                        '12 requests/min, 60/hr, max 2 concurrent per IP, and a UTC daily cap (default 1,500). Limits are in-memory per server instance.',
+                    },
+                    {
+                      Icon: SlidersHorizontal,
+                      title: 'Size limits',
+                      detail: `64 KB JSON on /api/review and /api/scope-check; 128 KB on /api/followup. Max ${MAX_REQUEST_CHARS.toLocaleString('en-US')} request chars, ${MAX_REPLY_CHARS.toLocaleString('en-US')} reply/scope chars, ${MAX_FILE_MB} MB file.`,
+                    },
+                    {
+                      Icon: TriangleAlert,
+                      title: 'Client text as untrusted data',
+                      detail:
+                        'Wrapped inside a random per-call UNTRUSTED_<hex> delimiter with store: false, no tools, no URL access, and strict Zod output validation.',
+                    },
+                    {
+                      Icon: Info,
+                      title: 'Safe errors and logs',
+                      detail:
+                        'Generic JSON errors include a requestId and never stack traces. Logs omit request text, file content, keys, and raw IPs. Cache-Control: no-store on /api/*.',
+                    },
+                  ].map(({ Icon, title, detail }) => (
+                    <div key={title} className="card-surface rounded-xl p-5 space-y-2">
+                      <div className="flex items-center gap-2 text-ink">
+                        <Icon size={17} strokeWidth={1.75} aria-hidden="true" className="text-ink-3" />
+                        <h3 className="text-[14px] font-medium">{title}</h3>
+                      </div>
+                      <p className="text-[13px] leading-[20px] text-ink-2">{detail}</p>
+                    </div>
+                  ))}
+                </div>
+              </Reveal>
+
+              <Reveal>
+                <div className="card-surface rounded-xl p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-2 gap-4 text-[13px] leading-[20px]">
+                  <div className="rounded-lg border border-line bg-surface-raised p-4 space-y-1.5">
+                    <p className="font-mono text-[11px] uppercase tracking-[0.04em] text-ink-3">
+                      Sent to Gemini (via our server)
+                    </p>
+                    <p className="text-ink-2">
+                      The sanitized text you submit for review, follow-up comparison, or scope
+                      check, plus compact existing item or locked-scope labels and quotes when you
+                      compare a reply or check a change.
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-confirmed-border bg-confirmed-bg p-4 space-y-1.5">
+                    <p className="font-mono text-[11px] uppercase tracking-[0.04em] text-confirmed">
+                      Stays in your browser
+                    </p>
+                    <p className="text-ink">
+                      Uploaded PDF, DOCX, TXT, and MD files, file names, theme preference, brief
+                      edits, checklist ticks, and saved workspace drafts (localStorage, up to{' '}
+                      {MAX_DRAFT_KB} KB, 7 days).
+                    </p>
+                  </div>
+                </div>
+              </Reveal>
+            </section>
+
+            {/* 10. Why there is no login */}
+            <section id="org-nologin" className="scroll-mt-[100px] space-y-5">
+              <Reveal>
+                <SectionHeading kicker="09 · Access" title="Why there is no login" />
+              </Reveal>
+              <Reveal>
+                <div className="card-surface rounded-xl p-6 flex items-start gap-4">
+                  <span className="shrink-0 w-10 h-10 rounded-lg bg-surface-sunk border border-line flex items-center justify-center text-ink">
+                    <UserX size={18} strokeWidth={1.75} aria-hidden="true" />
+                  </span>
+                  <p className="text-[16px] leading-[26px] text-ink-2">
+                    The Round 2 brief asks that a judge can open the link and use the core product
+                    without help, and that every link opens without sign-in. So we left accounts out
+                    and kept drafts in the browser. Accounts are planned as optional.
+                  </p>
+                </div>
+              </Reveal>
+            </section>
+
+            {/* 11. Coming next */}
+            <section id="org-next" className="scroll-mt-[100px] space-y-6">
+              <Reveal>
+                <SectionHeading
+                  kicker="10 · Roadmap"
+                  title="Coming next"
+                  description="Limited time meant we chose to make the core reliable first."
+                />
+              </Reveal>
+
+              <Reveal>
+                <ol className="relative space-y-3 border-l border-line pl-6 ml-2">
+                  {COMING_NEXT.map(({ Icon, title, detail }) => (
+                    <li key={title} className="relative card-surface rounded-xl p-4 space-y-1">
+                      <span
+                        aria-hidden="true"
+                        className="absolute -left-[31px] top-5 w-2.5 h-2.5 rounded-full bg-surface-sunk border border-line-strong"
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-ink">
+                          <Icon size={15} strokeWidth={1.75} aria-hidden="true" className="text-ink-3" />
+                          <h3 className="text-[14px] font-medium">{title}</h3>
+                        </div>
+                        <span className="inline-flex items-center gap-1 rounded-md border border-info-border bg-info-bg px-2 py-0.5 text-[11px] leading-[14px] font-medium text-info">
+                          <Clock size={11} strokeWidth={1.75} aria-hidden="true" />
+                          <span>Planned</span>
+                        </span>
+                      </div>
+                      <p className="text-[13px] leading-[19px] text-ink-2">{detail}</p>
+                    </li>
+                  ))}
+                </ol>
+              </Reveal>
+            </section>
+
+            {/* 12. What we keep improving */}
+            <section id="org-improving" className="scroll-mt-[100px] space-y-5">
+              <Reveal>
+                <SectionHeading kicker="11 · Ongoing" title="What we keep improving" />
+              </Reveal>
+              <Reveal>
+                <ul className="card-surface rounded-xl divide-y divide-line">
+                  {KEEP_IMPROVING.map((item) => (
+                    <li
+                      key={item}
+                      className="px-5 py-3.5 text-[15px] leading-[22px] text-ink-2 flex items-center gap-3"
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-ink-3 shrink-0" aria-hidden="true" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </Reveal>
+            </section>
+
+            {/* 13. Honest limits */}
+            <section id="org-limits" className="scroll-mt-[100px] space-y-5">
+              <Reveal>
+                <SectionHeading kicker="12 · Transparency" title="Honest limits" />
+              </Reveal>
+              <Reveal>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {[
+                    {
+                      title: 'No scanned PDFs or images yet',
+                      detail: `PDFs must contain selectable text (up to ${MAX_PDF_PAGES} pages, ${MAX_FILE_MB} MB); OCR is planned for later.`,
+                    },
+                    {
+                      title: 'Saved only in this browser',
+                      detail: `Drafts live in localStorage (up to ${MAX_DRAFT_KB} KB, 7 days) and do not sync across devices.`,
+                    },
+                    {
+                      title: 'The model can miss things',
+                      detail:
+                        'AI review helps catch gaps faster, so always read and verify before sending to a client.',
+                    },
+                    {
+                      title: 'Per-instance rate limits and manual tests',
+                      detail:
+                        'Rate limits live in server memory per instance and reset on restart. There is no Vitest or Playwright suite yet.',
+                    },
+                  ].map((limit) => (
+                    <div
+                      key={limit.title}
+                      className="rounded-xl border border-unclear-border bg-unclear-bg p-4 space-y-1.5"
+                    >
+                      <div className="flex items-start gap-2 text-unclear">
+                        <TriangleAlert
+                          size={15}
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                          className="mt-0.5 shrink-0"
+                        />
+                        <h3 className="text-[14px] leading-[20px] font-medium text-ink">
+                          {limit.title}
+                        </h3>
+                      </div>
+                      <p className="text-[13px] leading-[19px] text-ink-2">{limit.detail}</p>
+                    </div>
+                  ))}
+                </div>
+              </Reveal>
+            </section>
+
+            {/* 14. How this was built */}
+            <section id="org-built" className="scroll-mt-[100px] space-y-5">
+              <Reveal>
+                <SectionHeading kicker="13 · Disclosure" title="How this was built" />
+              </Reveal>
+              <Reveal>
+                <div className="card-surface rounded-xl p-6">
+                  <p className="text-[15px] leading-[25px] text-ink-2">
+                    BriefReady was built by Ruturaj Kulkarni using AI coding assistance, including
+                    Google AI Studio&apos;s build mode. The research, product rules, decision
+                    checklist, specifications, testing and deployment decisions are the
+                    author&apos;s. Most of the implementation code was generated with AI tools and
+                    then tested and corrected by the author. The review feature itself calls Gemini
+                    models.
+                  </p>
+                </div>
+              </Reveal>
+            </section>
+
+            {/* 15. Closing */}
+            <section className="pt-8 border-t border-line">
+              <Reveal>
+                <div className="card-surface rounded-xl p-8 sm:p-10 text-center space-y-5">
+                  <h2 className="font-display text-[26px] leading-[32px] sm:text-[32px] sm:leading-[38px] font-medium text-ink">
+                    Thank you for reviewing BriefReady.
+                  </h2>
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => onTryTool()}
+                      className="min-h-[44px] px-7 rounded-full bg-primary-fill text-primary-text text-[14px] font-medium inline-flex items-center gap-2 whitespace-nowrap cursor-pointer transition-opacity duration-150 hover:opacity-90 active:scale-[0.98]"
+                    >
+                      <span>Try it now</span>
+                      <ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              </Reveal>
+            </section>
+          </div>
+        </div>
+      </div>
+
+      <Footer />
+    </div>
+  );
+}

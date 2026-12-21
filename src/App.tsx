@@ -23,6 +23,12 @@ import {
 } from './types/review.ts';
 import { buildConflictQuestionText } from './lib/conflicts.ts';
 import {
+  getDocumentTitle,
+  getRouteFromPathname,
+  runCircularRouteTransition,
+  type AppRoute,
+} from './lib/routeTransition.ts';
+import {
   buildHttpErrorMessage,
   formatApiErrorMessage,
   parseJsonResponse,
@@ -79,6 +85,7 @@ import {
 
 const ReplyComposer = lazy(() => import('./components/ReplyComposer.tsx'));
 const HomeShaderBackground = lazy(() => import('./components/HomeShaderBackground.tsx'));
+const Organizers = lazy(() => import('./pages/Organizers.tsx'));
 
 type ViewMode = 'intake' | 'loading' | 'workspace';
 
@@ -102,6 +109,12 @@ export default function App() {
   const initialDraft = initialDraftRef.current;
 
   const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme());
+  const [route, setRoute] = useState<AppRoute>(() =>
+    typeof window !== 'undefined' ? getRouteFromPathname(window.location.pathname) : 'tool'
+  );
+  const organizersBtnRef = useRef<HTMLButtonElement>(null);
+  const routeTransitioningRef = useRef(false);
+  const savedToolScrollYRef = useRef(0);
   const [view, setView] = useState<ViewMode>(() => (initialDraft ? 'workspace' : 'intake'));
   const [text, setText] = useState<string>(() =>
     initialDraft ? initialDraft.review.requestText : loadDraftText()
@@ -1368,10 +1381,153 @@ export default function App() {
     return () => window.removeEventListener('scroll', onScroll);
   }, [showWorkspaceShell]);
 
+  // Keep document title in sync with the active route.
+  useEffect(() => {
+    document.title = getDocumentTitle(route);
+  }, [route]);
+
+  const navigateRoute = useCallback(
+    (
+      nextRoute: AppRoute,
+      options?: {
+        push?: boolean;
+        sourceEl?: HTMLElement | null;
+        afterNavigate?: () => void;
+      }
+    ) => {
+      if (routeTransitioningRef.current) return;
+      const shouldPush = options?.push !== false;
+
+      if (nextRoute === route) {
+        options?.afterNavigate?.();
+        return;
+      }
+
+      if (nextRoute === 'organizers') {
+        savedToolScrollYRef.current = window.scrollY;
+      }
+
+      const direction = nextRoute === 'organizers' ? 'open' : 'close';
+      const applyRoute = () => {
+        if (shouldPush) {
+          const targetPath = nextRoute === 'organizers' ? '/organizers' : '/';
+          if (window.location.pathname !== targetPath) {
+            window.history.pushState({ route: nextRoute }, '', targetPath);
+          }
+        }
+        setRoute(nextRoute);
+        document.title = getDocumentTitle(nextRoute);
+        if (nextRoute === 'organizers') {
+          window.scrollTo({ top: 0, behavior: 'auto' });
+        } else {
+          window.scrollTo({ top: savedToolScrollYRef.current, behavior: 'auto' });
+        }
+      };
+
+      const finishFocus = () => {
+        routeTransitioningRef.current = false;
+        if (options?.afterNavigate) {
+          options.afterNavigate();
+          return;
+        }
+        requestAnimationFrame(() => {
+          if (nextRoute === 'organizers') {
+            document.getElementById('organizers-heading')?.focus({ preventScroll: true });
+          } else if (showWorkspaceShell) {
+            document.getElementById('workspace-verdict-heading')?.focus({ preventScroll: true });
+          } else {
+            organizersBtnRef.current?.focus({ preventScroll: true });
+          }
+        });
+      };
+
+      routeTransitioningRef.current = true;
+      const started = runCircularRouteTransition({
+        direction,
+        sourceEl: options?.sourceEl,
+        fallbackEl: organizersBtnRef.current,
+        onUpdate: applyRoute,
+        onDone: finishFocus,
+      });
+
+      if (!started) {
+        routeTransitioningRef.current = false;
+      }
+    },
+    [route, showWorkspaceShell]
+  );
+
+  // Sync with browser Back / Forward buttons.
+  useEffect(() => {
+    const onPopState = () => {
+      const next = getRouteFromPathname(window.location.pathname);
+      if (next !== route) {
+        navigateRoute(next, { push: false });
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [route, navigateRoute]);
+
+  const handleToggleOrganizers = useCallback(
+    (sourceEl?: HTMLElement | null) => {
+      navigateRoute(route === 'organizers' ? 'tool' : 'organizers', { sourceEl });
+    },
+    [navigateRoute, route]
+  );
+
+  const handleTryToolFromOrganizers = useCallback(
+    (sampleText?: string) => {
+      if (sampleText) {
+        setText(sampleText);
+        setError(null);
+        setView('intake');
+        savedToolScrollYRef.current = 0;
+      }
+      navigateRoute('tool', {
+        sourceEl: organizersBtnRef.current,
+        afterNavigate: () => {
+          if (sampleText || !showWorkspaceShell) {
+            scrollToTopAndFocusInput();
+          } else {
+            requestAnimationFrame(() => {
+              document.getElementById('workspace-verdict-heading')?.focus();
+            });
+          }
+        },
+      });
+    },
+    [navigateRoute, showWorkspaceShell]
+  );
+
+  const handleNavigateHomeFromOrganizers = useCallback(
+    (
+      sourceEl?: HTMLElement | null,
+      targetSection?: 'hero-intake' | 'how-it-works' | 'what-you-get' | 'after-the-first-reply' | 'trust'
+    ) => {
+      if (targetSection === 'hero-intake') {
+        savedToolScrollYRef.current = 0;
+      }
+      navigateRoute('tool', {
+        sourceEl,
+        afterNavigate: () => {
+          if (targetSection === 'hero-intake') {
+            scrollToTopAndFocusInput();
+          } else if (targetSection) {
+            window.setTimeout(() => scrollToSectionId(targetSection), 60);
+          }
+        },
+      });
+    },
+    [navigateRoute]
+  );
+
+  const isOrganizersPage = route === 'organizers';
+
   return (
     <div id="app-shell" className="min-h-screen flex flex-col bg-canvas text-ink">
       <div id="top" className="relative min-h-screen flex flex-col bg-canvas text-ink">
-        {!showWorkspaceShell && (
+        {!isOrganizersPage && !showWorkspaceShell && (
           <Suspense fallback={null}>
             <HomeShaderBackground theme={theme} />
           </Suspense>
@@ -1381,7 +1537,7 @@ export default function App() {
         </div>
 
       <Header
-        showNewRequest={view === 'workspace'}
+        showNewRequest={!isOrganizersPage && view === 'workspace'}
         onNewRequest={handleNewRequest}
         onOpenHowItDecides={() => setHowOpen(true)}
         onOpenFollowupComposer={handleOpenReplyComposer}
@@ -1390,10 +1546,26 @@ export default function App() {
         theme={theme}
         onToggleTheme={handleToggleTheme}
         scrolled={scrolled}
-        showTryIt={!showWorkspaceShell && heroExited}
+        showTryIt={!isOrganizersPage && !showWorkspaceShell && heroExited}
         onTryIt={scrollToTopAndFocusInput}
+        isOrganizersPage={isOrganizersPage}
+        onToggleOrganizers={handleToggleOrganizers}
+        onNavigateHomeFromOrganizers={handleNavigateHomeFromOrganizers}
+        organizersBtnRef={organizersBtnRef}
       />
 
+      {isOrganizersPage ? (
+        <Suspense
+          fallback={
+            <div className="min-h-screen flex items-center justify-center bg-canvas text-ink-3 text-sm pt-[88px]">
+              Loading...
+            </div>
+          }
+        >
+          <Organizers onTryTool={handleTryToolFromOrganizers} />
+        </Suspense>
+      ) : (
+      <>
       <main className="relative flex-1 w-full pt-[88px]" aria-busy={view === 'loading'}>
         {!showWorkspaceShell ? (
           <>
@@ -1646,6 +1818,8 @@ export default function App() {
       </main>
 
       {showWorkspaceShell && <Footer />}
+      </>
+      )}
 
       <HowItDecidesSheet
         open={howOpen}

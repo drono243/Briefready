@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { ArrowLeft, Award } from 'lucide-react';
 import type { ThemeMode } from '../lib/theme.ts';
 import { ThemeToggle } from './ThemeToggle.tsx';
 import { prefersReducedMotion, scrollToSectionId, scrollToTopAndFocusInput } from '../landing/gsapSetup.ts';
@@ -15,6 +16,10 @@ interface HeaderProps {
   scrolled?: boolean;
   showTryIt?: boolean;
   onTryIt?: () => void;
+  isOrganizersPage?: boolean;
+  onToggleOrganizers?: (sourceEl?: HTMLElement | null) => void;
+  onNavigateHomeFromOrganizers?: (sourceEl?: HTMLElement | null, targetSection?: SpySectionId) => void;
+  organizersBtnRef?: RefObject<HTMLButtonElement | null>;
 }
 
 type SpySectionId =
@@ -244,6 +249,10 @@ export function Header({
   scrolled = false,
   showTryIt = false,
   onTryIt,
+  isOrganizersPage = false,
+  onToggleOrganizers,
+  onNavigateHomeFromOrganizers,
+  organizersBtnRef,
 }: HeaderProps) {
   const [rendered, setRendered] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -403,7 +412,7 @@ export function Header({
 
   // Scroll spy tracking active home page section using IntersectionObserver.
   useEffect(() => {
-    if (showNewRequest) {
+    if (showNewRequest || isOrganizersPage) {
       setActiveSection(null);
       return;
     }
@@ -460,7 +469,7 @@ export function Header({
 
     elements.forEach((el) => observer.observe(el));
     return () => observer.disconnect();
-  }, [showNewRequest]);
+  }, [showNewRequest, isOrganizersPage]);
 
   const handleRowKeyDown = (e: KeyboardEvent<HTMLElement>, index: number) => {
     const count = NAV_ROWS.length;
@@ -526,6 +535,20 @@ export function Header({
       return;
     }
 
+    if (isOrganizersPage) {
+      closeMenu(false, () => {
+        if (onNavigateHomeFromOrganizers) {
+          onNavigateHomeFromOrganizers(
+            window.innerWidth >= 768 ? organizersBtnRef?.current : triggerMobileRef.current,
+            row.kind === 'try' ? 'hero-intake' : row.spyId
+          );
+        } else {
+          onToggleOrganizers?.();
+        }
+      });
+      return;
+    }
+
     closeMenu(false, () => {
       if (row.kind === 'try') {
         scrollToTopAndFocusInput();
@@ -549,72 +572,101 @@ export function Header({
   return (
     <>
       <nav aria-label="Primary" className="contents">
-        {/* Desktop Floating Capsule (>= 768px) */}
-        <div
-          className={`hidden md:flex fixed top-4 left-1/2 -translate-x-1/2 z-40 h-[56px] rounded-full py-2 pr-2 pl-5 items-center gap-3 capsule-surface transition-[border-color] duration-200 ${
-            scrolled ? 'capsule-surface-scrolled' : ''
-          }`}
-        >
-          <a
-            href="#top"
-            onClick={(e) => {
-              e.preventDefault();
-              closeMenu(false);
-              if (showNewRequest) {
-                onNewRequest();
-              } else {
-                scrollToTopAndFocusInput();
-              }
-            }}
-            className="text-[16px] leading-[22px] font-medium tracking-[-0.02em] text-ink whitespace-nowrap rounded-full py-1"
+        {/* Desktop Floating Capsule (>= 768px) — capsule stays dead-centered; organizers button sits 12px to its right */}
+        <div className="hidden md:block fixed top-4 left-1/2 -translate-x-1/2 z-40">
+          <div
+            className={`flex h-[56px] rounded-full py-2 pr-2 pl-5 items-center gap-3 capsule-surface transition-[border-color] duration-200 ${
+              scrolled ? 'capsule-surface-scrolled' : ''
+            }`}
           >
-            BriefReady
-          </a>
-
-          <button
-            ref={triggerDesktopRef}
-            type="button"
-            onClick={toggleMenu}
-            aria-expanded={isOpen}
-            aria-controls="explore-nav-panel"
-            className="h-[40px] px-4 rounded-full border border-line-strong bg-transparent text-ink text-[14px] font-medium whitespace-nowrap inline-flex items-center gap-2.5 cursor-pointer transition-colors duration-200 hover:bg-surface-sunk"
-          >
-            <span>Explore</span>
-            <MorphMenuIcon open={isOpen} />
-          </button>
-
-          {showNewRequest ? (
-            <button
-              type="button"
-              onClick={() => {
+            <a
+              href="#top"
+              onClick={(e) => {
+                e.preventDefault();
                 closeMenu(false);
-                onNewRequest();
+                if (isOrganizersPage && onToggleOrganizers) {
+                  onToggleOrganizers(organizersBtnRef?.current ?? e.currentTarget);
+                } else if (showNewRequest) {
+                  onNewRequest();
+                } else {
+                  scrollToTopAndFocusInput();
+                }
               }}
-              className="h-[40px] px-4 rounded-full border border-line-strong bg-transparent text-ink text-[14px] font-medium whitespace-nowrap cursor-pointer transition-colors duration-200 hover:bg-surface-sunk"
+              className="text-[16px] leading-[22px] font-medium tracking-[-0.02em] text-ink whitespace-nowrap rounded-full py-1"
             >
-              New request
+              BriefReady
+            </a>
+
+            <button
+              ref={triggerDesktopRef}
+              type="button"
+              onClick={toggleMenu}
+              aria-expanded={isOpen}
+              aria-controls="explore-nav-panel"
+              className="h-[40px] px-4 rounded-full border border-line-strong bg-transparent text-ink text-[14px] font-medium whitespace-nowrap inline-flex items-center gap-2.5 cursor-pointer transition-colors duration-200 hover:bg-surface-sunk"
+            >
+              <span>Explore</span>
+              <MorphMenuIcon open={isOpen} />
             </button>
-          ) : (
-            <div
-              className={`overflow-hidden transition-[max-width,opacity,margin] duration-200 ease-out motion-reduce:transition-none ${
-                showTryIt
-                  ? 'max-w-[110px] opacity-100 ml-0'
-                  : 'max-w-0 opacity-0 -ml-3 pointer-events-none'
-              }`}
-              aria-hidden={!showTryIt}
-            >
+
+            {showNewRequest ? (
               <button
                 type="button"
-                tabIndex={showTryIt ? 0 : -1}
-                onClick={handleTryItClick}
-                className="h-[40px] px-4 rounded-full bg-primary-fill text-primary-text text-[14px] font-medium whitespace-nowrap cursor-pointer transition-opacity duration-200 hover:opacity-90"
+                onClick={() => {
+                  closeMenu(false);
+                  onNewRequest();
+                }}
+                className="h-[40px] px-4 rounded-full border border-line-strong bg-transparent text-ink text-[14px] font-medium whitespace-nowrap cursor-pointer transition-colors duration-200 hover:bg-surface-sunk"
               >
-                Try it
+                New request
               </button>
-            </div>
-          )}
+            ) : (
+              <div
+                className={`overflow-hidden transition-[max-width,opacity,margin] duration-200 ease-out motion-reduce:transition-none ${
+                  showTryIt && !isOrganizersPage
+                    ? 'max-w-[110px] opacity-100 ml-0'
+                    : 'max-w-0 opacity-0 -ml-3 pointer-events-none'
+                }`}
+                aria-hidden={!showTryIt || isOrganizersPage}
+              >
+                <button
+                  type="button"
+                  tabIndex={showTryIt && !isOrganizersPage ? 0 : -1}
+                  onClick={handleTryItClick}
+                  className="h-[40px] px-4 rounded-full bg-primary-fill text-primary-text text-[14px] font-medium whitespace-nowrap cursor-pointer transition-opacity duration-200 hover:opacity-90"
+                >
+                  Try it
+                </button>
+              </div>
+            )}
 
-          <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+            <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+          </div>
+
+          {onToggleOrganizers && (
+            <button
+              ref={organizersBtnRef}
+              type="button"
+              onClick={(e) => {
+                closeMenu(false);
+                onToggleOrganizers(e.currentTarget);
+              }}
+              aria-current={isOrganizersPage ? 'page' : undefined}
+              className="capsule-organizers absolute left-full top-1/2 -translate-y-1/2 ml-3 h-[40px] px-3.5 lg:px-4 rounded-full text-[14px] font-medium whitespace-nowrap inline-flex items-center gap-2 cursor-pointer"
+            >
+              {isOrganizersPage ? (
+                <>
+                  <ArrowLeft size={15} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />
+                  <span>Back to tool</span>
+                </>
+              ) : (
+                <>
+                  <Award size={15} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />
+                  <span>For organizers</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
 
         {/* Mobile Floating Capsule (< 768px) */}
@@ -628,7 +680,9 @@ export function Header({
             onClick={(e) => {
               e.preventDefault();
               closeMenu(false);
-              if (showNewRequest) {
+              if (isOrganizersPage && onToggleOrganizers) {
+                onToggleOrganizers(e.currentTarget);
+              } else if (showNewRequest) {
                 onNewRequest();
               } else {
                 scrollToTopAndFocusInput();
@@ -676,6 +730,36 @@ export function Header({
             className="fixed z-50 top-[76px] left-5 right-5 md:top-[80px] md:left-[var(--nav-desktop-left)] md:right-auto md:w-[288px] max-h-[calc(100vh-96px)] overflow-y-auto md:overflow-visible"
           >
             <ul className="flex flex-col gap-2 list-none p-0 m-0">
+              {onToggleOrganizers && (
+                <li
+                  className={`md:hidden ${
+                    closing ? 'animate-nav-row-exit' : reduced ? '' : 'animate-nav-row-enter'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      const el = e.currentTarget;
+                      closeMenu(false, () => onToggleOrganizers(el));
+                    }}
+                    aria-current={isOrganizersPage ? 'page' : undefined}
+                    className="capsule-organizers nav-stack-row w-full h-[52px] rounded-full px-5 flex items-center justify-center gap-2 text-[15px] font-medium cursor-pointer"
+                  >
+                    {isOrganizersPage ? (
+                      <>
+                        <ArrowLeft size={16} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />
+                        <span>Back to tool</span>
+                      </>
+                    ) : (
+                      <>
+                        <Award size={16} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />
+                        <span>For organizers</span>
+                      </>
+                    )}
+                  </button>
+                </li>
+              )}
+
               {showNewRequest && (
                 <li
                   className={`md:hidden ${
