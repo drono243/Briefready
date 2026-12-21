@@ -51,6 +51,7 @@ import {
 import { MAX_DRAFT_BYTES, MAX_FILE_BYTES, MAX_PDF_PAGES } from '../lib/limits.ts';
 import { Footer, type FooterNavigateOptions } from '../components/Footer.tsx';
 import { StatusChip } from '../components/StatusChip.tsx';
+import { OrganizersSpeedSection } from '../components/OrganizersSpeedSection.tsx';
 import type { AppRoute } from '../lib/routeTransition.ts';
 import type { ThemeMode } from '../lib/theme.ts';
 
@@ -79,6 +80,7 @@ const SECTION_LINKS: SectionLink[] = [
   { id: 'org-tech', label: 'Tech choices' },
   { id: 'org-changed', label: 'What changed' },
   { id: 'org-trust', label: 'Trust & safety' },
+  { id: 'org-speed', label: 'Speed' },
   { id: 'org-nologin', label: 'No login' },
   { id: 'org-next', label: 'Coming next' },
   { id: 'org-improving', label: 'Keep improving' },
@@ -1197,10 +1199,13 @@ export default function Organizers({
               </Reveal>
             </section>
 
+            {/* 9. Speed: Built to Stay Fast */}
+            <OrganizersSpeedSection />
+
             {/* 10. Why there is no login */}
             <section id="org-nologin" className="scroll-mt-[100px] space-y-5">
               <Reveal>
-                <SectionHeading kicker="09 · Access" title="Why there is no login" />
+                <SectionHeading kicker="10 · Access" title="Why there is no login" />
               </Reveal>
               <Reveal>
                 <div className="card-surface rounded-xl p-6 flex items-start gap-4">
@@ -1220,7 +1225,7 @@ export default function Organizers({
             <section id="org-next" className="scroll-mt-[100px] space-y-6">
               <Reveal>
                 <SectionHeading
-                  kicker="10 · Roadmap"
+                  kicker="11 · Roadmap"
                   title="Coming next"
                   description="Limited time meant we chose to make the core reliable first."
                 />
@@ -1254,7 +1259,7 @@ export default function Organizers({
             {/* 12. What we keep improving */}
             <section id="org-improving" className="scroll-mt-[100px] space-y-5">
               <Reveal>
-                <SectionHeading kicker="11 · Ongoing" title="What we keep improving" />
+                <SectionHeading kicker="12 · Ongoing" title="What we keep improving" />
               </Reveal>
               <Reveal>
                 <ul className="card-surface rounded-xl divide-y divide-line">
@@ -1274,7 +1279,7 @@ export default function Organizers({
             {/* 13. Honest limits */}
             <section id="org-limits" className="scroll-mt-[100px] space-y-5">
               <Reveal>
-                <SectionHeading kicker="12 · Transparency" title="Honest limits" />
+                <SectionHeading kicker="13 · Transparency" title="Honest limits" />
               </Reveal>
               <Reveal>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1323,7 +1328,7 @@ export default function Organizers({
             {/* 14. How this was built */}
             <section id="org-built" className="scroll-mt-[100px] space-y-5">
               <Reveal>
-                <SectionHeading kicker="13 · Disclosure" title="How this was built" />
+                <SectionHeading kicker="14 · Disclosure" title="How this was built" />
               </Reveal>
               <Reveal>
                 <div className="card-surface rounded-xl p-6">
