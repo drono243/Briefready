@@ -71,6 +71,19 @@ function usePrefersReducedMotion(): boolean {
   return reduced;
 }
 
+function getShaderMaxPixelCount(): number {
+  if (typeof navigator === 'undefined') return 1280 * 720;
+  const cores = navigator.hardwareConcurrency;
+  const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  if (
+    (typeof cores === 'number' && cores > 0 && cores <= 4) ||
+    (typeof mem === 'number' && mem > 0 && mem <= 4)
+  ) {
+    return 1280 * 720;
+  }
+  return 1600 * 900;
+}
+
 interface HomeShaderBackgroundProps {
   theme: ThemeMode;
 }
@@ -83,13 +96,13 @@ function HomeShaderBackgroundInner({ theme }: HomeShaderBackgroundProps) {
   const reducedMotion = usePrefersReducedMotion();
 
   useEffect(() => {
-    if (!canUseWebGL()) return;
+    if (reducedMotion || !canUseWebGL()) return;
     setSupported(true);
     const raf = window.requestAnimationFrame(() => {
       setReady(true);
     });
     return () => window.cancelAnimationFrame(raf);
-  }, []);
+  }, [reducedMotion]);
 
   useEffect(() => {
     if (!supported || contextLost) return;
@@ -117,19 +130,21 @@ function HomeShaderBackgroundInner({ theme }: HomeShaderBackgroundProps) {
     []
   );
 
+  const maxPixelCount = useMemo(() => getShaderMaxPixelCount(), []);
+
   const isDark = theme === 'dark';
   const colors = isDark ? DARK_COLORS : LIGHT_COLORS;
   const colorBack = isDark ? '#000000' : '#f5f5f5';
   const targetOpacityClass = isDark ? 'opacity-55' : 'opacity-75';
 
-  if (!supported || contextLost) {
+  if (reducedMotion || !supported || contextLost) {
     return null;
   }
 
   return (
     <div
       aria-hidden="true"
-      className="fixed inset-0 z-0 pointer-events-none overflow-hidden select-none bg-canvas"
+      className="fixed inset-0 z-0 pointer-events-none overflow-hidden select-none"
       style={{ contain: 'strict' }}
     >
       <div
@@ -144,14 +159,14 @@ function HomeShaderBackgroundInner({ theme }: HomeShaderBackgroundProps) {
             style={{ width: '100%', height: '100%', display: 'block' }}
             colors={colors}
             colorBack={colorBack}
-            speed={reducedMotion ? 0 : 0.85}
+            speed={0.85}
             scale={2.24}
             shape="wave"
             softness={0.56}
             intensity={0.64}
             noise={0.25}
             minPixelRatio={1}
-            maxPixelCount={1920 * 1080}
+            maxPixelCount={maxPixelCount}
             webGlContextAttributes={glAttrs}
           />
         </ShaderErrorBoundary>

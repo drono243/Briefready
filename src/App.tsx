@@ -73,23 +73,10 @@ import {
 import type {
   CreateProjectInput,
   ProjectRecord,
+  ProjectReviewRecord,
   ProjectReviewSummary,
   ProjectStatus,
 } from './types/project.ts';
-import {
-  createProject,
-  createReviewForProject,
-  exportProjectBundle,
-  getActiveProjectId,
-  getProject,
-  getReview,
-  listReviewSummaries,
-  migrateLegacyWorkspaceDraftOnce,
-  setActiveProjectId,
-  touchProjectOpened,
-  updateProject,
-  updateReview,
-} from './lib/projectStore.ts';
 import { deriveProjectNameFromRequest, downloadProjectExport } from './lib/projectUtils.ts';
 import type { NotesFilter, RailTab } from './lib/notesFilter.ts';
 import { applyTheme, getInitialTheme, readSavedTheme, type ThemeMode } from './lib/theme.ts';
@@ -101,6 +88,39 @@ import type { PaperScrollTarget } from './components/AnnotatedPaper.tsx';
 
 const ACTIVE_PROJECT_FLAG_KEY = 'briefready_has_active_project_v1';
 const LEGACY_MIGRATION_LOCAL_FLAG = 'briefready_legacy_migrated_flag_v1';
+
+type ProjectStoreModule = typeof import('./lib/projectStore.ts');
+let projectStorePromise: Promise<ProjectStoreModule> | null = null;
+const loadProjectStore = (): Promise<ProjectStoreModule> => {
+  if (!projectStorePromise) {
+    projectStorePromise = import('./lib/projectStore.ts');
+  }
+  return projectStorePromise;
+};
+
+function hasPendingSectionHash(): boolean {
+  if (typeof window === 'undefined') return false;
+  const rawHash = window.location.hash.replace(/^#/, '');
+  return Boolean(rawHash && rawHash !== 'hero-intake');
+}
+
+function shouldEnableHomeShader(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
+  const conn = (
+    navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string };
+    }
+  ).connection;
+  if (conn?.saveData) return false;
+  if (conn?.effectiveType === 'slow-2g' || conn?.effectiveType === '2g') return false;
+  if (window.matchMedia?.('(max-width: 767px) and (pointer: coarse)').matches) return false;
+  const cores = navigator.hardwareConcurrency;
+  if (typeof cores === 'number' && cores > 0 && cores <= 2) return false;
+  const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  if (typeof mem === 'number' && mem > 0 && mem <= 2) return false;
+  return true;
+}
 
 const loadLandingSections = () => import('./landing/LandingSections.tsx');
 const loadWorkspaceView = () => import('./components/WorkspaceView.tsx');
@@ -175,9 +195,11 @@ function WorkspaceLoadingSkeleton() {
 
 export default function App() {
   const shouldHydrateOnBootRef = useRef<boolean | null>(null);
+  const legacyMigrationPendingRef = useRef<boolean>(false);
   if (shouldHydrateOnBootRef.current === null) {
     if (typeof window === 'undefined') {
       shouldHydrateOnBootRef.current = false;
+      legacyMigrationPendingRef.current = false;
     } else {
       let hasFlag = false;
       let legacyPending = false;
@@ -189,6 +211,7 @@ export default function App() {
         hasFlag = false;
         legacyPending = false;
       }
+      legacyMigrationPendingRef.current = legacyPending;
       shouldHydrateOnBootRef.current = hasFlag || legacyPending;
     }
   }
@@ -211,6 +234,10 @@ export default function App() {
   const [howOpen, setHowOpen] = useState(false);
   const [howMounted, setHowMounted] = useState(false);
   const [shaderReady, setShaderReady] = useState(false);
+  const [shouldMountLanding, setShouldMountLanding] = useState<boolean>(() =>
+    hasPendingSectionHash()
+  );
+  const landingSentinelRef = useRef<HTMLDivElement>(null);
   const [config, setConfig] = useState<AppConfig>({
     reviewModel: 'gemini-3.5-flash-lite',
     fileModel: 'gemini-helium',
@@ -347,7 +374,7 @@ export default function App() {
     (
       project: ProjectRecord,
       summaries: ProjectReviewSummary[],
-      record: Awaited<ReturnType<typeof getReview>>,
+      record: ProjectReviewRecord | null,
       options?: { readOnly?: boolean }
     ) => {
       resetTransientWorkspaceState();
@@ -355,7 +382,7 @@ export default function App() {
       setProjectReviews(summaries);
       setCreatingNewReview(false);
       setActiveProjectFlag(true);
-      void setActiveProjectId(project.id);
+      void loadProjectStore().then((store) => store.setActiveProjectId(project.id));
 
       if (!record) {
         setActiveReviewId(null);
@@ -395,17 +422,25 @@ export default function App() {
     [resetTransientWorkspaceState, setActiveProjectFlag]
   );
 
-  // Run non-destructive one-time legacy migration, then hydrate the active IndexedDB project if one exists.
+  // Skip IndexedDB entirely on fresh visits with no active flag or legacy draft.
+  // For returning users, lazily load projectStore and only run legacy migration when pending.
   useEffect(() => {
+    if (!shouldHydrateOnBootRef.current) return;
     let active = true;
     const boot = async () => {
       try {
-        const migration = await migrateLegacyWorkspaceDraftOnce();
+        const store = await loadProjectStore();
         if (!active) return;
 
-        const activeId = migration.migrated && migration.project
-          ? migration.project.id
-          : await getActiveProjectId();
+        const migration = legacyMigrationPendingRef.current
+          ? await store.migrateLegacyWorkspaceDraftOnce()
+          : { migrated: false, project: null };
+        if (!active) return;
+
+        const activeId =
+          migration.migrated && migration.project
+            ? migration.project.id
+            : await store.getActiveProjectId();
         if (!active) return;
 
         if (!activeId) {
@@ -415,11 +450,11 @@ export default function App() {
           return;
         }
 
-        const project = await getProject(activeId);
+        const project = await store.getProject(activeId);
         if (!active) return;
         if (!project) {
           setActiveProjectFlag(false);
-          void setActiveProjectId(null);
+          void store.setActiveProjectId(null);
           setView('intake');
           setText(loadDraftText());
           return;
@@ -428,15 +463,15 @@ export default function App() {
         if (project.currentReviewId) {
           void loadWorkspaceView();
           const [summaries, latestReview] = await Promise.all([
-            listReviewSummaries(project.id),
-            getReview(project.currentReviewId),
+            store.listReviewSummaries(project.id),
+            store.getReview(project.currentReviewId),
           ]);
           if (!active) return;
           hydrateReviewRecord(project, summaries, latestReview);
           return;
         }
 
-        const summaries = await listReviewSummaries(project.id);
+        const summaries = await store.listReviewSummaries(project.id);
         if (!active) return;
         hydrateReviewRecord(project, summaries, null);
       } catch {
@@ -506,18 +541,34 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    fetch('/api/config')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: AppConfig | null) => {
-        if (active && data?.reviewModel && data?.fileModel) {
-          setConfig(data);
-        }
-      })
-      .catch(() => {
-        // Keep default disclosure labels if config fetch fails.
-      });
+    let cancelTimer: (() => void) | null = null;
+    const win = window as Window & {
+      requestIdleCallback?: (fn: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    const fetchConfig = () => {
+      if (!active) return;
+      fetch('/api/config')
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: AppConfig | null) => {
+          if (active && data?.reviewModel && data?.fileModel) {
+            setConfig(data);
+          }
+        })
+        .catch(() => {
+          // Keep default disclosure labels if config fetch fails.
+        });
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(fetchConfig, { timeout: 1800 });
+      cancelTimer = () => win.cancelIdleCallback?.(id);
+    } else {
+      const id = window.setTimeout(fetchConfig, 800);
+      cancelTimer = () => window.clearTimeout(id);
+    }
     return () => {
       active = false;
+      cancelTimer?.();
     };
   }, []);
 
@@ -529,7 +580,9 @@ export default function App() {
     const persistIntake = () => {
       const currentText = textRef.current;
       if (targetProjectId && !isNewReviewDraft) {
-        void updateProject(targetProjectId, { draftInputText: currentText }).catch(() => {});
+        void loadProjectStore()
+          .then((store) => store.updateProject(targetProjectId, { draftInputText: currentText }))
+          .catch(() => {});
       } else if (!targetProjectId) {
         saveDraftText(currentText);
       }
@@ -585,7 +638,8 @@ export default function App() {
       return false;
     }
     try {
-      const updated = await updateReview(s.projectId, s.reviewId, {
+      const store = await loadProjectStore();
+      const updated = await store.updateReview(s.projectId, s.reviewId, {
         review: s.review,
         briefTitle: s.briefTitle,
         briefOverrides: s.briefOverrides,
@@ -609,7 +663,8 @@ export default function App() {
     const targetProjectId = activeProjectIdRef.current;
     if (view !== 'intake') return;
     if (targetProjectId && !creatingNewReviewRef.current) {
-      await updateProject(targetProjectId, { draftInputText: textRef.current }).catch(() => {});
+      const store = await loadProjectStore();
+      await store.updateProject(targetProjectId, { draftInputText: textRef.current }).catch(() => {});
     } else if (!targetProjectId) {
       saveDraftText(textRef.current);
     }
@@ -639,7 +694,8 @@ export default function App() {
     };
 
     const timer = window.setTimeout(() => {
-      void updateReview(capturedProjectId, capturedReviewId, snapshotPatch)
+      void loadProjectStore()
+        .then((store) => store.updateReview(capturedProjectId, capturedReviewId, snapshotPatch))
         .then((saved) => {
           if (
             activeProjectIdRef.current === capturedProjectId &&
@@ -660,7 +716,9 @@ export default function App() {
     workspaceSaveTimerRef.current = timer;
 
     const flush = () => {
-      void updateReview(capturedProjectId, capturedReviewId, snapshotPatch).catch(() => {});
+      void loadProjectStore()
+        .then((store) => store.updateReview(capturedProjectId, capturedReviewId, snapshotPatch))
+        .catch(() => {});
     };
     window.addEventListener('pagehide', flush);
     return () => {
@@ -791,15 +849,16 @@ export default function App() {
         let nextProjectId = targetProjectId;
         let nextReviewId = targetReviewId;
 
+        const store = await loadProjectStore();
         if (!keepWorkspace) {
           // Ensure every review belongs to a project (auto-creating one if started straight from homepage).
           if (!nextProjectId) {
-            const autoProject = await createProject({
+            const autoProject = await store.createProject({
               name: deriveProjectNameFromRequest(candidate),
             });
             nextProjectId = autoProject.id;
           }
-          const created = await createReviewForProject(nextProjectId, {
+          const created = await store.createReviewForProject(nextProjectId, {
             review: result,
             briefTitle: DEFAULT_BRIEF_TITLE,
             briefOverrides: {},
@@ -809,7 +868,7 @@ export default function App() {
             pendingFollowup: null,
             lastScopeCheck: null,
           });
-          const summaries = await listReviewSummaries(nextProjectId);
+          const summaries = await store.listReviewSummaries(nextProjectId);
           nextReviewId = created.review.id;
           setActiveProject(created.project);
           setActiveReviewId(nextReviewId);
@@ -817,10 +876,10 @@ export default function App() {
           setViewingReadOnlyReview(false);
           setCreatingNewReview(false);
           setActiveProjectFlag(true);
-          void setActiveProjectId(nextProjectId);
+          void store.setActiveProjectId(nextProjectId);
           setDraftSaved(true);
         } else if (nextProjectId && nextReviewId && !viewingReadOnlyReviewRef.current) {
-          await updateReview(nextProjectId, nextReviewId, {
+          await store.updateReview(nextProjectId, nextReviewId, {
             review: result,
             briefTitle: DEFAULT_BRIEF_TITLE,
             briefOverrides: {},
@@ -830,7 +889,7 @@ export default function App() {
             pendingFollowup: null,
             lastScopeCheck: null,
           });
-          const summaries = await listReviewSummaries(nextProjectId);
+          const summaries = await store.listReviewSummaries(nextProjectId);
           setProjectReviews(summaries);
           setDraftSaved(true);
         }
@@ -913,7 +972,7 @@ export default function App() {
     setViewingReadOnlyReview(false);
     setCreatingNewReview(false);
     setActiveProjectFlag(false);
-    void setActiveProjectId(null);
+    void loadProjectStore().then((store) => store.setActiveProjectId(null));
     setDraftSaved(false);
     setView('intake');
     setReview(null);
@@ -1890,32 +1949,109 @@ export default function App() {
   const isOrganizersPage = route === 'organizers';
   const isToolPage = route === 'tool';
 
-  // Defer LandingSections + WebGL shader chunk fetch until right after first paint of IntakeView.
+  // Defer WebGL shader chunk fetch until after window.load + idle, and skip it on mobile/low-end/reduced-motion devices.
   useEffect(() => {
-    if (!isToolPage || showWorkspaceShell) return;
+    if (!isToolPage || showWorkspaceShell || shaderReady) return;
+    if (!shouldEnableHomeShader()) return;
     let cancelled = false;
-    const scheduleIdle = (cb: () => void) => {
-      const win = window as Window & {
-        requestIdleCallback?: (fn: () => void, opts?: { timeout: number }) => number;
-        cancelIdleCallback?: (id: number) => void;
-      };
-      if (typeof win.requestIdleCallback === 'function') {
-        const id = win.requestIdleCallback(cb, { timeout: 250 });
-        return () => win.cancelIdleCallback?.(id);
-      }
-      const id = window.setTimeout(cb, 16);
-      return () => window.clearTimeout(id);
+    let cancelIdle: (() => void) | null = null;
+    const win = window as Window & {
+      requestIdleCallback?: (fn: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
     };
-    const cancel = scheduleIdle(() => {
+    const scheduleShader = () => {
       if (cancelled) return;
-      void loadLandingSections();
-      setShaderReady(true);
-    });
+      if (typeof win.requestIdleCallback === 'function') {
+        const id = win.requestIdleCallback(
+          () => {
+            if (!cancelled) setShaderReady(true);
+          },
+          { timeout: 1500 }
+        );
+        cancelIdle = () => win.cancelIdleCallback?.(id);
+      } else {
+        const id = window.setTimeout(() => {
+          if (!cancelled) setShaderReady(true);
+        }, 700);
+        cancelIdle = () => window.clearTimeout(id);
+      }
+    };
+    if (document.readyState === 'complete') {
+      scheduleShader();
+      return () => {
+        cancelled = true;
+        cancelIdle?.();
+      };
+    }
+    window.addEventListener('load', scheduleShader, { once: true });
     return () => {
       cancelled = true;
-      cancel();
+      window.removeEventListener('load', scheduleShader);
+      cancelIdle?.();
     };
-  }, [isToolPage, showWorkspaceShell]);
+  }, [isToolPage, showWorkspaceShell, shaderReady]);
+
+  // Mount below-the-fold LandingSections on demand (near scroll, section hash, or relaxed idle) so hero paints cleanly first.
+  useEffect(() => {
+    if (!isToolPage || showWorkspaceShell || shouldMountLanding) return;
+    if (hasPendingSectionHash()) {
+      setShouldMountLanding(true);
+      return;
+    }
+
+    let cancelled = false;
+    const mountLanding = () => {
+      if (!cancelled) setShouldMountLanding(true);
+    };
+
+    const onHashChange = () => {
+      if (hasPendingSectionHash()) mountLanding();
+    };
+    window.addEventListener('hashchange', onHashChange);
+
+    let observer: IntersectionObserver | null = null;
+    const sentinel = landingSentinelRef.current;
+    if (sentinel && typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) {
+            mountLanding();
+          }
+        },
+        { rootMargin: '500px 0px' }
+      );
+      observer.observe(sentinel);
+    }
+
+    const win = window as Window & {
+      requestIdleCallback?: (fn: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    let cancelIdle: (() => void) | null = null;
+    const schedulePrefetch = () => {
+      if (cancelled) return;
+      if (typeof win.requestIdleCallback === 'function') {
+        const id = win.requestIdleCallback(mountLanding, { timeout: 2800 });
+        cancelIdle = () => win.cancelIdleCallback?.(id);
+      } else {
+        const id = window.setTimeout(mountLanding, 2200);
+        cancelIdle = () => window.clearTimeout(id);
+      }
+    };
+    if (document.readyState === 'complete') {
+      schedulePrefetch();
+    } else {
+      window.addEventListener('load', schedulePrefetch, { once: true });
+    }
+
+    return () => {
+      cancelled = true;
+      observer?.disconnect();
+      window.removeEventListener('hashchange', onHashChange);
+      window.removeEventListener('load', schedulePrefetch);
+      cancelIdle?.();
+    };
+  }, [isToolPage, showWorkspaceShell, shouldMountLanding]);
 
   // If landing loaded directly with a section hash (e.g. /#how-it-works), scroll once LandingSections mounts.
   useEffect(() => {
@@ -1929,7 +2065,7 @@ export default function App() {
     }
     window.addEventListener('briefready:landing-mounted', scrollToHash, { once: true });
     return () => window.removeEventListener('briefready:landing-mounted', scrollToHash);
-  }, [isToolPage, showWorkspaceShell]);
+  }, [isToolPage, showWorkspaceShell, shouldMountLanding]);
 
   // Track when the hero leaves the viewport so Header fades in the "Try it" pill.
   useEffect(() => {
@@ -2185,14 +2321,16 @@ export default function App() {
       resetTransientWorkspaceState();
       setView('loading');
       try {
-        const project = (await touchProjectOpened(projectId)) ?? (await getProject(projectId));
+        const store = await loadProjectStore();
+        const project =
+          (await store.touchProjectOpened(projectId)) ?? (await store.getProject(projectId));
         if (!project) {
           setView('intake');
           return;
         }
-        const summaries = await listReviewSummaries(project.id);
+        const summaries = await store.listReviewSummaries(project.id);
         const targetReview = project.currentReviewId
-          ? await getReview(project.currentReviewId)
+          ? await store.getReview(project.currentReviewId)
           : null;
         if (targetReview) {
           void loadWorkspaceView();
@@ -2254,7 +2392,7 @@ export default function App() {
       setViewingReadOnlyReview(false);
       setCreatingNewReview(false);
       setActiveProjectFlag(false);
-      void setActiveProjectId(null);
+      void loadProjectStore().then((store) => store.setActiveProjectId(null));
       setReview(null);
       setText('');
       setDraftSaved(false);
@@ -2270,9 +2408,10 @@ export default function App() {
       await flushPendingWorkspaceSave();
       resetTransientWorkspaceState();
       try {
-        const record = await getReview(reviewId);
+        const store = await loadProjectStore();
+        const record = await store.getReview(reviewId);
         if (!record || record.projectId !== currentProject.id) return;
-        const summaries = await listReviewSummaries(currentProject.id);
+        const summaries = await store.listReviewSummaries(currentProject.id);
         hydrateReviewRecord(currentProject, summaries, record);
         window.scrollTo({ top: 0, behavior: 'smooth' });
       } catch {
@@ -2301,8 +2440,9 @@ export default function App() {
       setCreatingNewReview(false);
       return;
     }
-    const record = await getReview(activeProject.currentReviewId);
-    const summaries = await listReviewSummaries(activeProject.id);
+    const store = await loadProjectStore();
+    const record = await store.getReview(activeProject.currentReviewId);
+    const summaries = await store.listReviewSummaries(activeProject.id);
     if (record) {
       hydrateReviewRecord(activeProject, summaries, record);
     } else {
@@ -2314,7 +2454,8 @@ export default function App() {
     async (nextStatus: ProjectStatus) => {
       if (!activeProject) return;
       try {
-        const updated = await updateProject(activeProject.id, { status: nextStatus });
+        const store = await loadProjectStore();
+        const updated = await store.updateProject(activeProject.id, { status: nextStatus });
         if (updated) {
           setActiveProject(updated);
           setAnnouncement(`Project status set to ${nextStatus.replace('_', ' ')}.`);
@@ -2330,7 +2471,8 @@ export default function App() {
     if (!activeProject) return;
     await flushPendingWorkspaceSave();
     try {
-      const bundle = await exportProjectBundle(activeProject.id);
+      const store = await loadProjectStore();
+      const bundle = await store.exportProjectBundle(activeProject.id);
       if (bundle) {
         downloadProjectExport(bundle);
         setAnnouncement(`Exported backup for ${activeProject.name}.`);
@@ -2343,7 +2485,8 @@ export default function App() {
   const handleEditActiveProjectSubmit = useCallback(
     async (input: CreateProjectInput) => {
       if (!activeProject) return;
-      const updated = await updateProject(activeProject.id, input);
+      const store = await loadProjectStore();
+      const updated = await store.updateProject(activeProject.id, input);
       if (!updated) throw new Error('Project could not be found.');
       setActiveProject(updated);
       setEditProjectModalOpen(false);
@@ -2380,6 +2523,12 @@ export default function App() {
   return (
     <div id="app-shell" className="min-h-screen flex flex-col bg-canvas text-ink">
       <div id="top" className="relative min-h-screen flex flex-col bg-canvas text-ink">
+        {isToolPage && !showWorkspaceShell && (
+          <div
+            aria-hidden="true"
+            className="home-ambient-bg fixed inset-0 z-0 pointer-events-none select-none"
+          />
+        )}
         {shaderReady && isToolPage && !showWorkspaceShell && (
           <Suspense fallback={null}>
             <HomeShaderBackground theme={theme} />
@@ -2487,14 +2636,22 @@ export default function App() {
                   onRetry={handleRetrySubmit}
                   projectHeaderSlot={projectContextBarNode}
                 />
-                <Suspense fallback={<div className="min-h-[1200px]" aria-hidden="true" />}>
-                  <LandingSections
-                    theme={theme}
-                    onToggleTheme={handleToggleTheme}
-                    onOpenHowItDecides={handleOpenHowItDecides}
-                    onNavigate={handleNavigatePage}
+                {shouldMountLanding ? (
+                  <Suspense fallback={<div className="min-h-[1200px]" aria-hidden="true" />}>
+                    <LandingSections
+                      theme={theme}
+                      onToggleTheme={handleToggleTheme}
+                      onOpenHowItDecides={handleOpenHowItDecides}
+                      onNavigate={handleNavigatePage}
+                    />
+                  </Suspense>
+                ) : (
+                  <div
+                    ref={landingSentinelRef}
+                    className="min-h-[480px]"
+                    aria-hidden="true"
                   />
-                </Suspense>
+                )}
               </>
             ) : (
               <Suspense fallback={<WorkspaceLoadingSkeleton />}>
