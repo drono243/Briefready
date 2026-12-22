@@ -24,61 +24,71 @@ Paste a client message or drop a local document. BriefReady sorts every statemen
 
 ## Product Screenshots
 
-All screenshots below were captured directly from the running BriefReady application in a desktop browser (`1280x860`).
-
-> **Analysis mode note:** BriefReady supports two analysis modes:
-> - **Gemini-powered analysis** (when `GEMINI_API_KEY` is configured and reachable), which extracts structured requirements across all 12 topics, follow-up replies, and scope checks and verifies every quote verbatim on the server.
-> - **Deterministic rules-based fallback (`partial: true`)** (when Gemini is unavailable, unconfigured, or times out), which surfaces rule-detected vague terms, missing topics, and rule-detected scope conflicts.
->
-> Screenshots `02` through `06` below demonstrate the **deterministic rules-based fallback experience** (notice the *"Used backup rules because the review service did not reply"* banner in screenshot 2). No live Gemini-powered review screenshot is currently committed in `docs/screenshots/`.
+All screenshots below were captured directly from the running BriefReady application in headless Chromium (`1280x860`) during a live **Gemini-powered** session (`gemini-3.5-flash-lite`, `GET /api/health` -> `200 OK`, zero console or page errors).
 
 ### 1. Request Intake
 
 <p align="center">
-  <img src="docs/screenshots/01-intake.png" alt="BriefReady request intake screen with text area, Upload file button, example annotation preview, and three sample requests" width="100%" />
+  <img src="docs/screenshots/01-intake.png" alt="BriefReady request intake screen with text area, Upload file button, example annotation preview, My Projects navigation, and three sample requests" width="100%" />
 </p>
 
 *Paste a client message (20 to 12,000 characters), load a local PDF/DOCX/TXT/MD file, or start with one of the three built-in samples (*Very vague*, *Partly clear*, *Contradictory*).*
 
-### 2. Requirement Analysis & Notes Rail (Deterministic Rules Fallback Mode)
+### 2. Requirement Analysis & Conflict Detection (Live Gemini)
 
 <p align="center">
-  <img src="docs/screenshots/02-analysis-workspace.png" alt="BriefReady analysis workspace in deterministic rules fallback mode showing the verdict banner, fallback notice, annotated original request, Missing topic chips, and Notes rail" width="100%" />
+  <img src="docs/screenshots/02-analysis-workspace.png" alt="BriefReady live Gemini analysis workspace showing the verdict card, My Projects context bar, annotated original request, and C1 conflict warning in the Notes rail" width="100%" />
 </p>
 
-*Demonstrates the **deterministic rules-based fallback experience** when the Gemini review service does not reply. The workspace pairs a top-level quote-readiness verdict and fallback notice with the original message on the left and the structured Notes rail on the right; when Gemini responds normally, AI-extracted requirements across all 12 topics replace the fallback notice.*
+*Live Gemini review of the **Contradictory** sample. Pairs the quote-readiness verdict and **My Projects** context bar with the annotated original message on the left and the structured Notes rail (highlighting conflict **C1**) on the right.*
 
-### 3. Original Text With Evidence Highlighting (Fallback Capture)
+### 3. Original Text With Evidence Highlighting & 12-Topic Grid
 
 <p align="center">
-  <img src="docs/screenshots/03-evidence-highlighting.png" alt="Annotated original request with Confirmed solid underlines, Unclear wavy underlines, Never mentioned topic chips, and live Notes cards" width="100%" />
+  <img src="docs/screenshots/03-evidence-highlighting.png" alt="Annotated original request with Confirmed solid underlines, Unclear wavy underlines, Never mentioned topic chips, 12 project decisions grid, and live C1 conflict card" width="100%" />
 </p>
 
-*Captured from the same rules-only fallback session. Verbatim evidence marks appear directly on the original text: solid underlines for **Confirmed** facts, wavy underlines for **Unclear** wording, and dashed chips for **Missing** topics. Selecting any card jumps to its exact quote.*
+*Verbatim evidence marks appear directly on the original text: solid underlines for **Confirmed** facts, wavy underlines for **Unclear** wording, conflict badges (**C1**), and dashed chips for **Missing** topics. Selecting any card jumps straight to its exact quote.*
 
-### 4. Editable Project Brief (Fallback Capture)
+### 4. Editable Project Brief (`Partly clear` Bakery Sample)
 
 <p align="center">
-  <img src="docs/screenshots/04-editable-brief.png" alt="BriefReady Brief tab displaying Copy brief, Copy as plain text, Download .md buttons, and the editable Project brief" width="100%" />
+  <img src="docs/screenshots/04-editable-brief.png" alt="BriefReady Brief tab displaying Confirmed and Unclear underlines on the bakery sample alongside Copy brief, Copy as plain text, Download .md buttons, and the editable Project brief" width="100%" />
 </p>
 
-*Built purely client-side from **Confirmed** items without a model call (shown here from the fallback session). Unresolved fields stay explicitly marked `To be confirmed`, and users can copy Markdown, copy plain text, or download a `.md` file.*
+*Live Gemini review of the **Partly clear** bakery sample (`Settled 3 of 12 · Vague 3 · Not mentioned 6`). The brief builds client-side strictly from **Confirmed** items without an extra model call, with inline editing, copy Markdown/plain text, and `.md` download.*
 
-### 5. Deliverables Checklist & 12-Topic Coverage (Fallback Capture)
+### 5. Brief Evidence & 12-Topic Decision Coverage
 
 <p align="center">
-  <img src="docs/screenshots/05-deliverables-checklist.png" alt="Deliverables checklist generated from confirmed items above the 12 project decisions grid" width="100%" />
+  <img src="docs/screenshots/05-deliverables-checklist.png" alt="12 project decisions grid alongside the structured Project brief showing verbatim quotes for confirmed fields and To be confirmed for unresolved fields" width="100%" />
 </p>
 
-*Checkable, editable deliverables stay synced with your notes, while the 12-topic grid shows whether each core project decision is settled, vague, or not mentioned.*
+*Every one of the 12 core project decisions shows whether it is Settled, Vague, or Not mentioned, while the Project brief cites exact client quotes for settled sections and marks every unresolved field `To be confirmed`.*
 
-### 6. Prioritised Client Questions (Fallback Capture)
+### 6. Prioritised Client Questions
 
 <p align="center">
-  <img src="docs/screenshots/06-client-questions.png" alt="Ask tab listing Priority 1 and Priority 2 client questions beside the annotated original request" width="100%" />
+  <img src="docs/screenshots/06-client-questions.png" alt="Ask tab listing Priority 1 client questions for the bakery sample beside the annotated original request" width="100%" />
 </p>
 
 *Follow-up questions are ranked by impact (**Priority 1** for scope, price, or deadline; **Priority 2** for content and responsibilities; **Priority 3** for preferences) and formatted for copying into Chat or Email.*
+
+### 7. Scope Lock & Change Check
+
+<p align="center">
+  <img src="docs/screenshots/07-scope-lock.png" alt="Scope tab showing locked Scope v1 snapshot with 5 agreed points, 9 not agreed yet, Copy/WhatsApp/email actions, Client replied YES checkbox, and Change check composer" width="100%" />
+</p>
+
+*Lock Confirmed requirements into versioned snapshots (`Scope v1`), copy or share the agreement message, record client confirmation, and check any new client message against the locked scope.*
+
+### 8. Multi-Project Management Dashboard (`My Projects`)
+
+<p align="center">
+  <img src="docs/screenshots/08-projects-dashboard.png" alt="My Projects dashboard displaying two independent Gemini-reviewed client projects stored locally in browser IndexedDB with search, filters, sorting dropdown, and Import backup / New Project controls" width="100%" />
+</p>
+
+*Organize independent client projects locally in browser **IndexedDB** with zero login required: search, Active/Archived/All filter, custom sort menu, versioned review histories, and JSON backup import/export.*
 
 ---
 
@@ -432,6 +442,7 @@ Automated unit and end-to-end test frameworks (such as Vitest or Playwright) are
 | `npm run build` | Production Vite build verification into `dist/` | Passed (`2.28s`) |
 | `bun audit` | Dependency vulnerability scan against `bun.lock` (`357` packages) | Passed (`0` vulnerabilities) |
 | Targeted Node checks (`npx tsx`) | `GEMINI_MODEL` normalization/validation, `modelUsed: null` fallback when `GEMINI_API_KEY` is unset, `IDB_UNAVAILABLE` error path, and verbatim quote matching across all 3 built-in samples (`very-vague`: `1/2/10/0`, `partly-clear`: `4/5/6/0`, `contradictory`: `2/7/7/1` confirmed/unclear/missing/conflicts) | Passed |
+| Live Chromium + Gemini walkthrough | `GET /api/health` (`gemini-3.5-flash-lite` -> `200 OK`), live Gemini reviews on `Partly clear` and `Contradictory` (`partial: false`), Brief/Ask/Scope Lock (`Scope v1`), and `/projects` IndexedDB persistence with 2 separate projects (`1280x860`) | Passed (0 console errors, 0 page errors) |
 
 End-to-end workflows (samples, file parsing, review workspace, follow-up comparison, conflict cards, scope lock, and `/organizers`) are also checked manually in the browser.
 
