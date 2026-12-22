@@ -421,17 +421,27 @@ Full operator details are documented in [SECURITY.md](SECURITY.md). Summary of c
 
 ---
 
-## Testing
+## Testing & Feedback Evidence
 
 Automated unit and end-to-end test frameworks (such as Vitest or Playwright) are **not** currently configured in this repository. Verification currently consists of:
 
-| Command | What it verifies |
-| --- | --- |
-| `npm run lint` | TypeScript compilation check (`tsc --noEmit`) |
-| `npm run lint:security` | ESLint checks on `public/theme-init.js`, `scripts/security-check.mjs`, and `eslint.config.mjs`, plus static scanning across `src/`, `server/`, `api/`, `server.ts`, and `public/` for forbidden DOM sinks, `eval`, and key literals |
-| `npm run build` | Production Vite build verification into `dist/` |
+| Command | What it verifies | Latest result |
+| --- | --- | --- |
+| `npm run lint` | TypeScript compilation check (`tsc --noEmit`) | Passed (0 errors) |
+| `npm run lint:security` | ESLint checks on `public/theme-init.js`, `scripts/security-check.mjs`, and `eslint.config.mjs`, plus static scanning across `src/`, `server/`, `api/`, `server.ts`, and `public/` for forbidden DOM sinks, `eval`, and key literals | Passed |
+| `npm run build` | Production Vite build verification into `dist/` | Passed (`2.28s`) |
+| `bun audit` | Dependency vulnerability scan against `bun.lock` (`357` packages) | Passed (`0` vulnerabilities) |
+| Targeted Node checks (`npx tsx`) | `GEMINI_MODEL` normalization/validation, `modelUsed: null` fallback when `GEMINI_API_KEY` is unset, `IDB_UNAVAILABLE` error path, and verbatim quote matching across all 3 built-in samples (`very-vague`: `1/2/10/0`, `partly-clear`: `4/5/6/0`, `contradictory`: `2/7/7/1` confirmed/unclear/missing/conflicts) | Passed |
 
-End-to-end workflows (samples, file parsing, review workspace, follow-up comparison, conflict cards, scope lock, and `/organizers`) are verified manually.
+End-to-end workflows (samples, file parsing, review workspace, follow-up comparison, conflict cards, scope lock, and `/organizers`) are also checked manually in the browser.
+
+### Structured User Feedback Log
+
+No external user-testing responses are committed in this repository yet (no feedback has been fabricated). Record real sessions below as they are completed:
+
+| Date | Tester role | Scenario tested | What worked | Issue / confusion | Change made |
+| --- | --- | --- | --- | --- | --- |
+| *(Pending)* | *(e.g. freelance designer / peer)* | *(e.g. Contradictory sample or real brief)* | *(To be filled after session)* | *(To be filled after session)* | *(Commit / fix if any)* |
 
 ---
 
@@ -449,14 +459,13 @@ End-to-end workflows (samples, file parsing, review workspace, follow-up compari
 
 ## Roadmap
 
-### Already implemented beyond the initial single-request flow
+### Three core workflow improvements delivered (beyond the initial single-request brief)
 
-The current codebase already ships four workflow extensions beyond the original single-request brief review:
+1. **Client Reply Updates (`POST /api/followup`, `ReplyComposer`, `SuggestedChangesCard`):** Compare up to 6 client follow-up replies against existing items and approve or skip each suggested change before modifying the brief.
+2. **Conflict Warnings (`src/lib/conflicts.ts`, `ConflictCard`):** Three-layer detection (scope, value, and exclusion rules plus model-reported pairs) that quotes both conflicting statements side by side without picking a side.
+3. **Scope Lock & Change Check (`POST /api/scope-check`, `ScopePanel`):** Lock Confirmed requirements into versioned snapshots (up to 5) and classify new client asks as `inside`, `new`, `changes`, or `unclear`.
 
-- **Client Reply Updates** (`POST /api/followup`, `ReplyComposer`, `SuggestedChangesCard`): Compare client replies against existing items and approve changes individually.
-- **Conflict Warnings** (`src/lib/conflicts.ts`, `ConflictCard`): Detect contradictory scope, value, and exclusion statements with quotes for both sides.
-- **Scope Lock & Change Check** (`POST /api/scope-check`, `ScopePanel`): Lock Confirmed points into versioned snapshots and check new client asks against them.
-- **Multi-Project Management & Review History** (`/projects`, `src/lib/projectStore.ts`, `ProjectContextBar`): Create and manage independent client projects in browser IndexedDB, append versioned reviews, reopen older snapshots read-only, and export/import JSON backups.
+*Additional implemented capability:* **Multi-Project Management & Review History** (`/projects`, `src/lib/projectStore.ts`, `ProjectContextBar`) lets freelancers keep independent client projects, versioned review histories, read-only past snapshots, and Zod-validated JSON export/import backups locally in browser IndexedDB.
 
 ### Planned Round 3 priorities
 
@@ -472,10 +481,18 @@ The following improvements are **planned for Round 3** and are **not yet impleme
 - Speech-to-text for voice notes and additional regional languages (such as Gujarati)
 - Client approval links, estimate/invoice drafts, Gmail and WhatsApp imports, and reusable project templates
 
-## AI-Assisted Development Disclosure
+## Team & Solo Contribution
 
-- **Building BriefReady:** This project was built by Team Iflixeditor using AI coding assistance, including Google AI Studio's build mode. Product requirements, decision topics, verification rules, testing priorities, and deployment decisions were directed and reviewed by the team; most implementation code was drafted with AI assistance and edited/checked by the team.
-- **Running BriefReady:** At runtime, the review, follow-up, and scope-check endpoints call the **Google Gemini API** (`@google/genai`) solely to extract structured candidate items inside strict JSON schemas, which server-side deterministic rules (`server/rules.ts`) verify verbatim before returning results.
+- **Team Name:** `iflixeditor`
+- **Member (Solo):** **Ruturaj Raju Kulkarni** — Team Leader & Solo Developer
+- **Contributions:** Problem definition, Round 1 research and evidence gathering, 12-topic decision checklist and quote-verification specification, product design direction, code review and debugging of AI-assisted implementation, manual testing, security/documentation review, and Vercel deployment configuration.
+
+## Datasets, Templates & AI-Assisted Development Disclosure
+
+- **Datasets:** No external training, fine-tuning, or evaluation dataset is used. BriefReady ships with 3 synthetic sample client requests (`src/types/review.ts`) and links to public Round 1 reference discussions on `/organizers`.
+- **Templates / Boilerplate:** Bootstrapped from a standard React + Vite + TypeScript web starter in Google AI Studio build mode (no pre-built brief-review codebase reused).
+- **Building BriefReady (AI assistance):** Built by **Ruturaj Raju Kulkarni (`iflixeditor`, solo)** using AI coding assistance, including Google AI Studio's build mode. Product requirements, decision topics, verification rules, testing priorities, and deployment decisions were directed and reviewed by the author; most implementation code was drafted with AI assistance and then edited and checked by the author.
+- **Running BriefReady (runtime AI):** At runtime, the review, follow-up, and scope-check endpoints call the **Google Gemini API** (`@google/genai`) solely to extract structured candidate items inside strict JSON schemas, which server-side deterministic rules (`server/rules.ts`) verify verbatim before returning results.
 
 ---
 

@@ -299,7 +299,7 @@ const CHANGES_ALONG_THE_WAY: Array<{
   {
     topic: 'Beyond the Round 1 plan',
     before: 'Single pasted request reviewed once.',
-    now: 'Added follow-up replies with approval, conflict warnings, scope lock with change check, and multi-project management with review history in IndexedDB.',
+    now: 'Delivered three core workflow improvements (1. follow-up replies with approval, 2. conflict warnings, 3. scope lock with change check) plus multi-project management and review history in IndexedDB.',
     why: 'Real client threads keep moving, and freelancers juggle multiple projects that should never overwrite each other.',
   },
 ];
@@ -519,7 +519,9 @@ export default function Organizers({
             A client message is not yet a project brief.
           </p>
           <p className="mt-3 text-[14px] leading-[22px] text-ink-3">
-            Built by Ruturaj Kulkarni, from three years of freelancing.
+            Team <span className="text-ink-2 font-medium">iflixeditor</span> &middot; Built solo by{' '}
+            <span className="text-ink-2 font-medium">Ruturaj Raju Kulkarni</span>, from three years
+            of freelancing.
           </p>
 
           <div className="mt-8 flex flex-wrap items-center gap-3">
@@ -1343,14 +1345,20 @@ export default function Organizers({
                 <SectionHeading kicker="14 · Disclosure" title="How this was built" />
               </Reveal>
               <Reveal>
-                <div className="card-surface rounded-xl p-6">
-                  <p className="text-[15px] leading-[25px] text-ink-2">
-                    BriefReady was built by Ruturaj Kulkarni using AI coding assistance, including
-                    Google AI Studio&apos;s build mode. The research, product rules, decision
-                    checklist, specifications, testing and deployment decisions are the
-                    author&apos;s. Most of the implementation code was generated with AI tools and
-                    then tested and corrected by the author. The review feature itself calls Gemini
-                    models.
+                <div className="card-surface rounded-xl p-6 space-y-3 text-[15px] leading-[25px] text-ink-2">
+                  <p>
+                    BriefReady was built solo by <strong className="font-medium text-ink">Ruturaj Raju Kulkarni</strong>{' '}
+                    (Team <strong className="font-medium text-ink">iflixeditor</strong>) using AI
+                    coding assistance, including Google AI Studio&apos;s build mode, starting from a
+                    standard React + Vite + TypeScript web starter. The problem research, product
+                    rules, 12-topic checklist, verification specification, testing priorities, and
+                    deployment decisions are the author&apos;s; most implementation code was drafted
+                    with AI tools and then checked and corrected by the author.
+                  </p>
+                  <p className="text-[14px] leading-[22px] text-ink-3">
+                    No external training or evaluation dataset is used (only 3 synthetic built-in
+                    sample requests and the public Round 1 reference links above). At runtime, the
+                    review, follow-up, and scope-check routes call Google&apos;s Gemini API.
                   </p>
                 </div>
               </Reveal>
