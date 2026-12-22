@@ -520,17 +520,34 @@ export const NotesRail = memo(function NotesRail({
     requestAnimationFrame(() => tabRefs.current[targetTab]?.focus());
   };
 
+  const activeTabIndex = Math.max(
+    0,
+    tabs.findIndex((tab) => tab.id === railTab)
+  );
+
   return (
     <aside
       aria-label="Review workspace rail"
       className="card-surface rounded-[24px] p-5 sm:p-6 min-w-0 space-y-5"
     >
-      {/* Real 4-tab switcher */}
+      {/* Real 4-tab switcher with gliding active pill */}
       <div
         role="tablist"
         aria-label="Workspace views"
-        className="grid grid-cols-4 gap-1 p-1 rounded-full border border-line bg-surface-sunk w-full"
+        className="relative grid grid-cols-4 gap-1 p-1 rounded-full border border-line bg-surface-sunk w-full"
       >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-1"
+        >
+          <span
+            className="block h-full rounded-full bg-primary-fill shadow-xs transition-transform duration-[260ms] ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform"
+            style={{
+              width: 'calc((100% - 12px) / 4)',
+              transform: `translate3d(calc(${activeTabIndex} * (100% + 4px)), 0, 0)`,
+            }}
+          />
+        </div>
         {tabs.map((tab, idx) => {
           const active = railTab === tab.id;
           return (
@@ -547,16 +564,14 @@ export const NotesRail = memo(function NotesRail({
               tabIndex={active ? 0 : -1}
               onClick={() => onRailTabChange(tab.id)}
               onKeyDown={(e) => handleTabKeyDown(e, idx)}
-              className={`min-h-[40px] px-2 sm:px-3 rounded-full text-[13px] sm:text-[14px] font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
-                active
-                  ? 'bg-primary-fill text-primary-text shadow-xs'
-                  : 'text-ink-2 hover:text-ink hover:bg-surface-raised/60'
+              className={`relative z-10 min-h-[40px] px-2 sm:px-3 rounded-full text-[13px] sm:text-[14px] font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
+                active ? 'text-primary-text' : 'text-ink-2 hover:text-ink'
               }`}
             >
               <span>{tab.label}</span>
               {tab.count && (
                 <span
-                  className={`text-[12px] leading-none tabular-nums ${
+                  className={`text-[12px] leading-none tabular-nums transition-opacity duration-200 ${
                     active ? 'opacity-80' : 'text-ink-3'
                   }`}
                 >
