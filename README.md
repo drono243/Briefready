@@ -258,8 +258,8 @@ briefready/
 
 ### Prerequisites
 
-- **Node.js** 20 or newer (verified on Node.js `v22.24.0` in this workspace)
-- **npm** (included with Node.js)
+- **Node.js** 20 or newer for development, builds, and Vercel deployment (`engines.node: ">=20"` in `package.json`). Running `npm run start` (`node server.ts` directly) requires Node.js `22.18+` / `23.6+` native TypeScript type-stripping (verified on Node.js `v22.24.0` in this workspace).
+- **Package manager:** `bun.lock` is the committed lockfile (`bun install` reproduces exact locked versions). `npm install` also works from `package.json` for environments without Bun.
 - A **Google Gemini API key** (optional for running the rules-only fallback; required for AI-assisted reviews)
 
 ### 1. Clone and install
@@ -267,7 +267,7 @@ briefready/
 ```bash
 git clone https://github.com/drono243/briefready.git
 cd briefready
-npm install
+bun install   # Recommended: matches committed bun.lock (npm install also works)
 ```
 
 ### 2. Configure environment variables
@@ -299,7 +299,7 @@ npm run start          # Run production Express server (node server.ts)
 npm run clean          # Remove dist/ and server.js
 ```
 
-> **Note:** `npm run start` runs `node server.ts` directly. On Vercel, `api/index.ts` serves `/api/*` while `vercel.json` serves static assets from `dist/` and rewrites non-API routes to `/index.html`.
+> **Note:** `npm run start` runs `node server.ts` directly (requires Node.js `22.18+` / `23.6+`). On Vercel, `api/index.ts` serves `/api/*` while `vercel.json` serves static assets from `dist/` and rewrites non-API routes to `/index.html`.
 
 ---
 
@@ -416,6 +416,7 @@ Full operator details are documented in [SECURITY.md](SECURITY.md). Summary of c
 - **Prompt-injection mitigations:** Each model call wraps untrusted client text inside a random per-call delimiter (`UNTRUSTED_<24-hex>`), runs with `store: false`, no tools, and no URL access, and validates all model JSON output with strict Zod schemas.
 - **Origin, size, and rate limits:** Foreign `Origin` headers receive `403` (no wildcard CORS). JSON bodies are capped (`64 KB` on `/api/review` and `/api/scope-check`, `128 KB` on `/api/followup`). In-memory sliding windows enforce **12 req/min**, **60 req/hr**, **2 concurrent per IP**, and `DAILY_REVIEW_CAP` (default `1,500`/UTC day) per server instance.
 - **Privacy-safe logging & safe rendering:** Logs record only `requestId`, `route`, `status`, `durationMs`, `inputLength`, truncated SHA-256 `ipHash`, and `errorClass`. User and model text render exclusively via React text nodes (enforced by `scripts/security-check.mjs`).
+- **Dependency audit:** `bun audit` checked `357` packages in this workspace with `0` known vulnerabilities reported.
 - **Known limitations:** In-memory rate limits reset on restart and are not shared across serverless instances. LLM outputs are probabilistic and should always be reviewed before sending to a client. These controls reduce risk but do not constitute a formal security certification or absolute guarantee.
 
 ---
@@ -434,6 +435,18 @@ End-to-end workflows (samples, file parsing, review workspace, follow-up compari
 
 ---
 
+## Round 1 vs Round 2
+
+| Area | Round 1 Plan | Round 2 Implemented |
+| --- | --- | --- |
+| **Stack & Hosting** | Planned Next.js + TypeScript | React 19 + Vite + Express serverless API (`api/index.ts`) on Vercel |
+| **Input & Files** | Pasted text only | Pasted text plus browser-local PDF (<= 30 pages), DOCX, TXT, and MD extraction (<= 5 MB) |
+| **Models & Fallback** | Single model named (`gemini-3.5-flash-lite`) | `gemini-3.5-flash-lite` default -> `gemini-3.1-flash-lite` -> `gemini-helium` (with optional `GEMINI_MODEL` override, model-compatibility `thinking_level` guard, and rules-only fallback) |
+| **Evidence Gate** | Drop unquoted items | Downgrade unverified, > 15-word, or vague quotes to **Unclear** with a clear reason |
+| **Workflow Beyond Single Review** | One-shot request review | Follow-up reply comparisons (with approval), three-layer conflict warnings, versioned scope lock & change checks, and multi-project IndexedDB history with JSON export/import |
+| **Performance** | Initial single bundle (`644.2 KB`) | Split & deferred loading: initial split milestone `320.06 KB` (`99.84 KB` entry); current build after multi-project management is **`334.16 kB` preloaded JS** (`104.15 kB` gzip, `103.40 kB` entry) + `73.89 kB` CSS (`14.37 kB` gzip). Smaller bundles do not guarantee a proportional real-world speed-up; Lighthouse scores were not measured in this container. |
+| **Testing** | Planned Vitest & Playwright | No Vitest/Playwright suite yet; verified with `tsc --noEmit`, `lint:security`, `vite build`, and targeted Node checks |
+
 ## Roadmap
 
 ### Already implemented beyond the initial single-request flow
@@ -445,21 +458,24 @@ The current codebase already ships four workflow extensions beyond the original 
 - **Scope Lock & Change Check** (`POST /api/scope-check`, `ScopePanel`): Lock Confirmed points into versioned snapshots and check new client asks against them.
 - **Multi-Project Management & Review History** (`/projects`, `src/lib/projectStore.ts`, `ProjectContextBar`): Create and manage independent client projects in browser IndexedDB, append versioned reviews, reopen older snapshots read-only, and export/import JSON backups.
 
-### Planned improvements
+### Planned Round 3 priorities
 
-The following areas are **planned** and not yet implemented:
+The following improvements are **planned for Round 3** and are **not yet implemented**:
 
-1. **Deeper multi-turn client reply handling:** Better comparisons across longer client conversations, clearer version history, and improved approval workflows.
-2. **Broader conflict detection:** More comprehensive rule coverage and better conflict pairing across edited notes and follow-up replies.
-3. **Improved Evidence Verification:** Stronger handling of paraphrased and partially supported statements alongside more robust automated regression testing (unit and end-to-end).
-4. **Additional planned features:**
-   - Optional login / user accounts (email or phone OTP), cloud synchronization, and cross-device history
-   - OCR for scanned PDFs and photos, plus speech-to-text for voice notes
-   - Regional language support (Hindi, Gujarati, and others)
-   - Client approval links
-   - Estimate and invoice drafts
-   - Gmail and WhatsApp integrations
-   - Reusable project templates
+1. **Smarter evidence verification:** Explicitly distinguish exact verbatim quotes, paraphrased statements, and inferred details instead of treating non-verbatim wording uniformly.
+2. **OCR for scanned PDFs and photos:** Add optical character recognition for image-based PDFs and photos with confidence warnings so low-confidence text is flagged before quoting.
+3. **Hindi and Hinglish support:** Improve detection, vague-term rules, and prompt handling for Hindi and mixed Hindi-English (Hinglish) client messages.
+
+### Longer-term possibilities (not implemented)
+
+- Optional login / user accounts (email or phone OTP), cloud synchronization, and cross-device history
+- Speech-to-text for voice notes and additional regional languages (such as Gujarati)
+- Client approval links, estimate/invoice drafts, Gmail and WhatsApp imports, and reusable project templates
+
+## AI-Assisted Development Disclosure
+
+- **Building BriefReady:** This project was built by Team Iflixeditor using AI coding assistance, including Google AI Studio's build mode. Product requirements, decision topics, verification rules, testing priorities, and deployment decisions were directed and reviewed by the team; most implementation code was drafted with AI assistance and edited/checked by the team.
+- **Running BriefReady:** At runtime, the review, follow-up, and scope-check endpoints call the **Google Gemini API** (`@google/genai`) solely to extract structured candidate items inside strict JSON schemas, which server-side deterministic rules (`server/rules.ts`) verify verbatim before returning results.
 
 ---
 

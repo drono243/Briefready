@@ -143,16 +143,21 @@ function openProjectDb(): Promise<IDBDatabase> {
   return dbPromise;
 }
 
+function toStorageError(err: DOMException | null, fallbackMessage: string, fallbackCode: string): ProjectStorageError {
+  if (err?.name === 'QuotaExceededError') {
+    return new ProjectStorageError(
+      'Browser storage is full. Export older projects as JSON backups and delete ones you no longer need.',
+      'IDB_QUOTA_EXCEEDED'
+    );
+  }
+  return new ProjectStorageError(err?.message || fallbackMessage, fallbackCode);
+}
+
 function idbRequest<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () =>
-      reject(
-        new ProjectStorageError(
-          req.error?.message || 'Local storage operation failed.',
-          'IDB_REQ_ERROR'
-        )
-      );
+      reject(toStorageError(req.error, 'Local storage operation failed.', 'IDB_REQ_ERROR'));
   });
 }
 
@@ -160,19 +165,9 @@ function waitTransaction(tx: IDBTransaction): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onerror = () =>
-      reject(
-        new ProjectStorageError(
-          tx.error?.message || 'Local storage transaction failed.',
-          'IDB_TX_ERROR'
-        )
-      );
+      reject(toStorageError(tx.error, 'Local storage transaction failed.', 'IDB_TX_ERROR'));
     tx.onabort = () =>
-      reject(
-        new ProjectStorageError(
-          tx.error?.message || 'Local storage transaction was aborted.',
-          'IDB_TX_ABORTED'
-        )
-      );
+      reject(toStorageError(tx.error, 'Local storage transaction was aborted.', 'IDB_TX_ABORTED'));
   });
 }
 

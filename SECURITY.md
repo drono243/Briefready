@@ -39,7 +39,8 @@ BriefReady handles untrusted client-supplied text and locally parsed documents (
 
 ### Prompt Injection and Output Validation (`server/gemini.ts`, `src/lib/schemas.ts`, `server/rules.ts`)
 - Each model call wraps untrusted client text in a random per-call delimiter (`UNTRUSTED_<24-hex>`) generated server-side and instructs the model to treat everything between the delimiters strictly as data. Input containing the delimiter is rejected (`400`).
-- Gemini calls run with **no tools**, **no URL access**, and `store: false`.
+- Gemini calls run with **no tools**, **no URL access**, and `store: false`. `thinking_level: 'minimal'` is sent only for the verified built-in candidate models (omitted for unknown `GEMINI_MODEL` overrides to avoid HTTP 400 errors on models that reject it), and deterministic fallbacks return `modelUsed: null`.
+- Invalid `GEMINI_MODEL` values are ignored safely with a single deduplicated warning (`ignored_invalid_model_env`).
 - Raw model JSON output is validated strictly with Zod: enum checks for `status`, `category`, and `topic`; max `40` items and `12` questions; `label <= 120`, `reason <= 240`, `question <= 200`; control characters stripped; unknown fields dropped; invalid items dropped individually.
 - Model-supplied offsets are ignored; the server always recomputes `[start, end)` spans via `locateQuoteInText`.
 
@@ -51,7 +52,7 @@ BriefReady handles untrusted client-supplied text and locally parsed documents (
 - Client-side file extraction (`src/lib/fileExtract.ts`) enforces a 5 MB file cap, validates magic bytes (`%PDF-`, ZIP central directory with `word/document.xml` and <= 50 MB uncompressed size, UTF-8 without NUL), runs `pdfjs-dist` (`6.5.438`) in a dedicated module worker with `isEvalSupported: false`, `enableXfa: false`, `disableFontFace: true`, max 30 pages, and a 15-second watchdog. Files never leave the browser.
 
 ### Browser Storage (`src/lib/projectStore.ts`, `src/lib/projectSchemas.ts`, `src/lib/workspaceDraft.ts`)
-- Multi-project metadata and versioned review histories persist locally in browser **IndexedDB** (`briefready_projects_db`, version `1`, with `projects`, `reviews`, and `meta` stores). Data stays local to the browser and is not automatically synced to a cloud account.
+- Multi-project metadata and versioned review histories persist locally in browser **IndexedDB** (`briefready_projects_db`, version `1`, with `projects`, `reviews`, and `meta` stores). Data stays local to the browser and is not automatically synced to a cloud account. Storage quota exhaustion (`QuotaExceededError`) is mapped to an actionable `IDB_QUOTA_EXCEEDED` message prompting users to export and remove old projects.
 - Exported project backups (`schemaVersion: 1`, `app: 'BriefReady'`) are strictly validated on import with Zod (`ProjectExportBundleSchema`), enforce field and array limits, strip unknown fields, and remap all project and review IDs so existing projects cannot be overwritten.
 - Unsubmitted intake drafts in `localStorage` (`briefready_draft_v1`) include schema versioning (`version: 1`) and `savedAt`, are wrapped in `try/catch`, capped at `400 KB` (`MAX_DRAFT_BYTES`), expire after `7 days`, and are validated with Zod on load. Legacy `briefready_workspace_draft_v1` drafts migrate once into IndexedDB non-destructively (kept as a local backup).
 - **New request** flushes the current project to IndexedDB and opens a blank intake without deleting saved projects. Files, file names, and secrets are never persisted.
@@ -77,6 +78,7 @@ The pre-paint theme script was moved out of `index.html` into `/public/theme-ini
 
 ### Dependencies
 - `zod` (`4.6.7`) provides shared strict runtime validation; `eslint` and `scripts/security-check.mjs` run security checks (`npm run lint:security`); `lucide-react` provides UI icons.
+- Committed lockfile: `bun.lock`. Running `bun audit` checked `357` packages and found `0` known vulnerabilities.
 
 ## What Is Not Covered (Operator Action Required)
 

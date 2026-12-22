@@ -326,14 +326,19 @@ const COMING_NEXT: Array<{ Icon: LucideIcon; title: string; detail: string }> = 
     detail: 'Import messages from Gmail or WhatsApp and set follow-up reminders.',
   },
   {
+    Icon: FileCheck,
+    title: 'Smarter evidence verification (Round 3)',
+    detail: 'Explicitly separate exact verbatim quotes, paraphrased statements, and inferred details.',
+  },
+  {
     Icon: Mic,
-    title: 'Voice notes and scanned documents',
-    detail: 'Speech-to-text for client voice notes and OCR for scanned PDFs and photos.',
+    title: 'OCR and voice notes (Round 3)',
+    detail: 'OCR for scanned PDFs and photos with confidence warnings, plus speech-to-text for voice notes.',
   },
   {
     Icon: Languages,
-    title: 'Regional languages',
-    detail: 'Support for Hindi, Gujarati, and other regional languages.',
+    title: 'Hindi, Hinglish & regional languages (Round 3)',
+    detail: 'Support for Hindi, Hinglish (mixed Hindi-English), Gujarati, and other regional languages.',
   },
   {
     Icon: Link2,

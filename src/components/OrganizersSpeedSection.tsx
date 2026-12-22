@@ -345,17 +345,24 @@ export function OrganizersSpeedSection() {
               What this number measures
             </p>
             <p>
-              The <strong className="font-medium text-ink">320.06 KB</strong> figure includes the
-              initially preloaded entry chunk (<code className="font-mono text-xs">99.84 KB</code>)
-              together with the separated React vendor, runtime, and shared review chunks. We
-              compare that full preloaded total against the original{' '}
-              <code className="font-mono text-xs">644.2 KB</code> bundle rather than comparing{' '}
+              The <strong className="font-medium text-ink">320.06 KB</strong> figure reflects the
+              initial bundle-split milestone (entry <code className="font-mono text-xs">99.84 KB</code>{' '}
+              plus React vendor, runtime, and shared review chunks) compared against the original{' '}
+              <code className="font-mono text-xs">644.2 KB</code> single bundle rather than comparing{' '}
               <code className="font-mono text-xs">99.84 KB</code> alone.
             </p>
             <p>
-              <strong className="font-medium text-ink">50.3%</strong> measures the reduction in
-              initially preloaded JavaScript, not a universal speed improvement across every user
-              session or device.
+              After adding multi-project management, custom dropdowns, and deferred loading, the
+              current production build measures <strong className="font-medium text-ink">334.16 kB</strong>{' '}
+              of initially preloaded JS (<code className="font-mono text-xs">104.15 kB</code> gzip,{' '}
+              <code className="font-mono text-xs">103.40 kB</code> entry chunk) and{' '}
+              <code className="font-mono text-xs">73.89 kB</code> CSS (<code className="font-mono text-xs">14.37 kB</code> gzip)&mdash;about{' '}
+              <strong className="font-medium text-ink">48.1%</strong> smaller than the original{' '}
+              <code className="font-mono text-xs">644.2 KB</code> bundle.
+            </p>
+            <p>
+              Reduced preloaded JavaScript does not equal a proportional speed-up across every
+              device or network condition.
             </p>
           </div>
         </div>
