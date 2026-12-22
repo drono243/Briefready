@@ -16,21 +16,21 @@ BriefReady handles untrusted client-supplied text and locally parsed documents (
 
 ### Secrets and Build Output
 - `GEMINI_API_KEY` is read exclusively on the server (`server/gemini.ts`) from `process.env.GEMINI_API_KEY` and is never exposed to client code or prefixed with `VITE_`.
-- `.env*` files are excluded in `.gitignore` while `.env.example` contains placeholders only (`GEMINI_API_KEY`, `GEMINI_MODEL`, `ALLOWED_ORIGINS`, `DAILY_REVIEW_CAP`, `APP_URL`).
+- `.env*` files are excluded in `.gitignore` while `.env.example` contains placeholders only (`GEMINI_API_KEY`, `GEMINI_MODEL`, `ALLOWED_ORIGINS`, `DAILY_REVIEW_CAP`, `APP_URL`, `DIAG_TOKEN`, `VITE_SUPPORT_EMAIL`).
 - Production source maps are disabled in `vite.config.ts` (`build: { sourcemap: false }`).
 
-### Server Input, Origin, and Timeouts (`server.ts`)
+### Server Input, Origin, and Timeouts (`server/app.ts`, `server.ts`)
 - `x-powered-by` is disabled (`app.disable('x-powered-by')`).
 - `trust proxy` is set to `1` so `req.ip` resolves from a single trusted proxy hop rather than a spoofable client header.
-- `POST /api/review` accepts only `application/json` (`415` otherwise), caps JSON bodies at `64kb` (`413`), rejects malformed JSON (`400`, no stack trace), and validates the payload against a strict Zod schema (`{ text: string }` with no extra fields, `400`).
-- Input text is stripped of NUL and ASCII control characters (preserving `\n` and `\t`), normalized to NFC, trimmed, and bounded between `20` and `12,000` characters (`MAX_REQUEST_CHARS`).
-- Requests with an `Origin` header must match the same origin (from `Host` or validated `X-Forwarded-Host` behind the single trusted proxy), `APP_URL`, or an origin listed in `ALLOWED_ORIGINS`; otherwise the server responds `403`. No wildcard CORS headers are sent. `OPTIONS` preflight requests return `204` without permissive CORS headers.
-- Server timeouts: `requestTimeout = 70s`, `headersTimeout = 66s`, `keepAliveTimeout = 65s` (above typical reverse-proxy idle windows and the `25s` per-call model timeout).
-- Unused server upload/Q&A endpoints (`/api/analyze-file`, `/api/ask-file`) have been removed; unknown `/api/*` routes return JSON `404`.
+- `POST /api/review`, `POST /api/followup`, and `POST /api/scope-check` accept only `application/json` (`415` otherwise), cap JSON bodies (`64kb` on `/api/review` and `/api/scope-check`, `128kb` on `/api/followup`; `413` if exceeded), reject malformed JSON (`400`, no stack trace), and validate payloads against strict Zod schemas (`400`).
+- Input text is stripped of NUL and ASCII control characters (preserving `\n` and `\t`), normalized to NFC, trimmed, and bounded (`20` to `12,000` characters on `/api/review`, up to `6,000` characters for new replies/scope checks).
+- Requests with an `Origin` header must match the same origin (from `Host` or validated `X-Forwarded-Host` behind the single trusted proxy), `APP_URL`, Vercel host environment variables, or an origin listed in `ALLOWED_ORIGINS`; otherwise the server responds `403`. No wildcard CORS headers are sent. `OPTIONS` preflight requests return `204` without permissive CORS headers.
+- Server timeouts in `server.ts`: `requestTimeout = 70s`, `headersTimeout = 66s`, `keepAliveTimeout = 65s` (above typical reverse-proxy idle windows and the `25s` per-call model timeout).
+- Unused server upload/Q&A endpoints (`/api/analyze-file`, `/api/ask-file`) have been removed; unknown `/api/*` routes return JSON `404`. (`GET /api/diag` returns `404` unless `DIAG_TOKEN` is configured.)
 - All unexpected errors return a generic JSON error with a `requestId` and never a stack trace or internal error message.
 
 ### Abuse and Cost Controls (`server/rateLimit.ts`)
-- Per-IP sliding windows on `POST /api/review`: **12 requests per minute** and **60 requests per hour**.
+- Per-IP sliding windows on `POST /api/review`, `POST /api/followup`, and `POST /api/scope-check`: **12 requests per minute** and **60 requests per hour** (scaled per 6,000 characters on multi-message endpoints).
 - Per-IP concurrency cap: **max 2 concurrent in-flight** model calls.
 - Global daily cap: `DAILY_REVIEW_CAP` (default `1500`, resetting at UTC midnight), returning `429` with `Retry-After`.
 - Client UI displays `"Too many reviews right now. Please try again in {n} seconds."` for per-IP `429` responses and `"The review service has reached its daily limit. Please try again later."` for the daily cap.
@@ -51,7 +51,7 @@ BriefReady handles untrusted client-supplied text and locally parsed documents (
 - Client-side file extraction (`src/lib/fileExtract.ts`) enforces a 5 MB file cap, validates magic bytes (`%PDF-`, ZIP central directory with `word/document.xml` and <= 50 MB uncompressed size, UTF-8 without NUL), runs `pdfjs-dist` (`6.5.438`) in a dedicated module worker with `isEvalSupported: false`, `enableXfa: false`, `disableFontFace: true`, max 30 pages, and a 15-second watchdog. Files never leave the browser.
 
 ### Browser Storage (`src/lib/workspaceDraft.ts`, `src/lib/workspaceState.ts`)
-- Drafts in `localStorage` include `version: 1` and `savedAt`, are wrapped in `try/catch`, capped at `200 KB`, expire after `7 days`, and are validated with Zod on load. Invalid, oversized, or expired drafts are silently removed.
+- Drafts in `localStorage` include schema versions (`version: 1` for intake drafts; `version: 4` with migration from `v1`–`v4` for workspace drafts) and `savedAt`, are wrapped in `try/catch`, capped at `400 KB` (`MAX_DRAFT_BYTES`), expire after `7 days`, and are validated with Zod on load. Invalid, oversized, or expired drafts are silently removed.
 - **New request** clears both the workspace draft and intake draft. Files, file names, and secrets are never persisted.
 
 ### Security Headers (Production Only)
@@ -74,20 +74,18 @@ The pre-paint theme script was moved out of `index.html` into `/public/theme-ini
 - Request text, file contents, API keys, and raw IP addresses are never logged.
 
 ### Dependencies
-- Unused packages (`lucide-react`, `autoprefixer`) were removed.
-- `zod` (`4.6.7`) was added for shared strict runtime validation; `eslint` and `@typescript-eslint/parser` were added for security linting.
-- `bun audit` reported zero known vulnerabilities across installed packages.
+- `zod` (`4.6.7`) provides shared strict runtime validation; `eslint` and `scripts/security-check.mjs` run security checks (`npm run lint:security`); `lucide-react` provides UI icons.
 
 ## What Is Not Covered (Operator Action Required)
 
-1. **Per-instance in-memory rate limits**: Limits in `server/rateLimit.ts` reset on server restart and are not shared across multiple container instances.
+1. **Per-instance in-memory rate limits**: Limits in `server/rateLimit.ts` reset on server restart / serverless cold start and are not shared across multiple instances.
 2. **Cloud-side controls to configure**:
-   - **Max container instances** in Cloud Run to cap aggregate spend.
+   - **Instance/concurrency limits** in the hosting platform (Vercel / Cloud Run) to cap aggregate spend.
    - **Google Cloud Billing budget alerts** and API quota caps on the Gemini API project.
    - **API key restrictions** (restrict `GEMINI_API_KEY` to the Gemini API and appropriate service/IP rules).
-   - **WAF / Cloud Armor rate limiting** at the edge for distributed abuse protection.
-   - **Secret Manager** rotation schedule for `GEMINI_API_KEY`.
-3. **No user authentication**: BriefReady is an anonymous, single-request tool with no accounts or server-side persistence.
-4. **Git history scan**: This workspace does not contain a `.git` repository, so historical commits could not be scanned for leaked keys.
-5. **Production browser CSP test**: Production CSP headers were verified via `curl -I` against a local `NODE_ENV=production` server; run a live browser DevTools check on the deployed HTTPS domain to confirm zero runtime CSP violations during PDF/DOCX extraction and theme switching.
+   - **WAF / Edge rate limiting** at the CDN or edge layer for distributed abuse protection.
+   - **Secret rotation** schedule for `GEMINI_API_KEY` (and `DIAG_TOKEN` if temporarily enabled).
+3. **No user authentication**: BriefReady is an anonymous, stateless tool with no accounts or server-side persistence.
+4. **Git history scan**: This local container does not include `.git` history, so historical commits cannot be scanned for leaked keys here.
+5. **Production browser CSP test**: Production CSP headers are configured in `server/app.ts` (`NODE_ENV=production`); run a live browser DevTools check on the deployed HTTPS domain to confirm zero runtime CSP violations during PDF/DOCX extraction and theme switching.
 6. **AI model limitations**: Prompt-injection defenses reduce risk significantly, but LLM behavior is probabilistic and output is treated as untrusted data validated on the server.

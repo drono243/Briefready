@@ -36,7 +36,11 @@ export default function Contact({
       headingId="contact-heading"
       kicker="Contact & support"
       title="Get in touch"
-      subtitle={`Questions about BriefReady, unexpected review results, or product feedback? Reach ${SITE_CONFIG.teamName} directly below.`}
+      subtitle={
+        supportEmail
+          ? `Questions about BriefReady, unexpected review results, or product feedback? Reach ${SITE_CONFIG.teamName} directly below.`
+          : 'Questions about BriefReady, unexpected review results, or product feedback? Public GitHub Issues are available below; direct support email is not configured in this deployment.'
+      }
       onNavigate={onNavigate}
       onOpenHowItDecides={onOpenHowItDecides}
       theme={theme}
@@ -69,18 +73,21 @@ export default function Contact({
             </a>
           </div>
         ) : (
-          <InfoCallout title="Support email not configured yet">
+          <InfoCallout title="Direct support email unavailable">
             <p>
-              No public support inbox has been configured for this deployment. Before publishing
-              to production, set the{' '}
+              No public support email address has been configured for this deployment (
               <code className="font-mono text-[13px] px-1.5 py-0.5 rounded bg-surface-sunk border border-line text-ink">
                 VITE_SUPPORT_EMAIL
               </code>{' '}
-              environment variable to a real, monitored email address (for example in your Vercel
-              project settings) and redeploy.
+              is currently unset). Public bug reports and product feedback can be submitted via
+              GitHub Issues below; direct email inquiries are unavailable until an operator sets{' '}
+              <code className="font-mono text-[13px] px-1.5 py-0.5 rounded bg-surface-sunk border border-line text-ink">
+                VITE_SUPPORT_EMAIL
+              </code>{' '}
+              to a monitored inbox (for example in Vercel project settings) and redeploys.
             </p>
             <p className="text-ink-3">
-              Placeholder expected format:{' '}
+              Expected variable format:{' '}
               <code className="font-mono text-[13px] text-ink-2">
                 {SITE_CONFIG.supportEmailPlaceholder}
               </code>
@@ -178,7 +185,7 @@ export default function Contact({
               </a>
             ) : (
               <span className="text-[13px] leading-[18px] text-ink-3">
-                Available once support email is configured.
+                Direct email unavailable until support email is configured.
               </span>
             )}
           </div>

@@ -60,12 +60,12 @@ const BUILD_METRICS: Array<{
   highlight?: boolean;
 }> = [
   {
-    metric: 'Initial JavaScript loading',
+    metric: 'Initially preloaded JavaScript',
     before: '644.2 KB',
     after: '320.06 KB',
   },
   {
-    metric: 'Initial JavaScript gzipped',
+    metric: 'Initially preloaded JavaScript (gzipped)',
     before: 'Not measured in baseline report',
     after: '99.13 KB',
   },
@@ -233,7 +233,7 @@ export function OrganizersSpeedSection() {
               Production build comparison
             </p>
             <h3 className="font-display text-[22px] leading-[28px] sm:text-[26px] sm:leading-[32px] font-medium text-ink">
-              50.3% less initial JavaScript
+              50.3% less initially preloaded JavaScript
             </h3>
           </div>
           <div className="rounded-xl border border-confirmed-border bg-confirmed-bg px-4 py-3 shrink-0">
@@ -283,7 +283,7 @@ export function OrganizersSpeedSection() {
         </div>
 
         {/* Exact comparison table */}
-        <div className="rounded-xl border border-line overflow-hidden">
+        <div className="rounded-xl border border-line overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-line bg-surface-sunk text-xs font-mono uppercase tracking-[0.04em] text-ink-3">
@@ -318,8 +318,10 @@ export function OrganizersSpeedSection() {
             <li className="flex items-start gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-ink-3 mt-2 shrink-0" aria-hidden="true" />
               <span>
-                The initial entry bundle decreased from <strong className="font-medium text-ink">644.2 KB</strong> to{' '}
-                <strong className="font-medium text-ink">99.84 KB</strong>.
+                The original <strong className="font-medium text-ink">644.2 KB</strong> initial bundle
+                was split into smaller chunks, reducing the total initially preloaded JavaScript to{' '}
+                <strong className="font-medium text-ink">320.06 KB</strong>. The application entry
+                chunk itself is now <strong className="font-medium text-ink">99.84 KB</strong>.
               </span>
             </li>
             <li className="flex items-start gap-2">

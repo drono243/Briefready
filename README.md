@@ -26,6 +26,12 @@ Paste a client message or drop a local document. BriefReady sorts every statemen
 
 All screenshots below were captured directly from the running BriefReady application in a desktop browser (`1280x860`).
 
+> **Analysis mode note:** BriefReady supports two analysis modes:
+> - **Gemini-powered analysis** (when `GEMINI_API_KEY` is configured and reachable), which extracts structured requirements across all 12 topics, follow-up replies, and scope checks and verifies every quote verbatim on the server.
+> - **Deterministic rules-based fallback (`partial: true`)** (when Gemini is unavailable, unconfigured, or times out), which surfaces rule-detected vague terms, missing topics, and rule-detected scope conflicts.
+>
+> Screenshots `02` through `06` below demonstrate the **deterministic rules-based fallback experience** (notice the *"Used backup rules because the review service did not reply"* banner in screenshot 2). No live Gemini-powered review screenshot is currently committed in `docs/screenshots/`.
+
 ### 1. Request Intake
 
 <p align="center">
@@ -34,31 +40,31 @@ All screenshots below were captured directly from the running BriefReady applica
 
 *Paste a client message (20 to 12,000 characters), load a local PDF/DOCX/TXT/MD file, or start with one of the three built-in samples (*Very vague*, *Partly clear*, *Contradictory*).*
 
-### 2. Requirement Analysis & Notes Rail
+### 2. Requirement Analysis & Notes Rail (Deterministic Rules Fallback Mode)
 
 <p align="center">
-  <img src="docs/screenshots/02-analysis-workspace.png" alt="BriefReady analysis workspace showing the verdict banner, annotated original request, Missing topic chips, and Notes rail" width="100%" />
+  <img src="docs/screenshots/02-analysis-workspace.png" alt="BriefReady analysis workspace in deterministic rules fallback mode showing the verdict banner, fallback notice, annotated original request, Missing topic chips, and Notes rail" width="100%" />
 </p>
 
-*The workspace pairs a top-level quote-readiness verdict with the original message on the left and the structured Notes rail on the right. This capture also shows the built-in rules-only fallback notice returned when the Gemini service does not reply.*
+*Demonstrates the **deterministic rules-based fallback experience** when the Gemini review service does not reply. The workspace pairs a top-level quote-readiness verdict and fallback notice with the original message on the left and the structured Notes rail on the right; when Gemini responds normally, AI-extracted requirements across all 12 topics replace the fallback notice.*
 
-### 3. Original Text With Evidence Highlighting
+### 3. Original Text With Evidence Highlighting (Fallback Capture)
 
 <p align="center">
   <img src="docs/screenshots/03-evidence-highlighting.png" alt="Annotated original request with Confirmed solid underlines, Unclear wavy underlines, Never mentioned topic chips, and live Notes cards" width="100%" />
 </p>
 
-*Verbatim evidence marks appear directly on the original text: solid underlines for **Confirmed** facts, wavy underlines for **Unclear** wording, and dashed chips for **Missing** topics. Selecting any card jumps to its exact quote.*
+*Captured from the same rules-only fallback session. Verbatim evidence marks appear directly on the original text: solid underlines for **Confirmed** facts, wavy underlines for **Unclear** wording, and dashed chips for **Missing** topics. Selecting any card jumps to its exact quote.*
 
-### 4. Editable Project Brief
+### 4. Editable Project Brief (Fallback Capture)
 
 <p align="center">
   <img src="docs/screenshots/04-editable-brief.png" alt="BriefReady Brief tab displaying Copy brief, Copy as plain text, Download .md buttons, and the editable Project brief" width="100%" />
 </p>
 
-*Built purely client-side from **Confirmed** items without a model call. Unresolved fields stay explicitly marked `To be confirmed`, and users can copy Markdown, copy plain text, or download a `.md` file.*
+*Built purely client-side from **Confirmed** items without a model call (shown here from the fallback session). Unresolved fields stay explicitly marked `To be confirmed`, and users can copy Markdown, copy plain text, or download a `.md` file.*
 
-### 5. Deliverables Checklist & 12-Topic Coverage
+### 5. Deliverables Checklist & 12-Topic Coverage (Fallback Capture)
 
 <p align="center">
   <img src="docs/screenshots/05-deliverables-checklist.png" alt="Deliverables checklist generated from confirmed items above the 12 project decisions grid" width="100%" />
@@ -66,7 +72,7 @@ All screenshots below were captured directly from the running BriefReady applica
 
 *Checkable, editable deliverables stay synced with your notes, while the 12-topic grid shows whether each core project decision is settled, vague, or not mentioned.*
 
-### 6. Prioritised Client Questions
+### 6. Prioritised Client Questions (Fallback Capture)
 
 <p align="center">
   <img src="docs/screenshots/06-client-questions.png" alt="Ask tab listing Priority 1 and Priority 2 client questions beside the annotated original request" width="100%" />
@@ -103,9 +109,9 @@ Every feature below is implemented in the current repository:
 - **Prioritised client questions:** Sorted by priority (P1, P2, P3), pre-selected up to 7 questions by default, editable inline, with live **Chat** and **Email** message previews.
 - **Follow-up reply updates:** Paste up to 6 client replies (up to 6,000 characters each) via `POST /api/followup`. Proposed status updates and new items require explicit user approval before modifying the brief, with per-item change history.
 - **Scope lock & change check:** Lock Confirmed points into versioned snapshots (up to 5 versions) inside the **Scope** tab, build an agreement message for Chat or Email, and check new client requests (up to 6,000 characters) against the locked scope via `POST /api/scope-check`.
-- **Browser-local document extraction:** Read `.pdf` (up to 30 pages), `.docx`, `.txt`, and `.md` files up to **5 MB** entirely in the browser using `pdfjs-dist` (module worker) and `mammoth`. Raw files are never uploaded; only extracted text is sent for review.
-- **Browser-local draft persistence:** Drafts persist in `localStorage` with Zod validation, schema versioning (v2 to v4 migration), a **400 KB** size cap, and a **7-day** expiration window.
-- **Light & dark themes + `/organizers` page:** Semantic CSS tokens power both themes, with a lazy-loaded `/organizers` overview page accessible from the navbar.
+- **Browser-local document extraction:** Read `.pdf` (up to 30 pages), `.docx`, `.txt`, and `.md` files up to **5 MB** entirely in the browser using `pdfjs-dist` (module worker) and `mammoth` (dedicated `src/workers/docxExtract.worker.ts` module worker with main-thread fallback). Raw files are never uploaded; only extracted text is sent for review.
+- **Browser-local draft persistence:** Drafts persist in `localStorage` with Zod validation, schema versioning (v1 to v4 migration), a **400 KB** size cap, and a **7-day** expiration window.
+- **Light & dark themes + supporting pages:** Semantic CSS tokens power both themes, with lazy-loaded `/organizers`, `/about`, `/contact`, `/privacy`, and `/terms` pages accessible from the navbar and footer.
 
 ---
 
@@ -186,7 +192,7 @@ Every dependency below was verified directly against `package.json`:
 
 In `server/gemini.ts`, candidate models are tried in this order:
 
-1. `GEMINI_MODEL` environment override (only if it matches `/^gemini-[a-z0-9][a-z0-9.-]{1,60}$/i`).
+1. `GEMINI_MODEL` environment override (only if it matches `/^gemini-[a-z0-9][a-z0-9._-]{1,60}$/i`).
 2. `gemini-3.5-flash-lite` (default).
 3. `gemini-3.1-flash-lite` (fallback on model-rejection errors such as HTTP 404 or unsupported model).
 4. `gemini-helium` (second fallback on model-rejection errors).
@@ -217,13 +223,15 @@ briefready/
 ├── src/
 │   ├── components/               # Workspace & shared UI (AnnotatedPaper, NotesRail, BriefPanel,
 │   │                             #   AskPanel, ScopePanel, ConflictCard, ReplyComposer,
-│   │                             #   SuggestedChangesCard, UploadModal, Header, Footer, etc.)
+│   │                             #   SuggestedChangesCard, OrganizersSpeedSection, UploadModal, Header, Footer, etc.)
 │   ├── landing/                  # Home page storytelling sections, GSAP setup & example JSONs
 │   ├── lib/                      # Client logic & shared schemas (apiError, askBuilder, briefBuilder,
-│   │                             #   conflicts, fileExtract, followup, routeTransition, schemas,
-│   │                             #   scopeBuilder, theme, topics, workspaceDraft, workspaceState)
-│   ├── pages/
-│   │   └── Organizers.tsx        # Lazy-loaded /organizers overview page
+│   │                             #   conflicts, docxZip, fileExtract, followup, limits, notesFilter,
+│   │                             #   routeTransition, schemas, scopeBuilder, scroll, siteConfig, theme,
+│   │                             #   topics, workspaceDraft, workspaceState)
+│   ├── pages/                    # Lazy-loaded pages (Organizers, About, Contact, Privacy, Terms, NotFound)
+│   ├── workers/
+│   │   └── docxExtract.worker.ts # Web Worker for DOCX extraction via mammoth
 │   ├── types/
 │   │   └── review.ts             # Shared TypeScript interfaces, limits & sample requests
 │   ├── App.tsx                   # Root state, workspace coordination & History API routing
@@ -293,17 +301,27 @@ npm run clean          # Remove dist/ and server.js
 
 ## Environment Variables
 
-All environment variables are read exclusively on the server (`server/app.ts`, `server/gemini.ts`, `server/rateLimit.ts`, `server.ts`). None are exposed to client code.
+### Server-side variables
+
+These variables are read strictly on the server (`server/app.ts`, `server/gemini.ts`, `server/rateLimit.ts`, `server.ts`) and are never exposed to client code:
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
 | `GEMINI_API_KEY` | Yes (for AI review) | None | Server-side API key used by `@google/genai`. If unset, the server logs `GEMINI_API_KEY missing` and returns rules-only partial reviews. |
-| `GEMINI_MODEL` | No | `gemini-3.5-flash-lite` | Optional model override tried before the built-in fallback list. Must match `/^gemini-[a-z0-9][a-z0-9.-]{1,60}$/i`. |
+| `GEMINI_MODEL` | No | `gemini-3.5-flash-lite` | Optional model override tried before the built-in fallback list. Must match `/^gemini-[a-z0-9][a-z0-9._-]{1,60}$/i`. |
 | `PORT` | No | `3000` | Port used by `server.ts` when running outside Vercel serverless functions. |
 | `ALLOWED_ORIGINS` | No | Empty | Optional comma-separated list of extra allowed `Origin` URLs for `/api/*` requests. |
 | `DAILY_REVIEW_CAP` | No | `1500` | Global daily cap across a single server instance (resets at UTC midnight). |
 | `APP_URL` | No | Empty | Hosted application URL added to the allowed origins list when set. |
 | `DIAG_TOKEN` | No | Empty | Optional temporary secret for `GET /api/diag`. Leave empty in normal use (`404` when unset). |
+
+### Public client-side variable (`VITE_*`)
+
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `VITE_SUPPORT_EMAIL` | No | Empty | Optional public support inbox embedded at Vite build time (`src/lib/siteConfig.ts`) for `/contact`, `/privacy`, and `/terms`. When unset or invalid, direct email links are omitted and `/contact` displays a notice that support email is not configured. |
+
+On Vercel, configure `GEMINI_API_KEY` (and optionally `VITE_SUPPORT_EMAIL` set to a real, monitored inbox) in **Project Settings -> Environment Variables**, then trigger a fresh deployment so Vite embeds `VITE_SUPPORT_EMAIL` into the client build.
 
 ---
 
@@ -426,16 +444,18 @@ The current codebase already ships three workflow extensions beyond the original
 
 The following areas are **planned** and not yet implemented:
 
-1. **Client Reply Updates (next iteration):** Deeper multi-turn diffing, clearer history comparisons, and smoother approval workflows across long email/chat threads.
-2. **Conflict Warnings (next iteration):** Broader rule coverage and improved pairing across follow-up replies and edited notes.
-3. **Improved Evidence Verification (planned):** Stronger validation of ambiguous, paraphrased, or partially supported statements alongside automated regression tests (unit and end-to-end).
-4. **Additional planned items:**
-   - Optional user accounts (email or phone OTP) and cross-device sync
+1. **Deeper multi-turn client reply handling:** Better comparisons across longer client conversations, clearer version history, and improved approval workflows.
+2. **Broader conflict detection:** More comprehensive rule coverage and better conflict pairing across edited notes and follow-up replies.
+3. **Improved Evidence Verification:** Stronger handling of paraphrased and partially supported statements alongside more robust automated regression testing (unit and end-to-end).
+4. **Additional planned features:**
+   - Optional user accounts (email or phone OTP) and cross-device synchronization
    - Dashboard of reviewed requests, clients, and scope versions
    - OCR for scanned PDFs and photos, plus speech-to-text for voice notes
    - Regional language support (Hindi, Gujarati, and others)
-   - Shareable client approval links and estimate/invoice drafts
-   - Gmail / WhatsApp imports and reusable project-type templates
+   - Client approval links
+   - Estimate and invoice drafts
+   - Gmail and WhatsApp integrations
+   - Reusable project templates
 
 ---
 

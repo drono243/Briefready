@@ -236,10 +236,8 @@ export default function Terms({
                 className="text-ink underline underline-offset-4 hover:opacity-80"
               >
                 Contact page
-              </a>
-              . (Configure{' '}
-              <code className="font-mono text-[13px] text-ink">VITE_SUPPORT_EMAIL</code> before
-              production deployment.)
+              </a>{' '}
+              for available channels (no direct support email is configured in this deployment).
             </>
           )}
         </p>
