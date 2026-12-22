@@ -603,6 +603,54 @@ html[data-vt-dir="close"]::view-transition-old(root) {
   animation: skeletonPulse 1400ms ease-in-out infinite;
 }
 
+/* First home section (IntakeView) pure-CSS entrance — zero JS, compositor-only */
+@keyframes heroSettle {
+  from {
+    opacity: 0.01;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.hero-enter {
+  animation: heroSettle 460ms var(--ease-out) both;
+}
+
+.hero-enter-headline {
+  animation-delay: 0ms;
+}
+
+.hero-enter-input {
+  animation-delay: 60ms;
+}
+
+.hero-enter-example {
+  animation-delay: 110ms;
+}
+
+.hero-enter-samples {
+  animation-delay: 160ms;
+}
+
+.hero-enter-link {
+  animation-delay: 210ms;
+}
+
+.hero-mark-delay-1 {
+  animation-delay: 240ms;
+}
+
+.hero-mark-delay-2 {
+  animation-delay: 300ms;
+}
+
+.hero-mark-delay-3 {
+  animation-delay: 360ms;
+}
+
 /* Touch devices always show row "..." button */
 .row-menu-trigger {
   opacity: 1;
@@ -686,9 +734,14 @@ html[data-vt-dir="close"]::view-transition-old(root) {
   .animate-skeleton,
   .animate-nav-row-enter,
   .animate-nav-row-exit,
+  .hero-enter,
   .nav-stack-row:hover .nav-thumb-line,
   .nav-stack-row:focus-visible .nav-thumb-line {
     animation: none !important;
+  }
+  .hero-enter {
+    opacity: 1 !important;
+    transform: none !important;
   }
   * {
     transition-duration: 0.01ms !important;

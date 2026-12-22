@@ -171,7 +171,7 @@ export const IntakeView = memo(function IntakeView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-6 items-start">
         {/* Left 5 columns: Two-tone light-weight display headline + Example bento tile */}
         <div className="lg:col-span-5 space-y-8">
-          <div>
+          <div className="hero-enter hero-enter-headline">
             <h1 className="type-display text-[40px] leading-[44px] sm:text-[56px] sm:leading-[60px] text-ink">
               Read the request
               <span className="block text-ink-3">before you reply.</span>
@@ -182,7 +182,7 @@ export const IntakeView = memo(function IntakeView({
           </div>
 
           {/* Static miniature Example bento tile */}
-          <div className="card-surface rounded-[24px] p-6 space-y-5">
+          <div className="hero-enter hero-enter-example card-surface rounded-[24px] p-6 space-y-5">
             <div className="flex items-center justify-between">
               <h2 className="text-[14px] leading-[20px] font-medium text-ink-2">
                 Example
@@ -191,9 +191,9 @@ export const IntakeView = memo(function IntakeView({
 
             <div className="rounded-[16px] bg-surface-raised border border-line px-4 py-4 text-[17px] leading-[28px] text-ink">
               Build a{' '}
-              <span className="mark-unclear text-ink">modern</span>{' '}
-              <span className="mark-confirmed text-ink">website</span>{' '}
-              <span className="mark-unclear text-ink">quickly</span>
+              <span className="mark-unclear animate-mark-unclear hero-mark-delay-1 text-ink">modern</span>{' '}
+              <span className="mark-confirmed animate-mark-confirmed hero-mark-delay-2 text-ink">website</span>{' '}
+              <span className="mark-unclear animate-mark-unclear hero-mark-delay-3 text-ink">quickly</span>
             </div>
 
             <ul className="space-y-3">
@@ -226,7 +226,7 @@ export const IntakeView = memo(function IntakeView({
             onDragOver={handlePaperDragOver}
             onDragLeave={handlePaperDragLeave}
             onDrop={handlePaperDrop}
-            className={`card-surface rounded-[24px] p-6 sm:p-8 flex flex-col transition-colors duration-150 ${
+            className={`hero-enter hero-enter-input card-surface rounded-[24px] p-6 sm:p-8 flex flex-col transition-colors duration-150 ${
               paperDragOver ? 'border-dashed border-line-strong' : ''
             }`}
           >
@@ -321,7 +321,7 @@ export const IntakeView = memo(function IntakeView({
           </div>
 
           {/* Three sample rows */}
-          <div>
+          <div className="hero-enter hero-enter-samples">
             <h2 className="text-[14px] leading-[20px] font-medium text-ink-2 mb-3">
               Or start from a sample
             </h2>
@@ -353,7 +353,7 @@ export const IntakeView = memo(function IntakeView({
             </div>
           </div>
 
-          <div>
+          <div className="hero-enter hero-enter-link">
             <a
               href="#how-it-works"
               className="inline-flex items-center min-h-[40px] text-[14px] leading-[20px] text-ink-2 underline underline-offset-4 hover:text-ink transition-colors duration-200"
