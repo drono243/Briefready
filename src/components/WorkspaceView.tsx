@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useCallback, useMemo, type RefObject } from 'react';
+import { lazy, memo, Suspense, useCallback, useMemo, type ReactNode, type RefObject } from 'react';
 import {
   MAX_REPLIES,
   type DecisionTopic,
@@ -135,6 +135,8 @@ interface WorkspaceViewProps {
   onRemovePendingScopeItem: (label: string) => void;
   onToggleLeftOutScopeCheck: (itemId: string) => void;
   draftSaved: boolean;
+  projectContextBar?: ReactNode;
+  readOnlyReview?: boolean;
 
   theme: ThemeMode;
   onToggleTheme: () => void;
@@ -226,6 +228,8 @@ const WorkspaceView = memo(function WorkspaceView({
   onRemovePendingScopeItem,
   onToggleLeftOutScopeCheck,
   draftSaved,
+  projectContextBar,
+  readOnlyReview = false,
   theme,
   onToggleTheme,
   onOpenHowItDecides,
@@ -314,6 +318,8 @@ const WorkspaceView = memo(function WorkspaceView({
           Desktop order: Row 1 Verdict, Row 2 [Paper + Decisions 7 cols | Notes 5 cols]
         */}
         <div className="flex flex-col gap-6 lg:gap-8">
+          {projectContextBar && <div>{projectContextBar}</div>}
+
           {/* Row 1: Full-width Verdict summary tile */}
           <div>
             {view === 'loading' ? (
@@ -373,12 +379,14 @@ const WorkspaceView = memo(function WorkspaceView({
                 scrollToItemId={scrollToItemId}
                 scrollTarget={scrollTarget}
                 onScrollHandled={onScrollHandled}
-                onOpenReplyComposer={view === 'workspace' ? onOpenReplyComposer : undefined}
-                replyComposerOpen={composerOpen}
-                replyComposerDisabled={replySources.length >= MAX_REPLIES}
+                onOpenReplyComposer={
+                  view === 'workspace' && !readOnlyReview ? onOpenReplyComposer : undefined
+                }
+                replyComposerOpen={composerOpen && !readOnlyReview}
+                replyComposerDisabled={readOnlyReview || replySources.length >= MAX_REPLIES}
               />
 
-              {view === 'workspace' && composerOpen && (
+              {view === 'workspace' && !readOnlyReview && composerOpen && (
                 <div ref={composerAnchorRef}>
                   <Suspense fallback={null}>
                     <ReplyComposer

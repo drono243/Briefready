@@ -574,6 +574,17 @@ html[data-vt-dir="close"]::view-transition-old(root) {
   }
 }
 
+@keyframes menuExit {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(3px) scale(0.985);
+  }
+}
+
 @keyframes skeletonPulse {
   0%, 100% {
     opacity: 0.45;
@@ -597,6 +608,10 @@ html[data-vt-dir="close"]::view-transition-old(root) {
 
 .animate-menu-enter {
   animation: menuEnter 120ms ease-out both;
+}
+
+.animate-menu-exit {
+  animation: menuExit 110ms ease-in both;
 }
 
 .animate-skeleton {
@@ -731,6 +746,7 @@ html[data-vt-dir="close"]::view-transition-old(root) {
   .animate-mark-unclear,
   .animate-row-enter,
   .animate-menu-enter,
+  .animate-menu-exit,
   .animate-skeleton,
   .animate-nav-row-enter,
   .animate-nav-row-exit,

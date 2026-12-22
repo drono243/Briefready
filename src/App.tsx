@@ -48,12 +48,12 @@ import {
   getLatestScopeVersion,
 } from './lib/scopeBuilder.ts';
 import {
-  buildAnnouncement,
   clearDraftText,
   createUserItem,
   loadDraftText,
   saveDraftText,
   sortReviewItems,
+  buildAnnouncement,
 } from './lib/workspaceState.ts';
 import {
   DEFAULT_BRIEF_TITLE,
@@ -63,16 +63,34 @@ import {
   type ChecklistItem,
 } from './lib/briefBuilder.ts';
 import {
-  clearWorkspaceDraft,
   hasSavedWorkspaceDraft,
-  loadWorkspaceDraftAsync,
-  saveWorkspaceDraft,
 } from './lib/workspaceDraft.ts';
 import {
   initAskQuestions,
   type AskQuestionState,
   type MessageFormat,
 } from './lib/askBuilder.ts';
+import type {
+  CreateProjectInput,
+  ProjectRecord,
+  ProjectReviewSummary,
+  ProjectStatus,
+} from './types/project.ts';
+import {
+  createProject,
+  createReviewForProject,
+  exportProjectBundle,
+  getActiveProjectId,
+  getProject,
+  getReview,
+  listReviewSummaries,
+  migrateLegacyWorkspaceDraftOnce,
+  setActiveProjectId,
+  touchProjectOpened,
+  updateProject,
+  updateReview,
+} from './lib/projectStore.ts';
+import { deriveProjectNameFromRequest, downloadProjectExport } from './lib/projectUtils.ts';
 import type { NotesFilter, RailTab } from './lib/notesFilter.ts';
 import { applyTheme, getInitialTheme, readSavedTheme, type ThemeMode } from './lib/theme.ts';
 import { humanizeNoteLabel } from './lib/topics.ts';
@@ -80,6 +98,9 @@ import { scrollToSectionId, scrollToTopAndFocusInput } from './lib/scroll.ts';
 import { Header } from './components/Header.tsx';
 import { IntakeView } from './components/IntakeView.tsx';
 import type { PaperScrollTarget } from './components/AnnotatedPaper.tsx';
+
+const ACTIVE_PROJECT_FLAG_KEY = 'briefready_has_active_project_v1';
+const LEGACY_MIGRATION_LOCAL_FLAG = 'briefready_legacy_migrated_flag_v1';
 
 const loadLandingSections = () => import('./landing/LandingSections.tsx');
 const loadWorkspaceView = () => import('./components/WorkspaceView.tsx');
@@ -89,6 +110,13 @@ const LandingSections = lazy(loadLandingSections);
 const WorkspaceView = lazy(loadWorkspaceView);
 const HowItDecidesSheet = lazy(loadHowItDecidesSheet);
 const HomeShaderBackground = lazy(() => import('./components/HomeShaderBackground.tsx'));
+const Projects = lazy(() => import('./pages/Projects.tsx'));
+const ProjectContextBar = lazy(() =>
+  import('./components/ProjectContextBar.tsx').then((m) => ({ default: m.ProjectContextBar }))
+);
+const ProjectFormModal = lazy(() =>
+  import('./components/ProjectModal.tsx').then((m) => ({ default: m.ProjectFormModal }))
+);
 const Organizers = lazy(() => import('./pages/Organizers.tsx'));
 const About = lazy(() => import('./pages/About.tsx'));
 const Contact = lazy(() => import('./pages/Contact.tsx'));
@@ -146,9 +174,23 @@ function WorkspaceLoadingSkeleton() {
 }
 
 export default function App() {
-  const hasSavedDraftRef = useRef<boolean | null>(null);
-  if (hasSavedDraftRef.current === null) {
-    hasSavedDraftRef.current = typeof window !== 'undefined' ? hasSavedWorkspaceDraft() : false;
+  const shouldHydrateOnBootRef = useRef<boolean | null>(null);
+  if (shouldHydrateOnBootRef.current === null) {
+    if (typeof window === 'undefined') {
+      shouldHydrateOnBootRef.current = false;
+    } else {
+      let hasFlag = false;
+      let legacyPending = false;
+      try {
+        hasFlag = localStorage.getItem(ACTIVE_PROJECT_FLAG_KEY) === '1';
+        legacyPending =
+          hasSavedWorkspaceDraft() && !localStorage.getItem(LEGACY_MIGRATION_LOCAL_FLAG);
+      } catch {
+        hasFlag = false;
+        legacyPending = false;
+      }
+      shouldHydrateOnBootRef.current = hasFlag || legacyPending;
+    }
   }
 
   const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme());
@@ -159,10 +201,10 @@ export default function App() {
   const routeTransitioningRef = useRef(false);
   const savedToolScrollYRef = useRef(0);
   const [view, setView] = useState<ViewMode>(() =>
-    hasSavedDraftRef.current ? 'loading' : 'intake'
+    shouldHydrateOnBootRef.current ? 'loading' : 'intake'
   );
   const [text, setText] = useState<string>(() =>
-    hasSavedDraftRef.current ? '' : loadDraftText()
+    shouldHydrateOnBootRef.current ? '' : loadDraftText()
   );
   const [review, setReview] = useState<ReviewResult | null>(null);
   const [error, setError] = useState<{ message: string; canRetry?: boolean } | null>(null);
@@ -173,6 +215,14 @@ export default function App() {
     reviewModel: 'gemini-3.5-flash-lite',
     fileModel: 'gemini-helium',
   });
+
+  // Multi-project management state
+  const [activeProject, setActiveProject] = useState<ProjectRecord | null>(null);
+  const [activeReviewId, setActiveReviewId] = useState<string | null>(null);
+  const [projectReviews, setProjectReviews] = useState<ProjectReviewSummary[]>([]);
+  const [viewingReadOnlyReview, setViewingReadOnlyReview] = useState(false);
+  const [creatingNewReview, setCreatingNewReview] = useState(false);
+  const [editProjectModalOpen, setEditProjectModalOpen] = useState(false);
 
   // Workspace state
   const [railTab, setRailTab] = useState<RailTab>('notes');
@@ -235,39 +285,172 @@ export default function App() {
   checklistRef.current = checklist;
   const pendingFollowupRef = useRef(pendingFollowup);
   pendingFollowupRef.current = pendingFollowup;
+  const activeProjectIdRef = useRef<string | null>(null);
+  activeProjectIdRef.current = activeProject?.id ?? null;
+  const activeReviewIdRef = useRef<string | null>(null);
+  activeReviewIdRef.current = activeReviewId;
+  const viewingReadOnlyReviewRef = useRef(false);
+  viewingReadOnlyReviewRef.current = viewingReadOnlyReview;
+  const creatingNewReviewRef = useRef(false);
+  creatingNewReviewRef.current = creatingNewReview;
+  const workspaceSaveTimerRef = useRef<number | null>(null);
+  const intakeSaveTimerRef = useRef<number | null>(null);
 
-  // Hydrate saved workspace draft asynchronously (loads Zod schema only when needed).
-  useEffect(() => {
-    if (!hasSavedDraftRef.current) return;
-    let active = true;
-    void loadWorkspaceView();
-    loadWorkspaceDraftAsync().then((draft) => {
-      if (!active) return;
-      if (!draft) {
+  const setActiveProjectFlag = useCallback((active: boolean) => {
+    try {
+      if (active) localStorage.setItem(ACTIVE_PROJECT_FLAG_KEY, '1');
+      else localStorage.removeItem(ACTIVE_PROJECT_FLAG_KEY);
+    } catch {
+      // Ignore storage errors.
+    }
+  }, []);
+
+  const resetTransientWorkspaceState = useCallback(() => {
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    if (approvalUndoTimerRef.current !== null) {
+      window.clearTimeout(approvalUndoTimerRef.current);
+      approvalUndoTimerRef.current = null;
+    }
+    if (emptyConflictsTimerRef.current !== null) {
+      window.clearTimeout(emptyConflictsTimerRef.current);
+      emptyConflictsTimerRef.current = null;
+    }
+    followupAbortRef.current?.abort();
+    followupAbortRef.current = null;
+    scopeCheckAbortRef.current?.abort();
+    scopeCheckAbortRef.current = null;
+    setFilter({ kind: 'all' });
+    setActiveItemId(null);
+    setHoveredItemId(null);
+    setScrollToItemId(null);
+    setScrollTarget(null);
+    setRemovedUndo(null);
+    setComposerOpen(false);
+    composerDraftRef.current = '';
+    setComposerLoading(false);
+    setComposerError(null);
+    setApprovalUndo(null);
+    setActiveConflictId(null);
+    setCloseConflictSuggestion(null);
+    setEmptyConflictsNotice(false);
+    scopeCheckDraftRef.current = '';
+    setScopeCheckResetToken((n) => n + 1);
+    setScopeCheckLoading(false);
+    setScopeCheckError(null);
+    setError(null);
+  }, []);
+
+  const hydrateReviewRecord = useCallback(
+    (
+      project: ProjectRecord,
+      summaries: ProjectReviewSummary[],
+      record: Awaited<ReturnType<typeof getReview>>,
+      options?: { readOnly?: boolean }
+    ) => {
+      resetTransientWorkspaceState();
+      setActiveProject(project);
+      setProjectReviews(summaries);
+      setCreatingNewReview(false);
+      setActiveProjectFlag(true);
+      void setActiveProjectId(project.id);
+
+      if (!record) {
+        setActiveReviewId(null);
+        setViewingReadOnlyReview(false);
+        setReview(null);
+        setText(project.draftInputText ?? '');
+        setBriefTitle(DEFAULT_BRIEF_TITLE);
+        setBriefOverrides({});
+        setChecklist([]);
+        setAskQuestions([]);
+        setPendingFollowup(null);
+        setLastScopeCheck(null);
+        setDraftSaved(false);
         setView('intake');
-        setText(loadDraftText());
         return;
       }
-      setText(draft.review.requestText);
-      setReview(draft.review);
-      setRailTab(draft.railTab);
-      setBriefTitle(draft.briefTitle);
-      setBriefOverrides(draft.briefOverrides);
-      setChecklist(draft.checklist);
+
+      const isLatest = summaries.length === 0 || summaries[0].id === record.id;
+      setActiveReviewId(record.id);
+      setViewingReadOnlyReview(options?.readOnly ?? !isLatest);
+      setText(record.review.requestText);
+      setReview(record.review);
+      setRailTab(record.railTab);
+      setBriefTitle(record.briefTitle);
+      setBriefOverrides(record.briefOverrides);
+      setChecklist(record.checklist);
       setAskQuestions(
-        Array.isArray(draft.askQuestions) && draft.askQuestions.length > 0
-          ? draft.askQuestions
-          : initAskQuestions(draft.review.questions)
+        Array.isArray(record.askQuestions) && record.askQuestions.length > 0
+          ? record.askQuestions
+          : initAskQuestions(record.review.questions)
       );
-      setPendingFollowup(draft.pendingFollowup ?? null);
-      setLastScopeCheck(draft.lastScopeCheck ?? null);
+      setPendingFollowup(record.pendingFollowup ?? null);
+      setLastScopeCheck(record.lastScopeCheck ?? null);
       setDraftSaved(true);
       setView('workspace');
-    });
+    },
+    [resetTransientWorkspaceState, setActiveProjectFlag]
+  );
+
+  // Run non-destructive one-time legacy migration, then hydrate the active IndexedDB project if one exists.
+  useEffect(() => {
+    let active = true;
+    const boot = async () => {
+      try {
+        const migration = await migrateLegacyWorkspaceDraftOnce();
+        if (!active) return;
+
+        const activeId = migration.migrated && migration.project
+          ? migration.project.id
+          : await getActiveProjectId();
+        if (!active) return;
+
+        if (!activeId) {
+          setActiveProjectFlag(false);
+          setView('intake');
+          setText(loadDraftText());
+          return;
+        }
+
+        const project = await getProject(activeId);
+        if (!active) return;
+        if (!project) {
+          setActiveProjectFlag(false);
+          void setActiveProjectId(null);
+          setView('intake');
+          setText(loadDraftText());
+          return;
+        }
+
+        if (project.currentReviewId) {
+          void loadWorkspaceView();
+          const [summaries, latestReview] = await Promise.all([
+            listReviewSummaries(project.id),
+            getReview(project.currentReviewId),
+          ]);
+          if (!active) return;
+          hydrateReviewRecord(project, summaries, latestReview);
+          return;
+        }
+
+        const summaries = await listReviewSummaries(project.id);
+        if (!active) return;
+        hydrateReviewRecord(project, summaries, null);
+      } catch {
+        if (!active) return;
+        setActiveProjectFlag(false);
+        setView('intake');
+        setText(loadDraftText());
+      }
+    };
+    void boot();
     return () => {
       active = false;
     };
-  }, []);
+  }, [hydrateReviewRecord, setActiveProjectFlag]);
 
   // Sync theme with system preference only when user has not explicitly saved a choice.
   useEffect(() => {
@@ -338,25 +521,36 @@ export default function App() {
     };
   }, []);
 
-  // Debounce unsubmitted intake draft persistence so typing does not write localStorage on every keystroke.
+  // Debounce unsubmitted intake draft persistence scoped strictly to the active project (or anonymous localStorage draft).
   useEffect(() => {
     if (view !== 'intake') return;
-    const timer = window.setTimeout(() => {
-      saveDraftText(text);
-    }, 250);
-    const flush = () => {
-      saveDraftText(textRef.current);
+    const targetProjectId = activeProject?.id ?? null;
+    const isNewReviewDraft = creatingNewReview;
+    const persistIntake = () => {
+      const currentText = textRef.current;
+      if (targetProjectId && !isNewReviewDraft) {
+        void updateProject(targetProjectId, { draftInputText: currentText }).catch(() => {});
+      } else if (!targetProjectId) {
+        saveDraftText(currentText);
+      }
     };
+    const timer = window.setTimeout(persistIntake, 250);
+    intakeSaveTimerRef.current = timer;
+    const flush = () => persistIntake();
     window.addEventListener('pagehide', flush);
     return () => {
       window.clearTimeout(timer);
+      if (intakeSaveTimerRef.current === timer) intakeSaveTimerRef.current = null;
       window.removeEventListener('pagehide', flush);
     };
-  }, [text, view]);
+  }, [text, view, activeProject?.id, creatingNewReview]);
 
-  // Debounce workspace draft persistence so fast edits do not re-serialize JSON on every keystroke.
+  // Debounce project-scoped review persistence so fast edits do not write IndexedDB on every keystroke.
   const latestWorkspaceStateRef = useRef({
     view,
+    projectId: activeProject?.id ?? null,
+    reviewId: activeReviewId,
+    readOnly: viewingReadOnlyReview,
     review,
     briefTitle,
     briefOverrides,
@@ -368,6 +562,9 @@ export default function App() {
   });
   latestWorkspaceStateRef.current = {
     view,
+    projectId: activeProject?.id ?? null,
+    reviewId: activeReviewId,
+    readOnly: viewingReadOnlyReview,
     review,
     briefTitle,
     briefOverrides,
@@ -378,13 +575,17 @@ export default function App() {
     lastScopeCheck,
   };
 
-  useEffect(() => {
-    if (view !== 'workspace' || !review) return;
-    const persistNow = () => {
-      const s = latestWorkspaceStateRef.current;
-      if (s.view !== 'workspace' || !s.review) return false;
-      return saveWorkspaceDraft({
-        version: 4,
+  const flushPendingWorkspaceSave = useCallback(async (): Promise<boolean> => {
+    if (workspaceSaveTimerRef.current !== null) {
+      window.clearTimeout(workspaceSaveTimerRef.current);
+      workspaceSaveTimerRef.current = null;
+    }
+    const s = latestWorkspaceStateRef.current;
+    if (s.view !== 'workspace' || !s.review || !s.projectId || !s.reviewId || s.readOnly) {
+      return false;
+    }
+    try {
+      const updated = await updateReview(s.projectId, s.reviewId, {
         review: s.review,
         briefTitle: s.briefTitle,
         briefOverrides: s.briefOverrides,
@@ -394,20 +595,84 @@ export default function App() {
         pendingFollowup: s.pendingFollowup,
         lastScopeCheck: s.lastScopeCheck,
       });
+      return Boolean(updated);
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const flushPendingIntakeSave = useCallback(async (): Promise<void> => {
+    if (intakeSaveTimerRef.current !== null) {
+      window.clearTimeout(intakeSaveTimerRef.current);
+      intakeSaveTimerRef.current = null;
+    }
+    const targetProjectId = activeProjectIdRef.current;
+    if (view !== 'intake') return;
+    if (targetProjectId && !creatingNewReviewRef.current) {
+      await updateProject(targetProjectId, { draftInputText: textRef.current }).catch(() => {});
+    } else if (!targetProjectId) {
+      saveDraftText(textRef.current);
+    }
+  }, [view]);
+
+  useEffect(() => {
+    if (
+      view !== 'workspace' ||
+      !review ||
+      !activeProject?.id ||
+      !activeReviewId ||
+      viewingReadOnlyReview
+    ) {
+      return;
+    }
+    const capturedProjectId = activeProject.id;
+    const capturedReviewId = activeReviewId;
+    const snapshotPatch = {
+      review,
+      briefTitle,
+      briefOverrides,
+      checklist,
+      askQuestions,
+      railTab,
+      pendingFollowup,
+      lastScopeCheck,
     };
+
     const timer = window.setTimeout(() => {
-      setDraftSaved(persistNow());
+      void updateReview(capturedProjectId, capturedReviewId, snapshotPatch)
+        .then((saved) => {
+          if (
+            activeProjectIdRef.current === capturedProjectId &&
+            activeReviewIdRef.current === capturedReviewId
+          ) {
+            setDraftSaved(Boolean(saved));
+          }
+        })
+        .catch(() => {
+          if (
+            activeProjectIdRef.current === capturedProjectId &&
+            activeReviewIdRef.current === capturedReviewId
+          ) {
+            setDraftSaved(false);
+          }
+        });
     }, 250);
+    workspaceSaveTimerRef.current = timer;
+
     const flush = () => {
-      persistNow();
+      void updateReview(capturedProjectId, capturedReviewId, snapshotPatch).catch(() => {});
     };
     window.addEventListener('pagehide', flush);
     return () => {
       window.clearTimeout(timer);
+      if (workspaceSaveTimerRef.current === timer) workspaceSaveTimerRef.current = null;
       window.removeEventListener('pagehide', flush);
     };
   }, [
     view,
+    activeProject?.id,
+    activeReviewId,
+    viewingReadOnlyReview,
     review,
     briefTitle,
     briefOverrides,
@@ -449,6 +714,9 @@ export default function App() {
         return;
       }
 
+      const targetProjectId = activeProjectIdRef.current;
+      const targetReviewId = activeReviewIdRef.current;
+
       inFlightRef.current = true;
       void loadWorkspaceView();
       setText(candidate);
@@ -472,6 +740,11 @@ export default function App() {
         });
 
         const parsed = await parseJsonResponse<ReviewResult>(response);
+
+        // Guard against project switches during slow requests.
+        if (targetProjectId && activeProjectIdRef.current !== targetProjectId) {
+          return;
+        }
 
         if (!response.ok) {
           const message = buildHttpErrorMessage({
@@ -512,6 +785,56 @@ export default function App() {
             history: Array.isArray(item.history) ? item.history : [],
           })),
         };
+        const initialChecklist = syncChecklistWithItems([], result.items);
+        const initialQuestions = initAskQuestions(result.questions);
+
+        let nextProjectId = targetProjectId;
+        let nextReviewId = targetReviewId;
+
+        if (!keepWorkspace) {
+          // Ensure every review belongs to a project (auto-creating one if started straight from homepage).
+          if (!nextProjectId) {
+            const autoProject = await createProject({
+              name: deriveProjectNameFromRequest(candidate),
+            });
+            nextProjectId = autoProject.id;
+          }
+          const created = await createReviewForProject(nextProjectId, {
+            review: result,
+            briefTitle: DEFAULT_BRIEF_TITLE,
+            briefOverrides: {},
+            checklist: initialChecklist,
+            askQuestions: initialQuestions,
+            railTab: 'notes',
+            pendingFollowup: null,
+            lastScopeCheck: null,
+          });
+          const summaries = await listReviewSummaries(nextProjectId);
+          nextReviewId = created.review.id;
+          setActiveProject(created.project);
+          setActiveReviewId(nextReviewId);
+          setProjectReviews(summaries);
+          setViewingReadOnlyReview(false);
+          setCreatingNewReview(false);
+          setActiveProjectFlag(true);
+          void setActiveProjectId(nextProjectId);
+          setDraftSaved(true);
+        } else if (nextProjectId && nextReviewId && !viewingReadOnlyReviewRef.current) {
+          await updateReview(nextProjectId, nextReviewId, {
+            review: result,
+            briefTitle: DEFAULT_BRIEF_TITLE,
+            briefOverrides: {},
+            checklist: initialChecklist,
+            askQuestions: initialQuestions,
+            railTab: 'notes',
+            pendingFollowup: null,
+            lastScopeCheck: null,
+          });
+          const summaries = await listReviewSummaries(nextProjectId);
+          setProjectReviews(summaries);
+          setDraftSaved(true);
+        }
+
         followupAbortRef.current?.abort();
         followupAbortRef.current = null;
         scopeCheckAbortRef.current?.abort();
@@ -535,8 +858,8 @@ export default function App() {
         setRailTab('notes');
         setBriefTitle(DEFAULT_BRIEF_TITLE);
         setBriefOverrides({});
-        setChecklist(syncChecklistWithItems([], result.items));
-        setAskQuestions(initAskQuestions(result.questions));
+        setChecklist(initialChecklist);
+        setAskQuestions(initialQuestions);
         clearDraftText();
         setView('workspace');
         setAnnouncement(buildAnnouncement(result));
@@ -547,6 +870,9 @@ export default function App() {
           });
         }
       } catch {
+        if (targetProjectId && activeProjectIdRef.current !== targetProjectId) {
+          return;
+        }
         setError({
           message: formatApiErrorMessage(
             'Network error while reaching the review service. Check your connection and try again.',
@@ -561,7 +887,7 @@ export default function App() {
         setIsRerunning(false);
       }
     },
-    []
+    [setActiveProjectFlag]
   );
 
   const handleRetrySubmit = useCallback(() => {
@@ -569,50 +895,43 @@ export default function App() {
   }, [submitReview]);
 
   const handleRunAgain = useCallback(() => {
+    if (viewingReadOnlyReviewRef.current) return;
     const current = reviewRef.current;
     if (current) {
       void submitReview(current.requestText, { keepWorkspace: true });
     }
   }, [submitReview]);
 
+  // "New request" preserves any existing project in IndexedDB instead of wiping it.
   const handleNewRequest = useCallback(() => {
-    followupAbortRef.current?.abort();
-    followupAbortRef.current = null;
-    scopeCheckAbortRef.current?.abort();
-    scopeCheckAbortRef.current = null;
-    if (approvalUndoTimerRef.current !== null) window.clearTimeout(approvalUndoTimerRef.current);
-    clearWorkspaceDraft();
+    void flushPendingWorkspaceSave();
+    void flushPendingIntakeSave();
+    resetTransientWorkspaceState();
+    setActiveProject(null);
+    setActiveReviewId(null);
+    setProjectReviews([]);
+    setViewingReadOnlyReview(false);
+    setCreatingNewReview(false);
+    setActiveProjectFlag(false);
+    void setActiveProjectId(null);
     setDraftSaved(false);
     setView('intake');
     setReview(null);
-    setError(null);
+    setText('');
     setRailTab('notes');
     setBriefTitle(DEFAULT_BRIEF_TITLE);
     setBriefOverrides({});
     setChecklist([]);
     setAskQuestions([]);
-    setFilter({ kind: 'all' });
-    setActiveItemId(null);
-    setHoveredItemId(null);
-    setScrollToItemId(null);
-    setScrollTarget(null);
-    setRemovedUndo(null);
     setPendingFollowup(null);
     setLastScopeCheck(null);
-    scopeCheckDraftRef.current = '';
-    setScopeCheckResetToken((n) => n + 1);
-    setScopeCheckLoading(false);
-    setScopeCheckError(null);
-    setComposerOpen(false);
-    composerDraftRef.current = '';
-    setComposerLoading(false);
-    setComposerError(null);
-    setApprovalUndo(null);
-    setActiveConflictId(null);
-    setCloseConflictSuggestion(null);
-    setEmptyConflictsNotice(false);
     setAnnouncement('');
-  }, []);
+  }, [
+    flushPendingIntakeSave,
+    flushPendingWorkspaceSave,
+    resetTransientWorkspaceState,
+    setActiveProjectFlag,
+  ]);
 
   const handleSelectMark = useCallback((itemId: string) => {
     setActiveItemId(itemId);
@@ -722,7 +1041,9 @@ export default function App() {
   const handleCompareReply = useCallback(
     async (rawReplyText: string) => {
       const current = reviewRef.current;
-      if (!current || composerLoading) return;
+      if (!current || composerLoading || viewingReadOnlyReviewRef.current) return;
+      const reqProjectId = activeProjectIdRef.current;
+      const reqReviewId = activeReviewIdRef.current;
       const replyText = rawReplyText.trim();
       const existingReplies = getReplySources(current);
 
@@ -774,6 +1095,14 @@ export default function App() {
         });
 
         const parsed = await parseJsonResponse<FollowupResponse>(response);
+
+        // Guard against project/review switches while waiting for /api/followup.
+        if (
+          activeProjectIdRef.current !== reqProjectId ||
+          activeReviewIdRef.current !== reqReviewId
+        ) {
+          return;
+        }
 
         if (!response.ok) {
           const message = buildHttpErrorMessage({
@@ -985,6 +1314,7 @@ export default function App() {
 
   const handleApproveProposal = useCallback(
     (proposal: FollowupProposal) => {
+      if (viewingReadOnlyReviewRef.current) return;
       const currentReview = reviewRef.current;
       const currentPending = pendingFollowupRef.current;
       if (!currentReview || !currentPending) return;
@@ -1024,6 +1354,7 @@ export default function App() {
   );
 
   const handleSkipProposal = useCallback((proposalId: string) => {
+    if (viewingReadOnlyReviewRef.current) return;
     setPendingFollowup((prev) => {
       if (!prev) return null;
       const remaining = prev.proposals.filter((p) => p.id !== proposalId);
@@ -1032,6 +1363,7 @@ export default function App() {
   }, []);
 
   const handleApproveAllProposals = useCallback(() => {
+    if (viewingReadOnlyReviewRef.current) return;
     const currentReview = reviewRef.current;
     const currentPending = pendingFollowupRef.current;
     if (!currentReview || !currentPending || currentPending.proposals.length === 0) return;
@@ -1072,6 +1404,7 @@ export default function App() {
   }, [scheduleApprovalUndo]);
 
   const handleUndoApproval = useCallback(() => {
+    if (viewingReadOnlyReviewRef.current) return;
     setApprovalUndo((prev) => {
       if (!prev) return null;
       if (approvalUndoTimerRef.current !== null) window.clearTimeout(approvalUndoTimerRef.current);
@@ -1093,6 +1426,7 @@ export default function App() {
 
   const handleCreateUserAnnotation = useCallback(
     (start: number, end: number, status: 'confirmed' | 'unclear', sourceId = 'request') => {
+      if (viewingReadOnlyReviewRef.current) return;
       const current = reviewRef.current;
       if (!current) return;
       const sources = getReviewSources(current);
@@ -1128,6 +1462,7 @@ export default function App() {
   );
 
   const handleChangeStatus = useCallback((itemId: string, nextStatus: ItemStatus) => {
+    if (viewingReadOnlyReviewRef.current) return;
     const current = reviewRef.current;
     if (!current) return;
     const now = Date.now();
@@ -1165,6 +1500,7 @@ export default function App() {
   }, []);
 
   const handleUpdateLabel = useCallback((itemId: string, nextLabel: string) => {
+    if (viewingReadOnlyReviewRef.current) return;
     setReview((prev) => {
       if (!prev) return prev;
       const updated = prev.items.map((item) =>
@@ -1176,6 +1512,7 @@ export default function App() {
   }, []);
 
   const handleRemoveItem = useCallback((itemId: string) => {
+    if (viewingReadOnlyReviewRef.current) return;
     const current = reviewRef.current;
     if (!current) return;
     const idx = current.items.findIndex((i) => i.id === itemId);
@@ -1196,6 +1533,7 @@ export default function App() {
   }, []);
 
   const handleUndoRemove = useCallback(() => {
+    if (viewingReadOnlyReviewRef.current) return;
     const current = reviewRef.current;
     if (!current) return;
     setRemovedUndo((prevUndo) => {
@@ -1212,10 +1550,12 @@ export default function App() {
   }, []);
 
   const handleEditBriefField = useCallback((key: BriefFieldKey, value: string) => {
+    if (viewingReadOnlyReviewRef.current) return;
     setBriefOverrides((prev) => ({ ...prev, [key]: value }));
   }, []);
 
   const handleResetBriefField = useCallback((key: BriefFieldKey) => {
+    if (viewingReadOnlyReviewRef.current) return;
     setBriefOverrides((prev) => {
       const next = { ...prev };
       delete next[key];
@@ -1224,18 +1564,21 @@ export default function App() {
   }, []);
 
   const handleToggleChecklist = useCallback((id: string) => {
+    if (viewingReadOnlyReviewRef.current) return;
     setChecklist((prev) =>
       prev.map((row) => (row.id === id ? { ...row, checked: !row.checked } : row))
     );
   }, []);
 
   const handleUpdateChecklistText = useCallback((id: string, textValue: string) => {
+    if (viewingReadOnlyReviewRef.current) return;
     setChecklist((prev) =>
       prev.map((row) => (row.id === id ? { ...row, text: textValue, edited: true } : row))
     );
   }, []);
 
   const handleAddChecklistItem = useCallback((textValue: string) => {
+    if (viewingReadOnlyReviewRef.current) return;
     setChecklist((prev) => [
       ...prev,
       {
@@ -1249,22 +1592,26 @@ export default function App() {
   }, []);
 
   const handleRemoveChecklistItem = useCallback((id: string) => {
+    if (viewingReadOnlyReviewRef.current) return;
     setChecklist((prev) => prev.filter((row) => row.id !== id));
   }, []);
 
   const handleToggleAskQuestion = useCallback((id: string) => {
+    if (viewingReadOnlyReviewRef.current) return;
     setAskQuestions((prev) =>
       prev.map((q) => (q.id === id ? { ...q, selected: !q.selected } : q))
     );
   }, []);
 
   const handleUpdateAskQuestionText = useCallback((id: string, textValue: string) => {
+    if (viewingReadOnlyReviewRef.current) return;
     setAskQuestions((prev) =>
       prev.map((q) => (q.id === id ? { ...q, text: textValue, edited: true } : q))
     );
   }, []);
 
   const handleResolveConflict = useCallback((conflictId: string) => {
+    if (viewingReadOnlyReviewRef.current) return;
     const current = reviewRef.current;
     if (!current) return;
     const target = (current.conflicts ?? []).find((c) => c.id === conflictId);
@@ -1283,6 +1630,7 @@ export default function App() {
   }, []);
 
   const handleDismissConflict = useCallback((conflictId: string) => {
+    if (viewingReadOnlyReviewRef.current) return;
     const current = reviewRef.current;
     if (!current) return;
     const target = (current.conflicts ?? []).find((c) => c.id === conflictId);
@@ -1318,6 +1666,7 @@ export default function App() {
 
   const handleLockScope = useCallback(
     (options: { includeWording: boolean; format: MessageFormat; includePending: boolean }) => {
+      if (viewingReadOnlyReviewRef.current) return;
       const current = reviewRef.current;
       if (!current) return;
       const nextScope = createNextScopeVersion({
@@ -1339,6 +1688,7 @@ export default function App() {
   );
 
   const handleToggleClientConfirmed = useCallback((version: number, confirmed: boolean) => {
+    if (viewingReadOnlyReviewRef.current) return;
     setReview((prev) => {
       if (!prev || !prev.scope) return prev;
       const nextVersions = prev.scope.versions.map((ver) =>
@@ -1357,7 +1707,9 @@ export default function App() {
   const handleCheckScope = useCallback(
     async (rawCandidateText: string) => {
       const current = reviewRef.current;
-      if (!current || scopeCheckLoading) return;
+      if (!current || scopeCheckLoading || viewingReadOnlyReviewRef.current) return;
+      const reqProjectId = activeProjectIdRef.current;
+      const reqReviewId = activeReviewIdRef.current;
       const latest = getLatestScopeVersion(current.scope);
       if (!latest) {
         setScopeCheckError({
@@ -1405,6 +1757,12 @@ export default function App() {
         });
 
         const parsed = await parseJsonResponse<ScopeCheckResponse>(response);
+        if (
+          activeProjectIdRef.current !== reqProjectId ||
+          activeReviewIdRef.current !== reqReviewId
+        ) {
+          return;
+        }
         if (!response.ok) {
           const message = buildHttpErrorMessage({
             status: response.status,
@@ -1467,6 +1825,7 @@ export default function App() {
   );
 
   const handleAddPendingScopeItem = useCallback((item: ScopeCheckItem, sourceText: string) => {
+    if (viewingReadOnlyReviewRef.current) return;
     setReview((prev) => {
       if (!prev) return prev;
       const scope = prev.scope ?? emptyReviewScope();
@@ -1492,6 +1851,7 @@ export default function App() {
   }, []);
 
   const handleRemovePendingScopeItem = useCallback((label: string) => {
+    if (viewingReadOnlyReviewRef.current) return;
     setReview((prev) => {
       if (!prev || !prev.scope) return prev;
       return {
@@ -1507,6 +1867,7 @@ export default function App() {
   }, []);
 
   const handleToggleLeftOutScopeCheck = useCallback((itemId: string) => {
+    if (viewingReadOnlyReviewRef.current) return;
     setLastScopeCheck((prev) => {
       if (!prev) return prev;
       const set = new Set(prev.leftOutIds);
@@ -1517,6 +1878,7 @@ export default function App() {
   }, []);
 
   const handleDismissPendingFollowup = useCallback(() => {
+    if (viewingReadOnlyReviewRef.current) return;
     setPendingFollowup(null);
   }, []);
 
@@ -1607,6 +1969,7 @@ export default function App() {
     (targetRoute: AppRoute) => {
       const idMap: Record<AppRoute, string> = {
         tool: showWorkspaceShell ? 'workspace-verdict-heading' : '',
+        projects: 'projects-heading',
         organizers: 'organizers-heading',
         about: 'about-heading',
         contact: 'contact-heading',
@@ -1815,6 +2178,205 @@ export default function App() {
     [navigateRoute, route, showWorkspaceShell]
   );
 
+  const handleOpenProject = useCallback(
+    async (projectId: string) => {
+      await flushPendingWorkspaceSave();
+      await flushPendingIntakeSave();
+      resetTransientWorkspaceState();
+      setView('loading');
+      try {
+        const project = (await touchProjectOpened(projectId)) ?? (await getProject(projectId));
+        if (!project) {
+          setView('intake');
+          return;
+        }
+        const summaries = await listReviewSummaries(project.id);
+        const targetReview = project.currentReviewId
+          ? await getReview(project.currentReviewId)
+          : null;
+        if (targetReview) {
+          void loadWorkspaceView();
+        }
+        hydrateReviewRecord(project, summaries, targetReview);
+        savedToolScrollYRef.current = 0;
+        navigateRoute('tool', {
+          afterNavigate: () => {
+            window.scrollTo({ top: 0, behavior: 'auto' });
+            requestAnimationFrame(() => {
+              document
+                .getElementById(targetReview ? 'workspace-verdict-heading' : 'client-request-input')
+                ?.focus({ preventScroll: true });
+            });
+          },
+        });
+      } catch {
+        setView('intake');
+      }
+    },
+    [
+      flushPendingIntakeSave,
+      flushPendingWorkspaceSave,
+      hydrateReviewRecord,
+      navigateRoute,
+      resetTransientWorkspaceState,
+    ]
+  );
+
+  const handleProjectCreated = useCallback(
+    (project: ProjectRecord) => {
+      void flushPendingWorkspaceSave();
+      void flushPendingIntakeSave();
+      hydrateReviewRecord(project, [], null);
+      savedToolScrollYRef.current = 0;
+      navigateRoute('tool', {
+        afterNavigate: () => {
+          window.scrollTo({ top: 0, behavior: 'auto' });
+          requestAnimationFrame(() => {
+            document.getElementById('client-request-input')?.focus({ preventScroll: true });
+          });
+        },
+      });
+    },
+    [flushPendingIntakeSave, flushPendingWorkspaceSave, hydrateReviewRecord, navigateRoute]
+  );
+
+  const handleProjectMutated = useCallback((project: ProjectRecord) => {
+    setActiveProject((prev) => (prev && prev.id === project.id ? project : prev));
+  }, []);
+
+  const handleProjectDeleted = useCallback(
+    (projectId: string) => {
+      if (activeProjectIdRef.current !== projectId) return;
+      resetTransientWorkspaceState();
+      setActiveProject(null);
+      setActiveReviewId(null);
+      setProjectReviews([]);
+      setViewingReadOnlyReview(false);
+      setCreatingNewReview(false);
+      setActiveProjectFlag(false);
+      void setActiveProjectId(null);
+      setReview(null);
+      setText('');
+      setDraftSaved(false);
+      setView('intake');
+    },
+    [resetTransientWorkspaceState, setActiveProjectFlag]
+  );
+
+  const handleSelectReview = useCallback(
+    async (reviewId: string) => {
+      const currentProject = activeProject;
+      if (!currentProject || reviewId === activeReviewIdRef.current) return;
+      await flushPendingWorkspaceSave();
+      resetTransientWorkspaceState();
+      try {
+        const record = await getReview(reviewId);
+        if (!record || record.projectId !== currentProject.id) return;
+        const summaries = await listReviewSummaries(currentProject.id);
+        hydrateReviewRecord(currentProject, summaries, record);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } catch {
+        // Keep current view if read fails.
+      }
+    },
+    [activeProject, flushPendingWorkspaceSave, hydrateReviewRecord, resetTransientWorkspaceState]
+  );
+
+  const handleStartNewReview = useCallback(async () => {
+    if (!activeProject) return;
+    await flushPendingWorkspaceSave();
+    resetTransientWorkspaceState();
+    setCreatingNewReview(true);
+    setViewingReadOnlyReview(false);
+    setText('');
+    setView('intake');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    requestAnimationFrame(() => {
+      document.getElementById('client-request-input')?.focus({ preventScroll: true });
+    });
+  }, [activeProject, flushPendingWorkspaceSave, resetTransientWorkspaceState]);
+
+  const handleCancelNewReview = useCallback(async () => {
+    if (!activeProject?.currentReviewId) {
+      setCreatingNewReview(false);
+      return;
+    }
+    const record = await getReview(activeProject.currentReviewId);
+    const summaries = await listReviewSummaries(activeProject.id);
+    if (record) {
+      hydrateReviewRecord(activeProject, summaries, record);
+    } else {
+      setCreatingNewReview(false);
+    }
+  }, [activeProject, hydrateReviewRecord]);
+
+  const handleChangeProjectStatus = useCallback(
+    async (nextStatus: ProjectStatus) => {
+      if (!activeProject) return;
+      try {
+        const updated = await updateProject(activeProject.id, { status: nextStatus });
+        if (updated) {
+          setActiveProject(updated);
+          setAnnouncement(`Project status set to ${nextStatus.replace('_', ' ')}.`);
+        }
+      } catch {
+        // Non-fatal UI status update error.
+      }
+    },
+    [activeProject]
+  );
+
+  const handleExportActiveProject = useCallback(async () => {
+    if (!activeProject) return;
+    await flushPendingWorkspaceSave();
+    try {
+      const bundle = await exportProjectBundle(activeProject.id);
+      if (bundle) {
+        downloadProjectExport(bundle);
+        setAnnouncement(`Exported backup for ${activeProject.name}.`);
+      }
+    } catch {
+      setAnnouncement('Could not export project backup.');
+    }
+  }, [activeProject, flushPendingWorkspaceSave]);
+
+  const handleEditActiveProjectSubmit = useCallback(
+    async (input: CreateProjectInput) => {
+      if (!activeProject) return;
+      const updated = await updateProject(activeProject.id, input);
+      if (!updated) throw new Error('Project could not be found.');
+      setActiveProject(updated);
+      setEditProjectModalOpen(false);
+      setAnnouncement(`Updated project details for ${updated.name}.`);
+    },
+    [activeProject]
+  );
+
+  const handleBackToProjects = useCallback(() => {
+    void flushPendingWorkspaceSave();
+    void flushPendingIntakeSave();
+    handleNavigatePage('projects');
+  }, [flushPendingIntakeSave, flushPendingWorkspaceSave, handleNavigatePage]);
+
+  const projectContextBarNode = activeProject ? (
+    <Suspense fallback={null}>
+      <ProjectContextBar
+        project={activeProject}
+        reviewSummaries={projectReviews}
+        activeReviewId={activeReviewId}
+        viewingReadOnlyReview={viewingReadOnlyReview}
+        creatingNewReview={creatingNewReview}
+        onBackToProjects={handleBackToProjects}
+        onRenameProject={() => setEditProjectModalOpen(true)}
+        onChangeStatus={(status) => void handleChangeProjectStatus(status)}
+        onSelectReview={(id) => void handleSelectReview(id)}
+        onStartNewReview={() => void handleStartNewReview()}
+        onCancelNewReview={() => void handleCancelNewReview()}
+        onExportProject={() => void handleExportActiveProject()}
+      />
+    </Suspense>
+  ) : undefined;
+
   return (
     <div id="app-shell" className="min-h-screen flex flex-col bg-canvas text-ink">
       <div id="top" className="relative min-h-screen flex flex-col bg-canvas text-ink">
@@ -1855,7 +2417,19 @@ export default function App() {
               </div>
             }
           >
-            {route === 'organizers' ? (
+            {route === 'projects' ? (
+              <Projects
+                activeProjectId={activeProject?.id ?? null}
+                onOpenProject={(id) => void handleOpenProject(id)}
+                onProjectCreated={handleProjectCreated}
+                onProjectMutated={handleProjectMutated}
+                onProjectDeleted={handleProjectDeleted}
+                onNavigate={handleNavigatePage}
+                onOpenHowItDecides={handleOpenHowItDecides}
+                theme={theme}
+                onToggleTheme={handleToggleTheme}
+              />
+            ) : route === 'organizers' ? (
               <Organizers
                 onTryTool={handleTryToolFromOrganizers}
                 onNavigate={handleNavigatePage}
@@ -1911,6 +2485,7 @@ export default function App() {
                   isLoading={false}
                   error={error}
                   onRetry={handleRetrySubmit}
+                  projectHeaderSlot={projectContextBarNode}
                 />
                 <Suspense fallback={<div className="min-h-[1200px]" aria-hidden="true" />}>
                   <LandingSections
@@ -1924,6 +2499,7 @@ export default function App() {
             ) : (
               <Suspense fallback={<WorkspaceLoadingSkeleton />}>
                 <WorkspaceView
+                  key={activeReviewId ?? activeProject?.id ?? 'workspace'}
                   view={view === 'loading' ? 'loading' : 'workspace'}
                   text={text}
                   review={review}
@@ -1979,7 +2555,9 @@ export default function App() {
                   approvalUndo={approvalUndo}
                   onUndoApproval={handleUndoApproval}
                   briefTitle={briefTitle}
-                  onBriefTitleChange={setBriefTitle}
+                  onBriefTitleChange={(nextTitle) => {
+                    if (!viewingReadOnlyReviewRef.current) setBriefTitle(nextTitle);
+                  }}
                   briefOverrides={briefOverrides}
                   onEditBriefField={handleEditBriefField}
                   onResetBriefField={handleResetBriefField}
@@ -2005,6 +2583,8 @@ export default function App() {
                   onRemovePendingScopeItem={handleRemovePendingScopeItem}
                   onToggleLeftOutScopeCheck={handleToggleLeftOutScopeCheck}
                   draftSaved={draftSaved}
+                  projectContextBar={projectContextBarNode}
+                  readOnlyReview={viewingReadOnlyReview}
                   theme={theme}
                   onToggleTheme={handleToggleTheme}
                   onOpenHowItDecides={handleOpenHowItDecides}
@@ -2013,6 +2593,18 @@ export default function App() {
               </Suspense>
             )}
           </main>
+        )}
+
+        {editProjectModalOpen && activeProject && (
+          <Suspense fallback={null}>
+            <ProjectFormModal
+              open={editProjectModalOpen}
+              mode="edit"
+              initialProject={activeProject}
+              onClose={() => setEditProjectModalOpen(false)}
+              onSubmit={handleEditActiveProjectSubmit}
+            />
+          </Suspense>
         )}
 
         {howMounted && (

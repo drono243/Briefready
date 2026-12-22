@@ -180,9 +180,14 @@ const WORKING_FEATURES: Array<{ Icon: LucideIcon; title: string; detail: string 
     detail: `Lock confirmed points as versioned snapshots (up to ${MAX_SCOPE_VERSIONS}) and check new asks up to ${MAX_SCOPE_CHECK_CHARS.toLocaleString('en-US')} chars.`,
   },
   {
+    Icon: LayoutDashboard,
+    title: 'Multi-project management & history',
+    detail: 'Create multiple independent client projects, keep versioned review histories, reopen older reviews read-only, archive/restore, search, and export/import JSON backups in browser IndexedDB.',
+  },
+  {
     Icon: SunMoon,
-    title: 'Themes, keyboard, local drafts',
-    detail: `Light and dark modes, keyboard friendly controls, and validated browser drafts kept for 7 days (up to ${MAX_DRAFT_KB} KB).`,
+    title: 'Themes, keyboard, local storage',
+    detail: `Light and dark modes, keyboard friendly controls, and browser-local storage (IndexedDB projects + ${MAX_DRAFT_KB} KB intake draft fallback).`,
   },
 ];
 
@@ -232,8 +237,8 @@ const TECH_CHOICES: Array<{
   {
     Icon: Database,
     layer: 'Storage',
-    choice: 'No database',
-    reason: 'Nothing of the client is stored on a server to leak, and there is no sign-up wall.',
+    choice: 'Browser IndexedDB (no server database)',
+    reason: 'Multi-project records and versioned review histories stay locally in the browser with JSON export/import and no sign-up wall.',
   },
   {
     Icon: Eye,
@@ -294,8 +299,8 @@ const CHANGES_ALONG_THE_WAY: Array<{
   {
     topic: 'Beyond the Round 1 plan',
     before: 'Single pasted request reviewed once.',
-    now: 'Added follow-up replies with approval, conflict warnings, and scope lock with change check.',
-    why: 'Real client threads keep moving, so freelancers need to spot clashes early and check new asks against agreed scope.',
+    now: 'Added follow-up replies with approval, conflict warnings, scope lock with change check, and multi-project management with review history in IndexedDB.',
+    why: 'Real client threads keep moving, and freelancers juggle multiple projects that should never overwrite each other.',
   },
 ];
 
@@ -307,8 +312,8 @@ const COMING_NEXT: Array<{ Icon: LucideIcon; title: string; detail: string }> = 
   },
   {
     Icon: LayoutDashboard,
-    title: 'Dashboard of requests and clients',
-    detail: 'One place for all reviewed requests, clients, and scope versions.',
+    title: 'Cross-device cloud sync',
+    detail: 'Sync saved projects, clients, and versioned review histories across devices (currently stored locally in browser IndexedDB).',
   },
   {
     Icon: BarChart3,
@@ -1191,8 +1196,8 @@ export default function Organizers({
                     </p>
                     <p className="text-ink">
                       Uploaded PDF, DOCX, TXT, and MD files, file names, theme preference, brief
-                      edits, checklist ticks, and saved workspace drafts (localStorage, up to{' '}
-                      {MAX_DRAFT_KB} KB, 7 days).
+                      edits, checklist ticks, and saved projects/review histories (browser IndexedDB,
+                      plus legacy localStorage draft up to {MAX_DRAFT_KB} KB).
                     </p>
                   </div>
                 </div>
@@ -1215,7 +1220,8 @@ export default function Organizers({
                   <p className="text-[16px] leading-[26px] text-ink-2">
                     The Round 2 brief asks that a judge can open the link and use the core product
                     without help, and that every link opens without sign-in. So we left accounts out
-                    and kept drafts in the browser. Accounts are planned as optional.
+                    and kept projects, review history, and drafts locally in the browser (IndexedDB).
+                    Optional login, cloud sync, and cross-device history remain future possibilities.
                   </p>
                 </div>
               </Reveal>
@@ -1290,7 +1296,8 @@ export default function Organizers({
                     },
                     {
                       title: 'Saved only in this browser',
-                      detail: `Drafts live in localStorage (up to ${MAX_DRAFT_KB} KB, 7 days) and do not sync across devices.`,
+                      detail:
+                        'Projects and review histories live in IndexedDB (no automatic cross-device sync). Clearing browser storage removes them unless exported as JSON.',
                     },
                     {
                       title: 'The model can miss things',

@@ -62,10 +62,10 @@ export default function Privacy({
     >
       <InfoCallout title="Key summary">
         <ul className="list-disc pl-5 space-y-1">
-          <li>No account is required and BriefReady has no user database.</li>
+          <li>No account is required and BriefReady has no server-side user database.</li>
           <li>PDF, DOCX, TXT, and MD files are read locally in your browser; the file itself is never uploaded to our server.</li>
           <li>When you run a review, follow-up comparison, or scope check, the submitted text is sent through our server to Google&apos;s Gemini API.</li>
-          <li>Drafts are saved only in your browser&apos;s local storage (up to {MAX_DRAFT_KB} KB, expiring after 7 days).</li>
+          <li>Your projects and review history are stored locally in your browser (IndexedDB), do not sync across devices, and can be exported as JSON backups.</li>
         </ul>
       </InfoCallout>
 
@@ -149,31 +149,50 @@ export default function Privacy({
         </p>
       </InfoSection>
 
-      <InfoSection id="local-storage" title="5. Browser local storage">
+      <InfoSection id="local-storage" title="5. Browser storage (IndexedDB & localStorage)">
         <p>
-          To keep you from losing work on refresh, BriefReady stores limited data directly in your
-          browser&apos;s <code className="font-mono text-[13px] text-ink">localStorage</code>:
+          To keep multiple client projects separate without requiring an account or cloud database,
+          BriefReady stores your project records and versioned review histories locally in your
+          browser&apos;s <strong className="font-medium text-ink">IndexedDB</strong> and uses limited{' '}
+          <code className="font-mono text-[13px] text-ink">localStorage</code> entries for preferences
+          and unsubmitted text:
         </p>
         <ul className="list-disc pl-5 space-y-1.5">
           <li>
-            <code className="font-mono text-[13px] text-ink">briefready_draft_v1</code> — Your pasted
-            input draft before submitting (capped at {MAX_DRAFT_KB} KB, expires after 7 days, cleared
-            when you submit or start a new request).
+            <code className="font-mono text-[13px] text-ink">briefready_projects_db</code> (IndexedDB)
+            &mdash; Stores each project&apos;s metadata (<code className="font-mono text-[13px] text-ink">projects</code>{' '}
+            store) and each versioned review&apos;s request text, items, edits, checklist, questions,
+            follow-up replies, conflicts, and locked scope snapshots (<code className="font-mono text-[13px] text-ink">reviews</code>{' '}
+            store), plus a lightweight pointer to the currently open project and migration status.
           </li>
           <li>
-            <code className="font-mono text-[13px] text-ink">briefready_workspace_draft_v1</code> — Your
-            active review workspace, including request text, review items, edits, checklist, questions,
-            follow-up replies, conflicts, and locked scope snapshots (capped at {MAX_DRAFT_KB} KB,
-            expires after 7 days, validated with Zod on load).
+            <code className="font-mono text-[13px] text-ink">briefready_draft_v1</code> (localStorage)
+            &mdash; Your pasted input draft before starting a project (capped at {MAX_DRAFT_KB} KB,
+            expires after 7 days, cleared when you submit).
           </li>
           <li>
-            <code className="font-mono text-[13px] text-ink">briefready_theme_v1</code> — Your light
-            or dark theme preference.
+            <code className="font-mono text-[13px] text-ink">briefready_workspace_draft_v1</code> (legacy
+            localStorage) &mdash; If you used BriefReady before multi-project storage was added, your
+            existing workspace draft is safely migrated once into IndexedDB as{' '}
+            <strong className="font-medium text-ink">&ldquo;Imported Project&rdquo;</strong>. The
+            original key is not silently deleted so it remains available as a local recovery fallback.
+          </li>
+          <li>
+            <code className="font-mono text-[13px] text-ink">briefready_has_active_project_v1</code>{' '}
+            &amp; <code className="font-mono text-[13px] text-ink">briefready_legacy_migrated_flag_v1</code>{' '}
+            (localStorage) &mdash; Tiny boolean flags used to avoid loading storage work unnecessarily
+            on first visit or repeating legacy migration.
+          </li>
+          <li>
+            <code className="font-mono text-[13px] text-ink">briefready_theme_v1</code> (localStorage)
+            &mdash; Your light or dark theme preference.
           </li>
         </ul>
         <p>
-          These items stay on your device unless you choose to submit text for review, copy it, or
-          share it via your own messaging or email apps. Drafts do not sync across devices.
+          Your projects and review history are stored locally in this browser. They are not
+          automatically synchronized across devices and are not sent to our server unless you run a
+          review, follow-up comparison, or scope check. You can export any project to a JSON backup
+          file (and re-import it later) from <strong className="font-medium text-ink">My Projects</strong>.
         </p>
       </InfoSection>
 
@@ -223,11 +242,11 @@ export default function Privacy({
       <InfoSection id="retention-deletion" title="8. Data retention and deletion">
         <ul className="list-disc pl-5 space-y-1.5">
           <li>
-            <strong className="font-medium text-ink">Your browser drafts:</strong> Click{' '}
-            <strong className="font-medium text-ink">New request</strong> in the workspace to clear
-            the current workspace and intake drafts immediately. You can also clear all BriefReady
-            entries at any time through your browser&apos;s site data / storage settings. Unmodified
-            drafts automatically expire after 7 days.
+            <strong className="font-medium text-ink">Your browser projects &amp; drafts:</strong>{' '}
+            Open <strong className="font-medium text-ink">My Projects</strong> to archive or
+            permanently delete individual projects and their review histories (deletion requires
+            confirmation). Clearing browser site data also removes IndexedDB and localStorage
+            records on that device; export JSON backups first if you want to keep copies.
           </li>
           <li>
             <strong className="font-medium text-ink">BriefReady server:</strong> We do not maintain a

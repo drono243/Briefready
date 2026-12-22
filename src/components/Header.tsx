@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
-import { ArrowLeft, Award, Info } from 'lucide-react';
+import { ArrowLeft, Award, FolderOpen, Info } from 'lucide-react';
 import type { AppRoute } from '../lib/routeTransition.ts';
 import type { ThemeMode } from '../lib/theme.ts';
 import { isPlainLeftClick } from '../lib/siteConfig.ts';
@@ -628,23 +628,42 @@ export const Header = memo(function Header({
             </a>
 
             {onNavigateRoute && (
-              <a
-                href="/about"
-                aria-current={activeRoute === 'about' ? 'page' : undefined}
-                onClick={(e) => {
-                  if (!isPlainLeftClick(e)) return;
-                  e.preventDefault();
-                  closeMenu(false);
-                  onNavigateRoute('about', { sourceEl: e.currentTarget });
-                }}
-                className={`hidden lg:inline-flex items-center h-[36px] px-2.5 rounded-full text-[14px] whitespace-nowrap transition-colors duration-150 ${
-                  activeRoute === 'about'
-                    ? 'text-ink font-medium'
-                    : 'text-ink-2 hover:text-ink'
-                }`}
-              >
-                About
-              </a>
+              <>
+                <a
+                  href="/projects"
+                  aria-current={activeRoute === 'projects' ? 'page' : undefined}
+                  onClick={(e) => {
+                    if (!isPlainLeftClick(e)) return;
+                    e.preventDefault();
+                    closeMenu(false);
+                    onNavigateRoute('projects', { sourceEl: e.currentTarget });
+                  }}
+                  className={`hidden lg:inline-flex items-center h-[36px] px-2.5 rounded-full text-[14px] whitespace-nowrap transition-colors duration-150 ${
+                    activeRoute === 'projects'
+                      ? 'text-ink font-medium'
+                      : 'text-ink-2 hover:text-ink'
+                  }`}
+                >
+                  My Projects
+                </a>
+                <a
+                  href="/about"
+                  aria-current={activeRoute === 'about' ? 'page' : undefined}
+                  onClick={(e) => {
+                    if (!isPlainLeftClick(e)) return;
+                    e.preventDefault();
+                    closeMenu(false);
+                    onNavigateRoute('about', { sourceEl: e.currentTarget });
+                  }}
+                  className={`hidden lg:inline-flex items-center h-[36px] px-2.5 rounded-full text-[14px] whitespace-nowrap transition-colors duration-150 ${
+                    activeRoute === 'about'
+                      ? 'text-ink font-medium'
+                      : 'text-ink-2 hover:text-ink'
+                  }`}
+                >
+                  About
+                </a>
+              </>
             )}
 
             <button
@@ -814,28 +833,52 @@ export const Header = memo(function Header({
               )}
 
               {onNavigateRoute && (
-                <li
-                  className={`lg:hidden ${
-                    closing ? 'animate-nav-row-exit' : reduced ? '' : 'animate-nav-row-enter'
-                  }`}
-                >
-                  <a
-                    href="/about"
-                    aria-current={activeRoute === 'about' ? 'page' : undefined}
-                    onClick={(e) => {
-                      if (!isPlainLeftClick(e)) return;
-                      e.preventDefault();
-                      const el = e.currentTarget;
-                      closeMenu(false, () => onNavigateRoute('about', { sourceEl: el }));
-                    }}
-                    className={`nav-stack-row w-full h-[52px] rounded-[16px] capsule-surface px-4 flex items-center gap-3 text-[15px] font-medium cursor-pointer transition-[border-color] duration-150 ${
-                      activeRoute === 'about' ? 'border-ink text-ink' : 'text-ink hover:border-line-strong'
+                <>
+                  <li
+                    className={`lg:hidden ${
+                      closing ? 'animate-nav-row-exit' : reduced ? '' : 'animate-nav-row-enter'
                     }`}
                   >
-                    <Info size={16} strokeWidth={1.75} aria-hidden="true" className="text-ink-3 shrink-0" />
-                    <span>About</span>
-                  </a>
-                </li>
+                    <a
+                      href="/projects"
+                      aria-current={activeRoute === 'projects' ? 'page' : undefined}
+                      onClick={(e) => {
+                        if (!isPlainLeftClick(e)) return;
+                        e.preventDefault();
+                        const el = e.currentTarget;
+                        closeMenu(false, () => onNavigateRoute('projects', { sourceEl: el }));
+                      }}
+                      className={`nav-stack-row w-full h-[52px] rounded-[16px] capsule-surface px-4 flex items-center gap-3 text-[15px] font-medium cursor-pointer transition-[border-color] duration-150 ${
+                        activeRoute === 'projects' ? 'border-ink text-ink' : 'text-ink hover:border-line-strong'
+                      }`}
+                    >
+                      <FolderOpen size={16} strokeWidth={1.75} aria-hidden="true" className="text-ink-3 shrink-0" />
+                      <span>My Projects</span>
+                    </a>
+                  </li>
+                  <li
+                    className={`lg:hidden ${
+                      closing ? 'animate-nav-row-exit' : reduced ? '' : 'animate-nav-row-enter'
+                    }`}
+                  >
+                    <a
+                      href="/about"
+                      aria-current={activeRoute === 'about' ? 'page' : undefined}
+                      onClick={(e) => {
+                        if (!isPlainLeftClick(e)) return;
+                        e.preventDefault();
+                        const el = e.currentTarget;
+                        closeMenu(false, () => onNavigateRoute('about', { sourceEl: el }));
+                      }}
+                      className={`nav-stack-row w-full h-[52px] rounded-[16px] capsule-surface px-4 flex items-center gap-3 text-[15px] font-medium cursor-pointer transition-[border-color] duration-150 ${
+                        activeRoute === 'about' ? 'border-ink text-ink' : 'text-ink hover:border-line-strong'
+                      }`}
+                    >
+                      <Info size={16} strokeWidth={1.75} aria-hidden="true" className="text-ink-3 shrink-0" />
+                      <span>About</span>
+                    </a>
+                  </li>
+                </>
               )}
 
               {showNewRequest && (

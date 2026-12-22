@@ -539,7 +539,7 @@ const StoredScopeCheckItemSchema = z
   })
   .strip();
 
-const StoredLastScopeCheckSchema = z
+export const StoredLastScopeCheckSchema = z
   .object({
     newText: z.string().max(MAX_SCOPE_CHECK_CHARS),
     version: z.number().int().min(1).max(MAX_SCOPE_VERSIONS),
@@ -551,7 +551,7 @@ const StoredLastScopeCheckSchema = z
   })
   .strip();
 
-const StoredReviewResultSchema = z
+export const StoredReviewResultSchema = z
   .object({
     requestText: z.string().max(MAX_REQUEST_CHARS),
     items: z.array(StoredReviewItemSchema).max(MAX_MODEL_ITEMS + 100),
@@ -601,7 +601,7 @@ const StoredFollowupProposalSchema = z.discriminatedUnion('kind', [
     .strip(),
 ]);
 
-const StoredPendingFollowupSchema = z
+export const StoredPendingFollowupSchema = z
   .object({
     sourceId: z.string().min(1).max(40),
     sourceLabel: z.string().min(1).max(60),
@@ -613,7 +613,7 @@ const StoredPendingFollowupSchema = z
   })
   .strip();
 
-const StoredChecklistItemSchema = z
+export const StoredChecklistItemSchema = z
   .object({
     id: z.string().min(1).max(120),
     text: z.string().max(400),
@@ -625,7 +625,7 @@ const StoredChecklistItemSchema = z
   })
   .strip();
 
-const StoredAskQuestionStateSchema = z
+export const StoredAskQuestionStateSchema = z
   .object({
     id: z.string().min(1).max(120),
     text: z.string().max(400),

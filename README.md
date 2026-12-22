@@ -110,8 +110,9 @@ Every feature below is implemented in the current repository:
 - **Follow-up reply updates:** Paste up to 6 client replies (up to 6,000 characters each) via `POST /api/followup`. Proposed status updates and new items require explicit user approval before modifying the brief, with per-item change history.
 - **Scope lock & change check:** Lock Confirmed points into versioned snapshots (up to 5 versions) inside the **Scope** tab, build an agreement message for Chat or Email, and check new client requests (up to 6,000 characters) against the locked scope via `POST /api/scope-check`.
 - **Browser-local document extraction:** Read `.pdf` (up to 30 pages), `.docx`, `.txt`, and `.md` files up to **5 MB** entirely in the browser using `pdfjs-dist` (module worker) and `mammoth` (dedicated `src/workers/docxExtract.worker.ts` module worker with main-thread fallback). Raw files are never uploaded; only extracted text is sent for review.
-- **Browser-local draft persistence:** Drafts persist in `localStorage` with Zod validation, schema versioning (v1 to v4 migration), a **400 KB** size cap, and a **7-day** expiration window.
-- **Light & dark themes + supporting pages:** Semantic CSS tokens power both themes, with lazy-loaded `/organizers`, `/about`, `/contact`, `/privacy`, and `/terms` pages accessible from the navbar and footer.
+- **Multi-project management & review history:** Organize separate client projects on the `/projects` (**My Projects**) dashboard with create, rename/edit, archive/restore, delete (with confirmation), search, filter (**Active / Archived / All**), and sort (**Recently updated / Recently created**). Each new review inside a project appends a new version (`Review #N`) without overwriting prior reviews; older reviews can be reopened in read-only mode to inspect history.
+- **Browser-local persistence & backup export/import:** Projects and versioned review histories are stored locally in your browser's **IndexedDB** (`briefready_projects_db`) and are not automatically synced to any cloud account. Single projects and their full review history can be exported as versioned JSON backups (`schemaVersion: 1`) and re-imported with Zod validation and remapped IDs. Legacy `localStorage` workspace drafts (`briefready_workspace_draft_v1`) migrate non-destructively once into IndexedDB; unsubmitted intake drafts fall back to `localStorage` (up to **400 KB**, **7 days**).
+- **Light & dark themes + supporting pages:** Semantic CSS tokens power both themes, with lazy-loaded `/projects`, `/organizers`, `/about`, `/contact`, `/privacy`, and `/terms` pages accessible from the navbar and footer.
 
 ---
 
@@ -140,15 +141,15 @@ If Gemini is unreachable, times out after 25 seconds, or returns invalid JSON af
 
 ## Architecture
 
-BriefReady runs as a React + Vite single-page application paired with a stateless Express API deployed as a Vercel serverless function. It has **no database** and **no user authentication**.
+BriefReady runs as a React + Vite single-page application paired with a stateless Express API deployed as a Vercel serverless function. It has **no server database** and **no user authentication**.
 
 ```mermaid
 flowchart TB
     subgraph Browser["Browser (Client)"]
-        UI["React 19 + TypeScript UI<br/>(Intake, Paper, Notes, Brief, Ask, Scope)"]
+        UI["React 19 + TypeScript UI<br/>(Intake, Projects, Paper, Notes, Brief, Ask, Scope)"]
         Extract["Local File Extractor<br/>(pdfjs-dist worker + mammoth)"]
         Builders["Client Builders<br/>(briefBuilder, askBuilder, scopeBuilder)"]
-        LS[("localStorage<br/>(validated drafts, <= 400 KB, 7 days)")]
+        IDB[("IndexedDB + localStorage<br/>(projects, review history, JSON export/import,<br/>intake draft <= 400 KB, theme)")]
     end
 
     subgraph Server["Express API (server/app.ts / Vercel api/index.ts)"]
@@ -162,7 +163,7 @@ flowchart TB
 
     Extract -- "Extracted plain text only" --> UI
     UI <--> Builders
-    UI <--> LS
+    UI <--> IDB
     UI -- "POST JSON (same-origin)" --> MW
     MW --> Routes
     Routes --> GeminiWrap
@@ -223,16 +224,19 @@ briefready/
 ├── src/
 │   ├── components/               # Workspace & shared UI (AnnotatedPaper, NotesRail, BriefPanel,
 │   │                             #   AskPanel, ScopePanel, ConflictCard, ReplyComposer,
-│   │                             #   SuggestedChangesCard, OrganizersSpeedSection, UploadModal, Header, Footer, etc.)
+│   │                             #   SuggestedChangesCard, DropdownMenu, ProjectContextBar,
+│   │                             #   ProjectModal, OrganizersSpeedSection, UploadModal, Header, Footer, etc.)
 │   ├── landing/                  # Home page storytelling sections, GSAP setup & example JSONs
 │   ├── lib/                      # Client logic & shared schemas (apiError, askBuilder, briefBuilder,
 │   │                             #   conflicts, docxZip, fileExtract, followup, limits, notesFilter,
-│   │                             #   routeTransition, schemas, scopeBuilder, scroll, siteConfig, theme,
-│   │                             #   topics, workspaceDraft, workspaceState)
-│   ├── pages/                    # Lazy-loaded pages (Organizers, About, Contact, Privacy, Terms, NotFound)
+│   │                             #   projectSchemas, projectStore, projectUtils, routeTransition,
+│   │                             #   schemas, scopeBuilder, scroll, siteConfig, theme, topics,
+│   │                             #   workspaceDraft, workspaceState)
+│   ├── pages/                    # Lazy-loaded pages (Projects, Organizers, About, Contact, Privacy, Terms, NotFound)
 │   ├── workers/
 │   │   └── docxExtract.worker.ts # Web Worker for DOCX extraction via mammoth
 │   ├── types/
+│   │   ├── project.ts            # Project, review history & JSON export bundle types
 │   │   └── review.ts             # Shared TypeScript interfaces, limits & sample requests
 │   ├── App.tsx                   # Root state, workspace coordination & History API routing
 │   ├── index.css                 # Tailwind v4 imports, semantic light/dark tokens & transitions
@@ -408,7 +412,7 @@ Full operator details are documented in [SECURITY.md](SECURITY.md). Summary of c
 
 - **API key isolation:** `GEMINI_API_KEY` is read strictly on the server from `process.env`. Production source maps are disabled (`sourcemap: false`), and no secrets are sent to the browser.
 - **No accounts, no server database:** There is no login system and no server-side database persisting client requests, file names, or generated briefs.
-- **Browser-local files & drafts:** Uploaded documents are parsed locally in the browser (`pdfjs-dist` runs in a dedicated worker with `isEvalSupported: false`, `enableXfa: false`, `disableFontFace: true`; DOCX archives are inspected for `word/document.xml` and a `50 MB` uncompressed cap). Saved drafts live in `localStorage` (`<= 400 KB`, `7` days, Zod-validated on load).
+- **Browser-local files, projects & backups:** Uploaded documents are parsed locally in the browser (`pdfjs-dist` runs in a dedicated worker with `isEvalSupported: false`, `enableXfa: false`, `disableFontFace: true`; DOCX archives are inspected for `word/document.xml` and a `50 MB` uncompressed cap). Projects and review histories are stored locally in browser **IndexedDB** (`briefready_projects_db`) with no automatic cloud sync, can be exported/imported as Zod-validated JSON backups (IDs are remapped on import), and unsubmitted intake drafts use `localStorage` (`<= 400 KB`, `7` days, Zod-validated on load).
 - **Prompt-injection mitigations:** Each model call wraps untrusted client text inside a random per-call delimiter (`UNTRUSTED_<24-hex>`), runs with `store: false`, no tools, and no URL access, and validates all model JSON output with strict Zod schemas.
 - **Origin, size, and rate limits:** Foreign `Origin` headers receive `403` (no wildcard CORS). JSON bodies are capped (`64 KB` on `/api/review` and `/api/scope-check`, `128 KB` on `/api/followup`). In-memory sliding windows enforce **12 req/min**, **60 req/hr**, **2 concurrent per IP**, and `DAILY_REVIEW_CAP` (default `1,500`/UTC day) per server instance.
 - **Privacy-safe logging & safe rendering:** Logs record only `requestId`, `route`, `status`, `durationMs`, `inputLength`, truncated SHA-256 `ipHash`, and `errorClass`. User and model text render exclusively via React text nodes (enforced by `scripts/security-check.mjs`).
@@ -434,11 +438,12 @@ End-to-end workflows (samples, file parsing, review workspace, follow-up compari
 
 ### Already implemented beyond the initial single-request flow
 
-The current codebase already ships three workflow extensions beyond the original single-request brief review:
+The current codebase already ships four workflow extensions beyond the original single-request brief review:
 
 - **Client Reply Updates** (`POST /api/followup`, `ReplyComposer`, `SuggestedChangesCard`): Compare client replies against existing items and approve changes individually.
 - **Conflict Warnings** (`src/lib/conflicts.ts`, `ConflictCard`): Detect contradictory scope, value, and exclusion statements with quotes for both sides.
 - **Scope Lock & Change Check** (`POST /api/scope-check`, `ScopePanel`): Lock Confirmed points into versioned snapshots and check new client asks against them.
+- **Multi-Project Management & Review History** (`/projects`, `src/lib/projectStore.ts`, `ProjectContextBar`): Create and manage independent client projects in browser IndexedDB, append versioned reviews, reopen older snapshots read-only, and export/import JSON backups.
 
 ### Planned improvements
 
@@ -448,8 +453,7 @@ The following areas are **planned** and not yet implemented:
 2. **Broader conflict detection:** More comprehensive rule coverage and better conflict pairing across edited notes and follow-up replies.
 3. **Improved Evidence Verification:** Stronger handling of paraphrased and partially supported statements alongside more robust automated regression testing (unit and end-to-end).
 4. **Additional planned features:**
-   - Optional user accounts (email or phone OTP) and cross-device synchronization
-   - Dashboard of reviewed requests, clients, and scope versions
+   - Optional login / user accounts (email or phone OTP), cloud synchronization, and cross-device history
    - OCR for scanned PDFs and photos, plus speech-to-text for voice notes
    - Regional language support (Hindi, Gujarati, and others)
    - Client approval links

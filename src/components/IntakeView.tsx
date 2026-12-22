@@ -24,6 +24,7 @@ interface IntakeViewProps {
   isLoading: boolean;
   error: { message: string; canRetry?: boolean } | null;
   onRetry: () => void;
+  projectHeaderSlot?: React.ReactNode;
 }
 
 export const IntakeView = memo(function IntakeView({
@@ -33,6 +34,7 @@ export const IntakeView = memo(function IntakeView({
   isLoading,
   error,
   onRetry,
+  projectHeaderSlot,
 }: IntakeViewProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const uploadButtonRef = useRef<HTMLButtonElement>(null);
@@ -167,6 +169,8 @@ export const IntakeView = memo(function IntakeView({
       <div aria-live="polite" aria-atomic="true" className="sr-only">
         {fileAnnouncement}
       </div>
+
+      {projectHeaderSlot && <div className="mb-6">{projectHeaderSlot}</div>}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-6 items-start">
         {/* Left 5 columns: Two-tone light-weight display headline + Example bento tile */}

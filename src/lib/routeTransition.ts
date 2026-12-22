@@ -2,6 +2,7 @@ import { flushSync } from 'react-dom';
 
 export type AppRoute =
   | 'tool'
+  | 'projects'
   | 'organizers'
   | 'about'
   | 'contact'
@@ -11,6 +12,7 @@ export type AppRoute =
 
 export const ROUTE_PATHS: Record<Exclude<AppRoute, 'not-found'>, string> = {
   tool: '/',
+  projects: '/projects',
   organizers: '/organizers',
   about: '/about',
   contact: '/contact',
@@ -23,6 +25,11 @@ const ROUTE_META: Record<AppRoute, { title: string; description: string }> = {
     title: 'BriefReady - Read the request before you reply',
     description:
       "Review a client request before replying. Sorts every point into Confirmed, Unclear, or Missing using only the client's exact words.",
+  },
+  projects: {
+    title: 'My Projects - BriefReady',
+    description:
+      'Manage your client projects, review history, and local browser backups in BriefReady.',
   },
   organizers: {
     title: 'For organizers - BriefReady',
@@ -42,7 +49,7 @@ const ROUTE_META: Record<AppRoute, { title: string; description: string }> = {
   privacy: {
     title: 'Privacy Policy - BriefReady',
     description:
-      'How BriefReady handles pasted text, browser-parsed files, Gemini API processing, local browser drafts, logs, and cookies.',
+      'How BriefReady handles pasted text, browser-parsed files, Gemini API processing, local browser storage, logs, and cookies.',
   },
   terms: {
     title: 'Terms of Service - BriefReady',
@@ -60,6 +67,8 @@ export function getRouteFromPathname(pathname: string): AppRoute {
   switch (normalized) {
     case '/':
       return 'tool';
+    case '/projects':
+      return 'projects';
     case '/organizers':
       return 'organizers';
     case '/about':

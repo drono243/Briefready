@@ -60,6 +60,15 @@ export const Footer = memo(function Footer({
               <ul className="space-y-2 list-none p-0 m-0 text-[14px] leading-[20px]">
                 <li>
                   <a
+                    href="/projects"
+                    onClick={(e) => handleRouteLink(e, 'projects')}
+                    className="text-ink-2 hover:text-ink transition-colors duration-150"
+                  >
+                    My Projects
+                  </a>
+                </li>
+                <li>
+                  <a
                     href="/#how-it-works"
                     onClick={(e) => handleRouteLink(e, 'tool', 'how-it-works')}
                     className="text-ink-2 hover:text-ink transition-colors duration-150"
