@@ -47,9 +47,11 @@ const FALLBACK_REVIEW_MODELS = [
   'gemini-helium',
 ] as const;
 
-const VALID_GEMINI_MODEL_PATTERN = /^gemini-[a-z0-9][a-z0-9.-]{1,60}$/i;
+const VALID_GEMINI_MODEL_PATTERN = /^gemini-[a-z0-9][a-z0-9._-]{1,60}$/i;
+const PLACEHOLDER_MODEL_VALUES = new Set(['', 'null', 'undefined', 'my_gemini_model']);
 
 let lastResolvedModel: string | null = null;
+let invalidModelEnvWarned = false;
 
 export class DelimiterCollisionError extends Error {
   constructor() {
@@ -58,9 +60,25 @@ export class DelimiterCollisionError extends Error {
   }
 }
 
+export function normalizeConfiguredModel(raw: string | undefined): string | null {
+  if (!raw) return null;
+  let value = raw.trim();
+  if (
+    (value.startsWith('"') && value.endsWith('"')) ||
+    (value.startsWith("'") && value.endsWith("'"))
+  ) {
+    value = value.slice(1, -1).trim();
+  }
+  value = value.replace(/^models\//i, '').trim();
+  if (PLACEHOLDER_MODEL_VALUES.has(value.toLowerCase())) {
+    return null;
+  }
+  return value;
+}
+
 export function getCandidateReviewModels(): string[] {
   const candidates: string[] = [];
-  const configured = process.env.GEMINI_MODEL?.trim();
+  const configured = normalizeConfiguredModel(process.env.GEMINI_MODEL);
   if (configured && VALID_GEMINI_MODEL_PATTERN.test(configured)) {
     candidates.push(configured);
   }
@@ -331,9 +349,10 @@ export async function runReviewPipelineWithRaw(requestText: string): Promise<{
     };
   }
 
-  const configured = process.env.GEMINI_MODEL?.trim();
-  if (configured && !VALID_GEMINI_MODEL_PATTERN.test(configured)) {
-    console.error(JSON.stringify({ event: 'invalid_model_env', errorClass: 'ValidationError' }));
+  const configured = normalizeConfiguredModel(process.env.GEMINI_MODEL);
+  if (configured && !VALID_GEMINI_MODEL_PATTERN.test(configured) && !invalidModelEnvWarned) {
+    invalidModelEnvWarned = true;
+    console.warn(JSON.stringify({ event: 'ignored_invalid_model_env' }));
   }
 
   const candidates = getCandidateReviewModels();

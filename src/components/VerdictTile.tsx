@@ -1,10 +1,13 @@
 import { memo } from 'react';
 import type { VerdictSummary } from '../lib/topics.ts';
+import { AlertCircleIcon } from './ProofMarks.tsx';
+import { StatusIcon } from './StatusChip.tsx';
 
 interface VerdictTileProps {
   verdict: VerdictSummary;
   activeFilterMode: 'none' | 'blockers' | 'vague' | 'topic';
   partial: boolean;
+  partialReason?: string;
   isRerunning?: boolean;
   questionCount?: number;
   latestReplyLabel?: string | null;
@@ -17,6 +20,7 @@ export const VerdictTile = memo(function VerdictTile({
   verdict,
   activeFilterMode,
   partial,
+  partialReason,
   isRerunning = false,
   questionCount = 0,
   latestReplyLabel = null,
@@ -28,13 +32,52 @@ export const VerdictTile = memo(function VerdictTile({
   const questionLabel =
     questionCount === 1 ? 'Review 1 question' : `Review ${questionCount} questions`;
 
+  const statusTone =
+    verdict.blockerCount === 0 && verdict.conflictCount === 0
+      ? 'confirmed'
+      : verdict.blockerCount <= 2
+        ? 'unclear'
+        : 'missing';
+
+  const fallbackReason =
+    partialReason?.trim() ||
+    'The AI review service did not reply, so this review relies on built-in wording rules only.';
+
   return (
     <section
       aria-label="Quote readiness verdict"
-      className="card-surface rounded-[24px] p-6 sm:p-8"
+      className={`card-surface rounded-[24px] p-6 sm:p-8 ${
+        partial ? 'border-unclear-border' : ''
+      }`}
     >
       <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-6">
-        <div className="min-w-0 max-w-[700px]">
+        <div className="min-w-0 max-w-[760px]">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 mb-2.5 text-[13px] leading-[18px]">
+            <span className="inline-flex items-center gap-1.5 font-medium text-ink-2">
+              <StatusIcon status={statusTone} size={15} />
+              <span>Quote readiness</span>
+            </span>
+            {partial && (
+              <>
+                <span aria-hidden="true" className="text-ink-3">
+                  &middot;
+                </span>
+                <span className="inline-flex items-center gap-1.5 font-medium text-unclear">
+                  <AlertCircleIcon size={14} className="text-unclear" />
+                  <span>Backup rules only</span>
+                </span>
+              </>
+            )}
+            {latestReplyLabel && (
+              <>
+                <span aria-hidden="true" className="text-ink-3">
+                  &middot;
+                </span>
+                <span className="text-ink-3">Updated with {latestReplyLabel}</span>
+              </>
+            )}
+          </div>
+
           <h1
             tabIndex={-1}
             id="workspace-verdict-heading"
@@ -45,10 +88,39 @@ export const VerdictTile = memo(function VerdictTile({
           <p className="mt-2.5 text-[16px] leading-[24px] text-ink-2">
             {verdict.support}
           </p>
-          <p className="mt-3 text-[13px] leading-[20px] text-ink-3">
-            {verdict.statsLine}
-            {latestReplyLabel ? ` \u00B7 Updated with ${latestReplyLabel}` : ''}
-          </p>
+
+          <dl className="mt-5 pt-4 border-t border-line flex flex-wrap items-center gap-x-6 gap-y-2.5 text-[13px] leading-[18px]">
+            <div className="inline-flex items-center gap-2">
+              <StatusIcon status="confirmed" size={14} />
+              <dt className="text-ink-2">Settled</dt>
+              <dd className="font-mono tabular-nums font-medium text-ink">
+                {verdict.settledCount} of 12
+              </dd>
+            </div>
+            <div className="inline-flex items-center gap-2">
+              <StatusIcon status="unclear" size={14} />
+              <dt className="text-ink-2">Vague</dt>
+              <dd className="font-mono tabular-nums font-medium text-ink">
+                {verdict.vagueCount}
+              </dd>
+            </div>
+            <div className="inline-flex items-center gap-2">
+              <StatusIcon status="missing" size={14} />
+              <dt className="text-ink-2">Not mentioned</dt>
+              <dd className="font-mono tabular-nums font-medium text-ink">
+                {verdict.missingCount}
+              </dd>
+            </div>
+            {verdict.conflictCount > 0 && (
+              <div className="inline-flex items-center gap-2">
+                <StatusIcon status="conflict" size={14} />
+                <dt className="text-ink-2">Conflicts</dt>
+                <dd className="font-mono tabular-nums font-medium text-conflict">
+                  {verdict.conflictCount}
+                </dd>
+              </div>
+            )}
+          </dl>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -75,21 +147,31 @@ export const VerdictTile = memo(function VerdictTile({
       {partial && (
         <div
           role="status"
-          className="mt-5 pt-4 border-t border-line flex flex-wrap items-center justify-between gap-3"
+          aria-live="polite"
+          className="mt-5 rounded-[16px] border border-unclear-border bg-unclear-bg px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
         >
-          <p className="text-[13px] leading-[20px] text-ink-2">
-            Used backup rules because the review service did not reply. Missing points and vague words are still flagged.
-          </p>
+          <div className="flex items-start gap-2.5 min-w-0">
+            <AlertCircleIcon size={18} className="text-unclear mt-0.5 shrink-0" />
+            <div className="space-y-0.5 min-w-0">
+              <p className="text-[14px] leading-[20px] font-medium text-ink">
+                AI review did not run &mdash; showing deterministic backup rules
+              </p>
+              <p className="text-[13px] leading-[19px] text-ink-2">
+                {fallbackReason} Subtle phrasing, implied scope, or paraphrased requirements were not AI-analyzed.
+              </p>
+            </div>
+          </div>
           <button
             type="button"
             onClick={onRunAgain}
             disabled={isRerunning}
-            className="min-h-[44px] px-4 rounded-full border border-line-strong bg-transparent text-ink text-[14px] font-medium whitespace-nowrap cursor-pointer transition-colors duration-200 hover:bg-surface-sunk disabled:opacity-50"
+            className="min-h-[44px] px-5 rounded-full border border-line-strong bg-surface-raised text-ink text-[14px] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-200 hover:bg-surface disabled:opacity-50"
           >
-            {isRerunning ? 'Running...' : 'Run again'}
+            {isRerunning ? 'Retrying AI review...' : 'Retry AI review'}
           </button>
         </div>
       )}
     </section>
   );
 });
+

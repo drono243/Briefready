@@ -115,16 +115,24 @@ function WorkspaceLoadingSkeleton() {
     <section className="w-full max-w-[1280px] mx-auto px-4 sm:px-8 lg:px-12 pt-6 sm:pt-8 pb-12">
       <div className="flex flex-col gap-6 lg:gap-8">
         <div className="card-surface rounded-[24px] p-6 sm:p-8 space-y-3">
+          <div className="h-4 w-32 rounded-full bg-surface-sunk animate-skeleton" />
           <div className="h-9 w-64 rounded-full bg-surface-sunk animate-skeleton" />
           <div className="h-5 w-[72%] max-w-[540px] rounded-full bg-surface-sunk animate-skeleton" />
           <div className="h-4 w-56 rounded-full bg-surface-sunk animate-skeleton" />
         </div>
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
-          <div className="lg:col-span-7 card-surface rounded-[24px] p-6 sm:p-8 space-y-4">
-            <div className="h-5 w-36 rounded-full bg-surface-sunk animate-skeleton" />
-            <div className="h-4 w-[92%] rounded-full bg-surface-sunk animate-skeleton" />
-            <div className="h-4 w-[84%] rounded-full bg-surface-sunk animate-skeleton" />
-            <div className="h-4 w-[62%] rounded-full bg-surface-sunk animate-skeleton" />
+          <div className="lg:col-span-7 space-y-6">
+            <div className="card-surface rounded-[24px] p-6 sm:p-8 space-y-4">
+              <div className="h-5 w-36 rounded-full bg-surface-sunk animate-skeleton" />
+              <div className="h-4 w-[92%] rounded-full bg-surface-sunk animate-skeleton" />
+              <div className="h-4 w-[84%] rounded-full bg-surface-sunk animate-skeleton" />
+              <div className="h-4 w-[62%] rounded-full bg-surface-sunk animate-skeleton" />
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
+              {Array.from({ length: 12 }).map((_, i) => (
+                <div key={i} className="h-[86px] rounded-[16px] card-surface animate-skeleton" />
+              ))}
+            </div>
           </div>
           <div className="lg:col-span-5 card-surface rounded-[24px] p-6 space-y-4">
             <div className="h-11 w-full rounded-full bg-surface-sunk animate-skeleton" />

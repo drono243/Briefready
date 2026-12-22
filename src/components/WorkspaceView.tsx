@@ -310,14 +310,15 @@ const WorkspaceView = memo(function WorkspaceView({
     <>
       <section className="w-full max-w-[1280px] mx-auto px-4 sm:px-8 lg:px-12 pt-6 sm:pt-8 pb-12">
         {/*
-          Mobile order: Verdict (1) -> Paper (2) -> Decisions 2-col (3) -> Notes (4)
-          Desktop order: Row 1 Verdict, Row 2 [Paper sticky 7 cols | Notes 5 cols] inside its own grid box, Row 3 Decisions 4x3
+          Mobile order: Verdict -> Paper -> Decisions -> Notes
+          Desktop order: Row 1 Verdict, Row 2 [Paper + Decisions 7 cols | Notes 5 cols]
         */}
         <div className="flex flex-col gap-6 lg:gap-8">
-          {/* Row 1: Full-width Verdict bento tile */}
-          <div className="order-1">
+          {/* Row 1: Full-width Verdict summary tile */}
+          <div>
             {view === 'loading' ? (
               <div className="card-surface rounded-[24px] p-6 sm:p-8 space-y-3">
+                <div className="h-4 w-32 rounded-full bg-surface-sunk animate-skeleton" />
                 <div className="h-9 w-64 rounded-full bg-surface-sunk animate-skeleton" />
                 <div className="h-5 w-[72%] max-w-[540px] rounded-full bg-surface-sunk animate-skeleton" />
                 <div className="h-4 w-56 rounded-full bg-surface-sunk animate-skeleton" />
@@ -337,6 +338,7 @@ const WorkspaceView = memo(function WorkspaceView({
                           : 'topic'
                   }
                   partial={review.partial}
+                  partialReason={review.partialReason}
                   isRerunning={isRerunning}
                   questionCount={openQuestionCount}
                   latestReplyLabel={latestReplyLabel}
@@ -348,10 +350,10 @@ const WorkspaceView = memo(function WorkspaceView({
             )}
           </div>
 
-          {/* Row 2 on desktop: real grid container scopes lg:sticky Paper strictly to this row */}
-          <div className="contents lg:grid lg:grid-cols-12 lg:gap-8 lg:items-start lg:order-2">
-            {/* Paper: Mobile #2, Desktop Row 2 left 7 cols (sticky within Row 2 only) */}
-            <div className="order-2 lg:order-none lg:col-span-7 lg:sticky lg:top-[88px] min-w-0 space-y-4">
+          {/* Row 2: Two-column balanced workspace on desktop; stacked Verdict -> Paper -> Decisions -> Notes on mobile */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 lg:items-start">
+            {/* Main left column: Original request (+ reply composer) and 12 project decisions */}
+            <div className="lg:col-span-7 min-w-0 space-y-6">
               <AnnotatedPaper
                 requestText={review ? review.requestText : text}
                 sources={review ? reviewSources : undefined}
@@ -396,12 +398,31 @@ const WorkspaceView = memo(function WorkspaceView({
                   </Suspense>
                 </div>
               )}
+
+              <div className="min-w-0">
+                {view === 'loading' ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
+                    {Array.from({ length: 12 }).map((_, i) => (
+                      <div
+                        key={i}
+                        className="h-[86px] rounded-[16px] card-surface animate-skeleton"
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <DecisionsGrid
+                    decisions={decisions}
+                    activeTopic={filter.kind === 'topic' ? filter.topic : null}
+                    onSelectTopic={onSelectTopic}
+                  />
+                )}
+              </div>
             </div>
 
-            {/* Notes rail: Mobile #4, Desktop Row 2 right 5 cols */}
+            {/* Right review rail: Notes, Brief, Ask, Scope */}
             <div
               ref={notesAnchorRef}
-              className="order-4 lg:order-none lg:col-span-5 min-w-0"
+              className="lg:col-span-5 min-w-0"
             >
               {view === 'loading' ? (
                 <aside aria-label="Loading review notes" className="card-surface rounded-[24px] p-6 space-y-4">
@@ -478,26 +499,6 @@ const WorkspaceView = memo(function WorkspaceView({
                 )
               )}
             </div>
-          </div>
-
-          {/* Decisions 12-tile bento grid: Mobile #3, Desktop Row 3 full width */}
-          <div className="order-3 lg:order-3 min-w-0">
-            {view === 'loading' ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-                {Array.from({ length: 12 }).map((_, i) => (
-                  <div
-                    key={i}
-                    className="h-[84px] rounded-[16px] card-surface animate-skeleton"
-                  />
-                ))}
-              </div>
-            ) : (
-              <DecisionsGrid
-                decisions={decisions}
-                activeTopic={filter.kind === 'topic' ? filter.topic : null}
-                onSelectTopic={onSelectTopic}
-              />
-            )}
           </div>
         </div>
       </section>

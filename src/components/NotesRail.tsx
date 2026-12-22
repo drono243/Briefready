@@ -12,7 +12,11 @@ import type {
   ScopeCheckItem,
 } from '../types/review.ts';
 import type { BriefFieldKey, BriefOverrides, ChecklistItem } from '../lib/briefBuilder.ts';
-import type { AskQuestionState, MessageFormat } from '../lib/askBuilder.ts';
+import {
+  isQuestionResolved,
+  type AskQuestionState,
+  type MessageFormat,
+} from '../lib/askBuilder.ts';
 import { getJumpLabel, getSourceLabel } from '../lib/followup.ts';
 import { getItemScopeBadge, getLatestScopeVersion } from '../lib/scopeBuilder.ts';
 import {
@@ -166,18 +170,19 @@ const NoteRow = memo(function NoteRow({
       onMouseEnter={() => onFocusItem(item.id)}
       onMouseLeave={() => onFocusItem(null)}
       onClick={() => onSelectNote(item.id)}
-      className={`group rounded-[18px] p-4 transition-colors duration-150 animate-row-enter ${
+      className={`group rounded-[18px] p-4 transition-colors duration-150 animate-row-enter cursor-pointer ${
         item.status === 'missing'
           ? 'border border-dashed bg-surface-raised'
           : 'border bg-surface-raised'
       } ${
-        isSelected || isHovered
-          ? 'border-ink'
-          : item.status === 'missing'
-            ? 'border-line-strong'
-            : 'border-line'
+        isSelected
+          ? 'border-ink ring-1 ring-ink'
+          : isHovered
+            ? 'border-ink'
+            : item.status === 'missing'
+              ? 'border-line-strong hover:border-ink-3'
+              : 'border-line hover:border-line-strong'
       }`}
-      style={isSelected ? { borderColor: 'var(--text)' } : undefined}
     >
       <div className="flex items-start gap-3">
         <ProofMarkIcon
@@ -257,7 +262,7 @@ const NoteRow = memo(function NoteRow({
           </div>
 
           {item.quote && item.status !== 'missing' && (
-            <blockquote className="pl-3 border-l-2 border-line-strong text-[14px] leading-[21px] text-ink-2">
+            <blockquote className="pl-3 border-l border-line-strong text-[14px] leading-[21px] text-ink-2">
               &ldquo;{item.quote}&rdquo;
             </blockquote>
           )}
@@ -287,12 +292,12 @@ const NoteRow = memo(function NoteRow({
                 </button>
               )}
               {scopeBadge === 'in-scope' && latestScopeVersionNumber !== null && (
-                <span className="px-2 py-0.5 rounded-full border border-line bg-surface-sunk text-[12px] leading-[16px] text-ink-2">
+                <span className="text-[12px] leading-[18px] font-medium text-confirmed tabular-nums">
                   In scope v{latestScopeVersionNumber}
                 </span>
               )}
               {scopeBadge === 'changed' && (
-                <span className="px-2 py-0.5 rounded-full border border-line-strong bg-surface-sunk text-[12px] leading-[16px] font-medium text-ink">
+                <span className="text-[12px] leading-[18px] font-medium text-unclear">
                   Changed since lock
                 </span>
               )}
@@ -476,63 +481,116 @@ export const NotesRail = memo(function NotesRail({
   }, []);
 
   const latestScopeVersion = useMemo(() => getLatestScopeVersion(scope), [scope]);
+  const openQuestionCount = useMemo(
+    () => askQuestions.filter((q) => !isQuestionResolved(q, items)).length,
+    [askQuestions, items]
+  );
 
-  const tabs: Array<{ id: RailTab; label: string }> = [
-    { id: 'notes', label: 'Notes' },
+  const tabRefs = useRef<Partial<Record<RailTab, HTMLButtonElement | null>>>({});
+
+  const tabs: Array<{ id: RailTab; label: string; count?: string }> = [
+    {
+      id: 'notes',
+      label: 'Notes',
+      count: String(filteredItems.length + (filter.kind === 'all' ? openConflicts.length : 0)),
+    },
     { id: 'brief', label: 'Brief' },
-    { id: 'ask', label: 'Ask' },
-    { id: 'scope', label: 'Scope' },
+    {
+      id: 'ask',
+      label: 'Ask',
+      count: openQuestionCount > 0 ? String(openQuestionCount) : undefined,
+    },
+    {
+      id: 'scope',
+      label: 'Scope',
+      count: latestScopeVersion ? `v${latestScopeVersion.version}` : undefined,
+    },
   ];
+
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+    let nextIndex: number | null = null;
+    if (e.key === 'ArrowRight') nextIndex = (currentIndex + 1) % tabs.length;
+    else if (e.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') nextIndex = 0;
+    else if (e.key === 'End') nextIndex = tabs.length - 1;
+    if (nextIndex === null) return;
+    e.preventDefault();
+    const targetTab = tabs[nextIndex].id;
+    onRailTabChange(targetTab);
+    requestAnimationFrame(() => tabRefs.current[targetTab]?.focus());
+  };
 
   return (
     <aside
       aria-label="Review workspace rail"
-      className="card-surface rounded-[24px] p-6 min-w-0 space-y-5"
+      className="card-surface rounded-[24px] p-5 sm:p-6 min-w-0 space-y-5"
     >
       {/* Real 4-tab switcher */}
       <div
         role="tablist"
         aria-label="Workspace views"
-        className="flex items-center gap-1 p-1 rounded-full border border-line bg-surface-sunk w-full"
+        className="grid grid-cols-4 gap-1 p-1 rounded-full border border-line bg-surface-sunk w-full"
       >
-        {tabs.map((tab) => {
+        {tabs.map((tab, idx) => {
           const active = railTab === tab.id;
           return (
             <button
               key={tab.id}
+              ref={(el) => {
+                tabRefs.current[tab.id] = el;
+              }}
+              id={`rail-tab-${tab.id}`}
               type="button"
               role="tab"
               aria-selected={active}
+              aria-controls={`rail-panel-${tab.id}`}
+              tabIndex={active ? 0 : -1}
               onClick={() => onRailTabChange(tab.id)}
-              className={`flex-1 min-h-[40px] px-2.5 sm:px-3.5 rounded-full text-[13px] sm:text-[14px] font-medium whitespace-nowrap cursor-pointer transition-colors duration-200 ${
+              onKeyDown={(e) => handleTabKeyDown(e, idx)}
+              className={`min-h-[40px] px-2 sm:px-3 rounded-full text-[13px] sm:text-[14px] font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
                 active
-                  ? 'bg-primary-fill text-primary-text'
-                  : 'text-ink-2 hover:text-ink'
+                  ? 'bg-primary-fill text-primary-text shadow-xs'
+                  : 'text-ink-2 hover:text-ink hover:bg-surface-raised/60'
               }`}
             >
-              {tab.label}
+              <span>{tab.label}</span>
+              {tab.count && (
+                <span
+                  className={`text-[12px] leading-none tabular-nums ${
+                    active ? 'opacity-80' : 'text-ink-3'
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              )}
             </button>
           );
         })}
       </div>
 
       {railTab === 'notes' && (
-        <div role="tabpanel" aria-label="Notes" className="space-y-5">
+        <div
+          id="rail-panel-notes"
+          role="tabpanel"
+          aria-labelledby="rail-tab-notes"
+          className="space-y-5"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-[18px] leading-[24px] font-medium tracking-[-0.01em] text-ink">
               Notes
             </h2>
             {filterChip && (
-              <div className="inline-flex items-center gap-2">
-                <span className="px-3 py-1 rounded-full border border-line-strong bg-surface-raised text-[13px] leading-[18px] text-ink-2">
-                  {filterChip}
+              <div className="inline-flex items-center gap-2 text-[13px] leading-[18px]">
+                <span className="text-ink-2">
+                  Filter: <span className="font-medium text-ink">{filterChip}</span>
+                  <span className="text-ink-3 tabular-nums"> ({filteredItems.length})</span>
                 </span>
                 <button
                   type="button"
                   onClick={onClearFilter}
-                  className="min-h-[36px] px-2 text-[13px] text-ink underline underline-offset-4 cursor-pointer"
+                  className="min-h-[32px] px-1.5 text-[13px] font-medium text-ink underline underline-offset-4 cursor-pointer hover:opacity-80"
                 >
-                  Clear
+                  Show all
                 </button>
               </div>
             )}
@@ -643,14 +701,14 @@ export const NotesRail = memo(function NotesRail({
               aria-labelledby="notes-group-conflicts"
               className="space-y-2.5 scroll-mt-24"
             >
-              <div className="flex items-baseline justify-between gap-2 px-1">
+              <div className="flex items-baseline justify-between gap-2 pb-1.5 border-b border-line">
                 <h3
                   id="notes-group-conflicts"
-                  className="text-[13px] leading-[20px] font-medium text-ink-2"
+                  className="text-[13px] leading-[20px] font-medium text-conflict"
                 >
                   Conflicts
                 </h3>
-                <span className="text-[13px] leading-[20px] text-ink-3">
+                <span className="text-[13px] leading-[20px] text-ink-3 tabular-nums">
                   {openConflicts.length}
                 </span>
               </div>
@@ -698,14 +756,14 @@ export const NotesRail = memo(function NotesRail({
             <div className="space-y-6">
               {groups.map((group) => (
                 <section key={group.key} aria-labelledby={`notes-group-${group.key}`} className="space-y-2.5">
-                  <div className="flex items-baseline justify-between gap-2 px-1">
+                  <div className="flex items-baseline justify-between gap-2 pb-1.5 border-b border-line">
                     <h3
                       id={`notes-group-${group.key}`}
                       className="text-[13px] leading-[20px] font-medium text-ink-2"
                     >
                       {group.title}
                     </h3>
-                    <span className="text-[13px] leading-[20px] text-ink-3">
+                    <span className="text-[13px] leading-[20px] text-ink-3 tabular-nums">
                       {group.items.length}
                     </span>
                   </div>
@@ -778,7 +836,11 @@ export const NotesRail = memo(function NotesRail({
       )}
 
       {railTab === 'brief' && (
-        <div role="tabpanel" aria-label="Brief">
+        <div
+          id="rail-panel-brief"
+          role="tabpanel"
+          aria-labelledby="rail-tab-brief"
+        >
           <BriefPanel
             requestText={requestText}
             sources={sources}
@@ -800,7 +862,11 @@ export const NotesRail = memo(function NotesRail({
       )}
 
       {railTab === 'ask' && (
-        <div role="tabpanel" aria-label="Ask">
+        <div
+          id="rail-panel-ask"
+          role="tabpanel"
+          aria-labelledby="rail-tab-ask"
+        >
           <AskPanel
             questions={askQuestions}
             items={items}
@@ -811,7 +877,11 @@ export const NotesRail = memo(function NotesRail({
       )}
 
       {railTab === 'scope' && (
-        <div role="tabpanel" aria-label="Scope">
+        <div
+          id="rail-panel-scope"
+          role="tabpanel"
+          aria-labelledby="rail-tab-scope"
+        >
           <Suspense
             fallback={
               <div className="space-y-3 py-2" aria-label="Loading scope panel">

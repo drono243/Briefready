@@ -840,9 +840,28 @@ export const AnnotatedPaper = memo(function AnnotatedPaper({
             </div>
           )}
 
-          <p className="mt-4 text-[13px] leading-[20px] text-ink-3">
-            Select any phrase above to mark it as Confirmed or Unclear.
-          </p>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-[13px] leading-[20px] text-ink-3">
+            <p>Select any phrase above to mark it as Confirmed or Unclear.</p>
+            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-ink-2">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="mark-confirmed text-ink px-1.5 py-0 text-[12px] leading-[18px]">
+                  Confirmed
+                </span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="mark-unclear text-ink px-1.5 py-0 text-[12px] leading-[18px]">
+                  Unclear
+                </span>
+              </span>
+              {(conflicts ?? []).some((c) => c.status === 'open') && (
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="mark-conflict text-ink px-1.5 py-0 text-[12px] leading-[18px]">
+                    Conflict
+                  </span>
+                </span>
+              )}
+            </div>
+          </div>
 
           {missingTopics.length > 0 && (
             <div className="mt-5 pt-5 border-t border-line space-y-2.5">
