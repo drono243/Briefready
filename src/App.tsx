@@ -84,6 +84,7 @@ import { humanizeNoteLabel } from './lib/topics.ts';
 import { scrollToSectionId, scrollToTopAndFocusInput } from './lib/scroll.ts';
 import { Header } from './components/Header.tsx';
 import { IntakeView } from './components/IntakeView.tsx';
+import { LoadingScreen } from './components/LoadingScreen.tsx';
 import type { PaperScrollTarget } from './components/AnnotatedPaper.tsx';
 
 const ACTIVE_PROJECT_FLAG_KEY = 'briefready_has_active_project_v1';
@@ -2561,9 +2562,13 @@ export default function App() {
         {route !== 'tool' ? (
           <Suspense
             fallback={
-              <div className="min-h-screen flex items-center justify-center bg-canvas text-ink-3 text-sm pt-[88px]">
-                Loading...
-              </div>
+              <LoadingScreen
+                message={
+                  route === 'projects'
+                    ? 'Loading your projects...'
+                    : 'Preparing your workspace...'
+                }
+              />
             }
           >
             {route === 'projects' ? (

@@ -632,6 +632,60 @@ html[data-vt-dir="close"]::view-transition-old(root) {
   animation: skeletonPulse 1400ms ease-in-out infinite;
 }
 
+/* Infinity Square Snake loader (adapted from loading-ui.com) */
+@keyframes loading-ui-infinity-square-snake {
+  0%,
+  100% {
+    transform: translate(4ch, 0);
+  }
+  12.5% {
+    transform: translate(0, 0);
+  }
+  25% {
+    transform: translate(0, 4ch);
+  }
+  37.5% {
+    transform: translate(4ch, 4ch);
+  }
+  50% {
+    transform: translate(4ch, 0);
+  }
+  62.5% {
+    transform: translate(8ch, 0);
+  }
+  75% {
+    transform: translate(8ch, 4ch);
+  }
+  87.5% {
+    transform: translate(4ch, 4ch);
+  }
+}
+
+.infinity-square-snake {
+  --duration: 3.2s;
+  --delay: 0.1s;
+}
+
+.infinity-square-snake-glyph {
+  animation: loading-ui-infinity-square-snake var(--duration, 3.2s) linear infinite;
+}
+
+.infinity-square-snake-glyph[data-glyph-index="0"] {
+  animation-delay: calc(var(--delay, 0.1s) * -3);
+}
+
+.infinity-square-snake-glyph[data-glyph-index="1"] {
+  animation-delay: calc(var(--delay, 0.1s) * -2);
+}
+
+.infinity-square-snake-glyph[data-glyph-index="2"] {
+  animation-delay: calc(var(--delay, 0.1s) * -1);
+}
+
+.infinity-square-snake-glyph[data-glyph-index="3"] {
+  animation-delay: 0s;
+}
+
 /* First home section (IntakeView) pure-CSS entrance — zero JS, compositor-only */
 @keyframes heroSettle {
   from {
@@ -765,9 +819,22 @@ html[data-vt-dir="close"]::view-transition-old(root) {
   .animate-nav-row-enter,
   .animate-nav-row-exit,
   .hero-enter,
+  .infinity-square-snake-glyph,
   .nav-stack-row:hover .nav-thumb-line,
   .nav-stack-row:focus-visible .nav-thumb-line {
     animation: none !important;
+  }
+  .infinity-square-snake-glyph[data-glyph-index="0"] {
+    transform: translate(5.5ch, 2ch);
+  }
+  .infinity-square-snake-glyph[data-glyph-index="1"] {
+    transform: translate(4.5ch, 2ch);
+  }
+  .infinity-square-snake-glyph[data-glyph-index="2"] {
+    transform: translate(3.5ch, 2ch);
+  }
+  .infinity-square-snake-glyph[data-glyph-index="3"] {
+    transform: translate(2.5ch, 2ch);
   }
   .hero-enter {
     opacity: 1 !important;
