@@ -57,6 +57,7 @@ export interface DateMention {
   key: string;
   role: 'milestone' | 'tentative' | 'final';
   kind: 'campaign' | 'completion' | 'general';
+  phase: string;
   dayOrdinal: number | null;
   year: number | null;
   isRangePart: boolean;
@@ -564,6 +565,27 @@ export function analyzeBudgetMentions(text: string): BudgetMention[] {
     const hasKM = /\d\s*(?:k|m|lakhs?|cr|crore)\b/i.test(raw);
     if (!currency && !hasKM) continue;
 
+    // Ignore budget tiers listed as contact-form dropdown/select options (e.g., "Below ₹25,000, ₹25,000–₹50,000, Above ₹1,00,000").
+    const enclosingClause = getClauseBounds(text, start, end).clause;
+    if (
+      /\b(?:offer\s+(?:these\s+)?options?|dropdown|select\s+options?|form\s+(?:field|option)|budget\s+options?|budgets?\s+(?:below|under|above|over))\b/i.test(
+        enclosingClause
+      ) ||
+      (/\bbelow\s+[$£€₹¥]/i.test(enclosingClause) && /\babove\s+[$£€₹¥]/i.test(enclosingClause))
+    ) {
+      continue;
+    }
+
+    // Ignore payment-schedule installment tranches (e.g., "50% advance (₹37,500)", "50% final (₹37,500)", "deposit").
+    if (
+      /\b(?:advance(?:\s+payment)?|installments?|tranches?|deposit|down\s+payment|final\s+payment|milestone\s+payment|payment\s+terms?|50%|25%|30%|40%|60%|70%|75%)\b/i.test(
+        enclosingClause
+      ) &&
+      !/\b(?:total\s+budget|approved\s+.*fee|development\s+fee)\b/i.test(enclosingClause)
+    ) {
+      continue;
+    }
+
     const { context, quoteSpan } = findBudgetContextSnippet(text, start, end);
     const before = text.slice(Math.max(0, start - 14), start);
     const isRangeBefore = BUDGET_RANGE_BEFORE_PATTERN.test(before);
@@ -749,13 +771,39 @@ const COMPLETION_DATE_PATTERN =
   /\b(?:complet(?:e|ed|ion)|finish(?:ed)?|deliver(?:ed|y)?|ready\s+(?:by|on)|handover|hand[-\s]?off|done\s+(?:by|on))\b/i;
 
 const MILESTONE_DATE_PATTERN =
-  /\b(?:draft|mockup|wireframe|prototype|first\s+version|v1|review|approval|approve|sign[-\s]?off|kickoff|kick[-\s]?off|content\s+ready|photos?\s+by|images?\s+by|assets?\s+by|copy\s+by|deposit|milestone|phase\s*1|beta|staging|demo|testing|qa|soft\s+launch|feedback)\b/i;
+  /\b(?:draft|mockup|wireframe|prototype|first\s+version|v1|homepage\s+design|design(?:\s+hand[-\s]?off)?|ui\/?ux|frontend|backend|api|development|coding|integration|content\s+ready|copywriting|copy\s+by|photos?\s+by|images?\s+by|assets?\s+by|logo\s+by|review|approval|approve|sign[-\s]?off|kickoff|kick[-\s]?off|deposit|milestone|phase\s*1|beta|staging|demo|testing|qa|uat|soft\s+launch|feedback)\b/i;
+
+const FINAL_DELIVERY_EXPLICIT_PATTERN =
+  /\b(?:final\s+launch|final\s+delivery|hard\s+deadline|go\s+live|live\s+(?:on|by)|launch\s+(?:date|on|by)|final\s+date)\b/i;
 
 const TENTATIVE_DATE_PATTERN =
   /\b(?:ideally|hopefully|prefer(?:red|ably)?|maybe|might|could|tentative(?:ly)?|rough(?:ly)?|approx(?:imate(?:ly)?)?|aim(?:ing)?\s+for|around|if\s+possible|suggest(?:ed)?|would\s+be\s+nice|flexible|not\s+fixed|target)\b/i;
 
 const FINAL_DATE_PATTERN =
   /\b(?:deadline|hard\s+deadline|final|fixed\s+(?:date|delivery|deadline)|must|launch|go\s+live|live\s+(?:on|by)|deliver(?:ed|y)?|due\s+(?:on|by)|changed\s+to|moved\s+to|shifted\s+to|pushed\s+to|complet(?:e|ed|ion)|finish(?:ed)?|ready\s+(?:by|on)|campaign|event|promo(?:tion)?|opening|ship(?:ping|ped)?)\b/i;
+
+const DATE_PHASE_PATTERNS: Array<{ phase: string; pattern: RegExp }> = [
+  { phase: 'campaign', pattern: EVENT_OR_CAMPAIGN_DATE_PATTERN },
+  { phase: 'wireframes', pattern: /\b(?:wireframes?|sitemap)\b/i },
+  { phase: 'mockup', pattern: /\b(?:mockups?|prototypes?|first\s+version)\b/i },
+  { phase: 'design_preview', pattern: /\b(?:initial\s+design|design\s+preview|first\s+draft|draft)\b/i },
+  { phase: 'design_approval', pattern: /\b(?:design\s+approval|final\s+design|sign[-\s]?off|approval|approve)\b/i },
+  { phase: 'design', pattern: /\b(?:design|ui\/?ux|visuals?|branding)\b/i },
+  { phase: 'frontend', pattern: /\b(?:front[-\s]?end)\b/i },
+  { phase: 'backend', pattern: /\b(?:back[-\s]?end|api|database|server)\b/i },
+  { phase: 'development', pattern: /\b(?:development|coding|build|integration|implementation)\b/i },
+  { phase: 'content', pattern: /\b(?:copywriting|copy|content|text|articles?)\b/i },
+  { phase: 'assets', pattern: /\b(?:photos?|images?|logo|brand\s+assets?|assets?|videos?)\b/i },
+  { phase: 'qa', pattern: /\b(?:qa|uat|testing|beta|staging|demo|review|bug\s+fixes?)\b/i },
+  { phase: 'phase1', pattern: /\b(?:phase\s*1|mvp|soft\s+launch)\b/i },
+];
+
+function classifyDatePhase(localClause: string): string {
+  for (const entry of DATE_PHASE_PATTERNS) {
+    if (entry.pattern.test(localClause)) return entry.phase;
+  }
+  return 'final_delivery';
+}
 
 function getLocalDateClause(text: string, start: number, end: number): string {
   const bounds = getClauseBounds(text, start, end);
@@ -778,7 +826,11 @@ function getLocalDateClause(text: string, start: number, end: number): string {
 }
 
 function classifyDateRole(localClause: string): DateMention['role'] {
-  if (MILESTONE_DATE_PATTERN.test(localClause) && !EVENT_OR_CAMPAIGN_DATE_PATTERN.test(localClause)) {
+  if (
+    MILESTONE_DATE_PATTERN.test(localClause) &&
+    !EVENT_OR_CAMPAIGN_DATE_PATTERN.test(localClause) &&
+    !FINAL_DELIVERY_EXPLICIT_PATTERN.test(localClause)
+  ) {
     return 'milestone';
   }
   if (TENTATIVE_DATE_PATTERN.test(localClause)) return 'tentative';
@@ -812,6 +864,7 @@ export function analyzeDateMentions(text: string): DateMention[] {
         : localClause;
     const role = classifyDateRole(roleSource);
     const kind = classifyDateKind(roleSource);
+    const phase = classifyDatePhase(roleSource);
     const before = text.slice(Math.max(0, start - 14), start);
     const isRangePart = BUDGET_RANGE_BEFORE_PATTERN.test(before);
     const span = capSpanWords(text, start, end, CONFLICT_MAX_QUOTE_WORDS);
@@ -824,7 +877,7 @@ export function analyzeDateMentions(text: string): DateMention[] {
         prev.isRangePart = true;
       }
     }
-    dates.push({ key, role, kind, dayOrdinal, year, isRangePart, span });
+    dates.push({ key, role, kind, phase, dayOrdinal, year, isRangePart, span });
   };
 
   DATE_VALUE_PATTERN.lastIndex = 0;
@@ -885,18 +938,28 @@ function compareDateOrder(a: DateMention, b: DateMention): number | null {
   return a.dayOrdinal - b.dayOrdinal;
 }
 
+function hasConcreteCalendarDate(clause: string): boolean {
+  if (/\b(?:soon|later|shortly|eventually|tbd|to\s+be\s+confirmed|tbc|next\s+week)\b/i.test(clause)) {
+    return false;
+  }
+  const dates = analyzeDateMentions(clause);
+  return dates.some((d) => d.dayOrdinal !== null && !d.key.startsWith('day-'));
+}
+
 function compareDatePair(a: DateMention, b: DateMention): PairRelationAssessment {
-  if (a.key === b.key) {
+  if (
+    a.key === b.key ||
+    (a.dayOrdinal !== null &&
+      b.dayOrdinal !== null &&
+      !a.key.startsWith('day-') &&
+      !b.key.startsWith('day-') &&
+      a.dayOrdinal === b.dayOrdinal &&
+      (a.year === null || b.year === null))
+  ) {
     return { classification: 'compatible', reason: 'Both mentions refer to the same date.' };
   }
   if (a.isRangePart && b.isRangePart) {
     return { classification: 'compatible', reason: 'These dates form a delivery window.' };
-  }
-  if (a.role === 'milestone' || b.role === 'milestone') {
-    return {
-      classification: 'compatible',
-      reason: 'One date is an interim milestone and the other is a separate target or launch date.',
-    };
   }
   // Campaign/event date vs completion/delivery date: conflict only if campaign begins before completion.
   if (
@@ -916,6 +979,26 @@ function compareDatePair(a: DateMention, b: DateMention): PairRelationAssessment
       return {
         classification: 'compatible',
         reason: 'The completion date is on or before the campaign or event date.',
+      };
+    }
+  }
+  // Separate interim milestones (e.g., wireframes vs design vs development vs launch) are compatible unless a milestone falls after final launch.
+  if (a.role === 'milestone' || b.role === 'milestone') {
+    if (a.phase !== b.phase) {
+      const milestone = a.role === 'milestone' ? a : b;
+      const other = a.role === 'milestone' ? b : a;
+      if (other.phase === 'final_delivery' && other.role === 'final') {
+        const cmp = compareDateOrder(milestone, other);
+        if (cmp !== null && cmp > 0) {
+          return {
+            classification: 'actual_conflict',
+            reason: `The ${milestone.phase} milestone falls after the final launch or delivery date.`,
+          };
+        }
+      }
+      return {
+        classification: 'compatible',
+        reason: 'These dates belong to separate project milestones or deliverables.',
       };
     }
   }
@@ -1126,8 +1209,26 @@ const MISSING_DECISION_CUE_PATTERN =
 const PAYMENT_PROVIDER_CHOICE_PATTERN =
   /\b(?:razorpay|cashfree|stripe|paypal|phonepe|paytm|upi|square|ccavenue|payu|instamojo|mollie|adyen)\b/i;
 
-const OR_CHOICE_PATTERN =
-  /\b(?:either\s+)?([A-Z][a-zA-Z0-9.+_-]{1,20}|shopify|wordpress|webflow|wix|squarespace|razorpay|cashfree|stripe|paypal|phonepe|paytm|upi|vercel|netlify|aws|react|nextjs|next\.js)\s+(?:or|vs\.?|versus)\s+([A-Z][a-zA-Z0-9.+_-]{1,20}|shopify|wordpress|webflow|wix|squarespace|razorpay|cashfree|stripe|paypal|phonepe|paytm|upi|vercel|netlify|aws|react|nextjs|next\.js)\b/i;
+// Match known tech/platform/payment alternatives OR genuine case-sensitive proper nouns joined by or/vs.
+// (Previously /i caused "[A-Z]..." to match lowercase words like "panel or CMS" in "no admin panel or CMS".)
+const TECH_OPTION_TOKEN =
+  '(?:[sS]hopify|[wW]ord[pP]ress|[wW]ebflow|[wW]ix|[sS]quarespace|[rR]azorpay|[cC]ashfree|[sS]tripe|[pP]ay[pP]al|[pP]hone[pP]e|[pP]aytm|UPI|upi|[vV]ercel|[nN]etlify|AWS|aws|[rR]eact|[nN]ext\\.?js|[nN]ode\\.?js|[pP]ostgre[sS][qQ][lL]|[mM]y[sS][qQ][lL]|[mM]ongoDB|[fF]irebase|[sS]upabase)';
+
+const OR_CHOICE_PATTERN = new RegExp(
+  `\\b(?:either\\s+)?(${TECH_OPTION_TOKEN})\\s+(?:or|vs\\.?|versus)\\s+(${TECH_OPTION_TOKEN})\\b`
+);
+
+const RESOLVED_DECISION_PATTERN =
+  /\b(?:decided\s+(?:on|to\s+(?:use|go\s+with|build\s+(?:with|on)|pick|select))|chose\b|chosen\b|selected\b|settled\s+on\b|going\s+with\b|picked\b|confirmed\s+(?:as|we(?:'ll|\s+will)\s+use)\b|instead\s+of\b|rather\s+than\b|ruled\s+out\b|previously\s+considered\b|used\s+to\s+consider\b)\b/i;
+
+const ACTIVE_UNDECIDED_CUE_PATTERN =
+  /\b(?:undecided|not\s+decided|haven['’]?t\s+decided|still\s+deciding|deciding\s+between|choosing\s+between|tbd|to\s+be\s+decided|tbc|not\s+sure\s+(?:whether|if|which|who|what)|still\s+figuring\s+out|comparing)\b/i;
+
+const EXPLICIT_EXCLUSION_CLAUSE_PATTERN =
+  /\b(?:no\s+(?:admin(?:\s+panel)?|cms|backend|login|accounts?|blog|chat|dashboard)\b|do\s+not\s+(?:need|want|include)|don['’]?t\s+(?:need|want|include)|not\s+needed\b|not\s+required\b|out\s+of\s+scope\b|exclud(?:e|ed|ing)\b|without\s+(?:an?\s+)?(?:admin|cms|backend|login|accounts?|blog|chat|dashboard))\b/i;
+
+const MAINTENANCE_RESPONSIBILITY_PATTERN =
+  /\b(?:will\s+(?:handle|manage|take\s+care\s+of|maintain|run)|handles?|manages?|responsible\s+for)\s+[^.!?\n;]{0,50}\b(?:updates?|backups?|maintenance|fixes|support|bugs?)\b/i;
 
 const DEPENDENCY_CUE_PATTERN =
   /\b(?:will\s+(?:be\s+)?(?:provided|shared|sent|supplied|delivered)(?:\s+(?:later|soon|next\s+week|separately|shortly|once\b|by\s+(?:us|me|the\s+client|our\s+team|their\s+team)))?|we['’]?ll\s+(?:send|share|provide|supply)|i['’]?ll\s+(?:send|share|provide|supply)|to\s+be\s+(?:provided|supplied|shared|sent)(?:\s+(?:later|by\s+(?:the\s+)?client|separately))?|pending\s+(?:from|on)\s+(?:our|the\s+client|client|their)\s*(?:side|team)?|waiting\s+(?:for|on)\s+(?:the\s+)?(?:client|content|copy|photos?|images?|bios?|biograph(?:y|ies)|assets?|logo|access|credentials|materials?|videos?)|awaiting\s+(?:the\s+)?(?:client|content|copy|photos?|images?|bios?|biograph(?:y|ies)|assets?|logo|access|credentials|materials?|videos?)|still\s+(?:collecting|gathering|preparing|finalizing|writing)\b|not\s+yet\s+ready|haven['’]?t\s+(?:sent|shared|provided|supplied)|hasn['’]?t\s+(?:sent|shared|provided|supplied)|to\s+follow\b|depends?\s+on\s+(?:the\s+)?(?:client|our|their|receiving|getting))\b/i;
@@ -1233,7 +1334,7 @@ function inferClauseTopic(clause: string): DecisionTopic {
   if (/\b(?:budget|cost|price|fee|rupee|inr|usd|\$|₹|€|£)\b/.test(lower)) return 'budget';
   if (/\b(?:launch|deadline|delivery|deliver|revision|timeline|date|campaign)\b/.test(lower)) return 'timeline';
   if (/\b(?:photo|image|logo|video|shorts?|reel|brand|asset|illustration)\b/.test(lower)) return 'assets';
-  if (/\b(?:copy|text|content|article|blog\s+post|bio|bios|biograph(?:y|ies)|profile)\b/.test(lower)) return 'content';
+  if (/\b(?:copywriting|copywriter|copy|text|content|article|blog\s+post|bio|bios|biograph(?:y|ies)|profile)\b/.test(lower)) return 'content';
   if (/\b(?:maint|maintenance|support\s+plan|backup)\b/.test(lower)) return 'maintenance';
   if (/\b(?:page|screen|sitemap)\b/.test(lower)) return 'pages';
   return 'features';
@@ -1300,7 +1401,29 @@ export function classifyStatement(
   const trimmed = clause.trim();
   if (!trimmed) return null;
   if (APPROVAL_DEPENDENCY_CUE_PATTERN.test(trimmed)) return 'approval_dependency';
-  if (DEPENDENCY_CUE_PATTERN.test(trimmed)) return 'dependency';
+  // Negated final confirmation statements (e.g., "There are no pending decisions, optional features, or conflicting requirements").
+  if (
+    /\bthere\s+(?:are|is)\s+no\b[^.!?\n;]*\b(?:pending|missing|unconfirmed|unresolved|optional|conflicting|open)\b/i.test(
+      trimmed
+    )
+  ) {
+    return null;
+  }
+  // Explicitly excluded features (e.g., "No admin panel is needed", "Exclude the admin panel") must not raise uncertainty questions.
+  if (EXPLICIT_EXCLUSION_CLAUSE_PATTERN.test(trimmed)) return null;
+  // Confirmed post-launch maintenance ownership (e.g., "After launch, our internal IT staff will handle ongoing updates and backups").
+  if (
+    MAINTENANCE_RESPONSIBILITY_PATTERN.test(trimmed) &&
+    !ACTIVE_UNDECIDED_CUE_PATTERN.test(trimmed) &&
+    !/\b(?:maybe|might|could|not\s+(?:yet\s+)?confirmed|unclear)\b/i.test(trimmed)
+  ) {
+    return null;
+  }
+  if (DEPENDENCY_CUE_PATTERN.test(trimmed)) {
+    // Confirmed scheduled handoff/asset delivery with a concrete calendar date is NOT an unresolved timing dependency.
+    if (hasConcreteCalendarDate(trimmed)) return null;
+    return 'dependency';
+  }
   // Check explicit revision limits, future possibilities, and additional scope first.
   if (isRevisionLimitPhrase(trimmed)) return 'scope_uncertainty';
   if (FUTURE_POSSIBILITY_CUE_PATTERN.test(trimmed)) return 'scope_uncertainty';
@@ -1308,6 +1431,10 @@ export function classifyStatement(
   // Cost, hosting, domain, ownership, and explicit A-vs-B choices are missing decisions.
   if (COST_OR_OWNERSHIP_CUE_PATTERN.test(trimmed) && MISSING_DECISION_CUE_PATTERN.test(trimmed)) {
     return 'missing_decision';
+  }
+  // Resolved past-tense decisions (e.g., "previously considered WordPress or Webflow, and we decided to go with Webflow") are confirmed, not undecided.
+  if (RESOLVED_DECISION_PATTERN.test(trimmed) && !ACTIVE_UNDECIDED_CUE_PATTERN.test(trimmed)) {
+    return null;
   }
   if (OR_CHOICE_PATTERN.test(trimmed) && /\b(?:or|vs\.?|versus|not\s+sure|decide|between|either|which|maybe|tbd|option|choose|prefer)\b/i.test(trimmed)) {
     return 'missing_decision';
@@ -1346,6 +1473,15 @@ export function extractUncertaintySignals(text: string): UncertaintySignal[] {
     const shortQuote = shortenQuoteToWords(quoteSpan.matchedText, 8);
 
     if (classification === 'approval_dependency') {
+      // Skip asking "How quickly can you share feedback?" when the brief already specifies a concrete turnaround window (e.g., "within 24 hours", "24-hour feedback").
+      const enclosingSection = text.slice(Math.max(0, w.start - 40), Math.min(text.length, w.end + 120));
+      if (
+        /\b(?:within\s+\d+\s*(?:hours?|hrs?|business\s+days?|working\s+days?|days?)|\d+[-\s]?(?:hours?|hrs?|business\s+days?|working\s+days?|days?)\s+(?:feedback|turnaround|review|approval))\b/i.test(
+          enclosingSection
+        )
+      ) {
+        continue;
+      }
       signals.push({
         classification,
         topic: 'approval',

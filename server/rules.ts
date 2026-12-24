@@ -506,7 +506,14 @@ export function buildPartialReview(requestText: string, partialReason?: string):
     const vagueHit = findVagueTerm(matchText);
     const located = locateQuoteInText(requestText, matchText);
     if (located && cleanWordCount(located.matchedText) <= 15) {
-      const isUnclearTopic = check.topic === 'timeline' || check.topic === 'budget' || vagueHit !== null;
+      const hasExplicitBudgetAmount =
+        check.topic === 'budget' && hasExplicitBudgetInText(requestText);
+      const hasExplicitTimelineDate =
+        check.topic === 'timeline' && /\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\s*,?\s*\d{4}|\d{4}-\d{2}-\d{2}\b/i.test(requestText);
+      const isUnclearTopic =
+        (check.topic === 'timeline' && !hasExplicitTimelineDate) ||
+        (check.topic === 'budget' && !hasExplicitBudgetAmount) ||
+        vagueHit !== null;
       const capitalized = located.matchedText.charAt(0).toUpperCase() + located.matchedText.slice(1);
       items.push({
         id: makeId('rule-topic', seq++),
@@ -518,7 +525,7 @@ export function buildPartialReview(requestText: string, partialReason?: string):
         end: located.end,
         reason: vagueHit
           ? `Contains vague term "${vagueHit}".`
-          : check.topic === 'timeline' || check.topic === 'budget'
+          : isUnclearTopic
             ? 'Mentioned in the request, though exact date or currency needs confirmation.'
             : 'Stated directly in the request.',
         topic: check.topic,
@@ -833,7 +840,116 @@ function getQuestionDecisionKey(q: Pick<ReviewQuestion, 'text' | 'topic' | 'evid
   ) {
     return 'required_pages';
   }
+  if (
+    !q.fromConflict &&
+    /\b(?:what\s+is|when\s+is|confirm)\s+(?:the\s+)?(?:target\s+|final\s+)?(?:launch|delivery|completion)\s+date\b/i.test(
+      qText
+    )
+  ) {
+    return 'target_launch_date';
+  }
+  if (
+    !q.fromConflict &&
+    /\b(?:will\s+you\s+(?:supply|provide|share)|who\s+(?:will\s+)?(?:supply|provide))\b[^?]{0,60}\b(?:logo|photos?|images?|brand\s+files?|assets?)\b/i.test(
+      qText
+    )
+  ) {
+    return 'assets_supply';
+  }
   return null;
+}
+
+function hasExplicitBudgetInText(requestText: string): boolean {
+  if (/\bbudget\b[^.!?\n;]{0,30}\b(?:not\s+(?:yet\s+)?confirmed|tbd|unclear|undecided|unknown)\b/i.test(requestText)) {
+    return false;
+  }
+  return /(?:[$£€₹¥]\s*\d[\d,]*(?:\.\d+)?|\b\d[\d,]*(?:\.\d+)?\s*(?:usd|inr|eur|gbp|aud|cad|sgd|rs\.?|rupees?|dollars?|pounds?|euros?)\b)/i.test(
+    requestText
+  );
+}
+
+function hasExplicitContentInText(requestText: string): boolean {
+  if (/\b(?:copy(?:writing)?|content|text)\b[^.!?\n;]{0,40}\b(?:not\s+(?:yet\s+)?confirmed|tbd|unclear|undecided|later)\b/i.test(requestText)) {
+    return false;
+  }
+  return /\b(?:copy(?:writing)?|content|text|articles?)\b[^.!?\n;]{0,50}\b(?:will\s+be\s+(?:supplied|provided|written|delivered|sent)\s+by|written\s+by|handled\s+by|provided\s+by|supplied\s+by)\b|\b(?:we(?:'ll|\s+will)|our\s+(?:team|writer|editor|marketing))\s+(?:write|supply|provide|deliver)\s+(?:all\s+)?(?:the\s+)?(?:copy|content|text)\b/i.test(
+    requestText
+  );
+}
+
+function hasExplicitMaintenanceInText(requestText: string): boolean {
+  if (/\b(?:maintenance|updates?|backups?)\b[^.!?\n;]{0,40}\b(?:not\s+(?:yet\s+)?confirmed|tbd|unclear|undecided)\b/i.test(requestText)) {
+    return false;
+  }
+  return /\b(?:will\s+(?:handle|manage|maintain|take\s+care\s+of)|handles?|manages?|responsible\s+for)\s+[^.!?\n;]{0,50}\b(?:ongoing\s+)?(?:updates?|backups?|maintenance|fixes|support)\b/i.test(
+    requestText
+  );
+}
+
+function hasExplicitApprovalInText(requestText: string): boolean {
+  if (/\b(?:approval|sign[-\s]?off)\b[^.!?\n;]{0,40}\b(?:not\s+(?:yet\s+)?confirmed|tbd|unclear|undecided)\b/i.test(requestText)) {
+    return false;
+  }
+  return /\b(?:gives?\s+(?:final\s+)?approval|approves?\b|signs?\s+off\b|final\s+approval\s+(?:from|by)|sign[-\s]?off\s+by)\b/i.test(
+    requestText
+  );
+}
+
+function hasExplicitAudienceInText(requestText: string): boolean {
+  return /\b(?:target\s+audience\s+is|aimed\s+at|built\s+for|designed\s+for|from\s+(?:local\s+)?(?:families|customers|clients|buyers|students|patients|members|visitors|businesses|startups|teams))\b/i.test(
+    requestText
+  );
+}
+
+function hasExplicitDefinitionOfDoneInText(requestText: string): boolean {
+  return /\b(?:done\s+when|complete\s+when|accepted\s+(?:as\s+complete\s+)?when|acceptance\s+criteria\s*[:\-]|definition\s+of\s+done\s*[:\-])\b/i.test(
+    requestText
+  );
+}
+
+const EXCLUDED_FEATURE_TERMS: Array<{ term: string; excludeRx: RegExp; mentionRx: RegExp }> = [
+  {
+    term: 'admin panel',
+    excludeRx: /\b(?:no\s+admin(?:\s+panel)?|without\s+(?:an?\s+)?admin(?:\s+panel)?|do\s+not\s+(?:need|want|include)\s+(?:an?\s+)?admin(?:\s+panel)?|don['’]?t\s+(?:need|want|include)\s+(?:an?\s+)?admin(?:\s+panel)?|exclud(?:e|ed|ing)\s+(?:the\s+)?admin(?:\s+panel)?|admin\s+panel\s+is\s+(?:not\s+needed|not\s+required|excluded|out\s+of\s+scope))\b/i,
+    mentionRx: /\badmin(?:\s+panel)?\b/i,
+  },
+  {
+    term: 'cms',
+    excludeRx: /\b(?:no\s+cms|no\s+admin\s+panel\s+or\s+cms|without\s+(?:a\s+)?cms|exclud(?:e|ed|ing)\s+(?:the\s+)?cms|cms\s+is\s+(?:not\s+needed|not\s+required|excluded))\b/i,
+    mentionRx: /\bcms\b/i,
+  },
+];
+
+function asksAboutExplicitlyExcludedFeature(questionText: string, requestText: string): boolean {
+  if (!requestText) return false;
+  for (const entry of EXCLUDED_FEATURE_TERMS) {
+    if (entry.excludeRx.test(requestText) && entry.mentionRx.test(questionText)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasExplicitAssetsInText(requestText: string): boolean {
+  if (/\b(?:assets?|images?|photos?|logo)\b[^.!?\n;]{0,40}\b(?:not\s+(?:yet\s+)?confirmed|not\s+yet\s+ready|tbd|unclear|undecided|missing|later)\b/i.test(requestText)) {
+    return false;
+  }
+  return /\b(?:client|we|our\s+team)\s+(?:will\s+|must\s+)?(?:provide|supply|share|send)\s+[^.!?\n;]{0,80}\b(?:assets?|images?|photos?|logo)\b|\ball\s+[^.!?\n;]{0,80}\b(?:assets?|images?|photos?|logo)\b[^.!?\n;]{0,80}\b(?:(?:are|will\s+be)\s+)?(?:supplied|available|approved|provided|shared|sent)\b/i.test(
+    requestText
+  );
+}
+
+function hasExplicitTimelineInText(requestText: string): boolean {
+  if (
+    /\b(?:final\s+(?:delivery\s+)?(?:deadline|launch(?:\s+date)?)|target\s+launch(?:\s+date)?|launch\s+(?:date|on|by)|delivery\s+(?:deadline|date)|completed?\s+by)\b[^.!?\n;]{0,30}\b(?:not\s+(?:yet\s+)?confirmed|tbd|unclear|undecided|tentative|approx(?:imately)?)\b/i.test(
+      requestText
+    )
+  ) {
+    return false;
+  }
+  return /\b(?:final\s+(?:delivery\s+)?(?:deadline|launch(?:\s+date)?)|target\s+launch(?:\s+date)?|launch\s+(?:date|on|by)|deliver(?:y|ed)?\s+(?:deadline|date|by)|completed?\s+by|handover\s+(?:date|on|by))\b[^.!?\n;]{0,25}\b(?:\d{1,2}\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s*,?\s*\d{4}|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}\s*,?\s*\d{4}|\d{4}-\d{2}-\d{2})\b/i.test(
+    requestText
+  );
 }
 
 function shouldSkipBoilerplateTopicQuestion(
@@ -860,6 +976,16 @@ function shouldSkipBoilerplateTopicQuestion(
   if (topic === 'pages' && hasExplicitPagesInText(requestText, items) && !hasMissing) {
     return true;
   }
+
+  // Never emit generic boilerplate for topics that already have complete explicit answers in the brief.
+  if (topic === 'timeline' && hasExplicitTimelineInText(requestText)) return true;
+  if (topic === 'budget' && hasExplicitBudgetInText(requestText)) return true;
+  if (topic === 'content' && hasExplicitContentInText(requestText)) return true;
+  if (topic === 'assets' && hasExplicitAssetsInText(requestText)) return true;
+  if (topic === 'maintenance' && hasExplicitMaintenanceInText(requestText)) return true;
+  if (topic === 'approval' && hasExplicitApprovalInText(requestText)) return true;
+  if (topic === 'audience' && hasExplicitAudienceInText(requestText)) return true;
+  if (topic === 'definition of done' && hasExplicitDefinitionOfDoneInText(requestText)) return true;
 
   // Never emit generic missing-topic boilerplate for any topic that already has a confirmed core answer and is not missing.
   if (hasConfirmed && !hasMissing) {
@@ -900,6 +1026,11 @@ function dedupeQuestions(
       continue;
     }
 
+    // Drop questions asking about explicitly excluded features (e.g. "no admin panel").
+    if (!candidate.fromConflict && asksAboutExplicitlyExcludedFeature(candidate.text, requestText)) {
+      continue;
+    }
+
     const candKey = getQuestionDecisionKey(candidate);
 
     // Separate payment method selection from payment requirement: never ask if online payments are needed when already stated or when a gateway choice question exists.
@@ -916,6 +1047,12 @@ function dedupeQuestions(
       continue;
     }
     if (!candidate.fromConflict && candKey === 'required_pages' && requestText && hasExplicitPagesInText(requestText, items)) {
+      continue;
+    }
+    if (!candidate.fromConflict && candKey === 'target_launch_date' && requestText && hasExplicitTimelineInText(requestText)) {
+      continue;
+    }
+    if (!candidate.fromConflict && candKey === 'assets_supply' && requestText && hasExplicitAssetsInText(requestText)) {
       continue;
     }
 

@@ -76,13 +76,17 @@ export function normalizeConfiguredModel(raw: string | undefined): string | null
   return value;
 }
 
-const MINIMAL_THINKING_SUPPORTED_MODELS = new Set<string>(FALLBACK_REVIEW_MODELS);
-
-function buildGenerationConfig(model: string): { thinking_level: 'minimal' } | undefined {
+function buildGenerationConfig(model: string): { thinking_level: 'medium' } | undefined {
   const normalized = model.toLowerCase();
-  // gemini-4-* rejects thinking_level: 'minimal' with HTTP 400; only send it for models verified to accept it.
-  if (MINIMAL_THINKING_SUPPORTED_MODELS.has(normalized)) {
-    return { thinking_level: 'minimal' };
+  // Live-measured against the full REVIEW_SYSTEM_INSTRUCTION + REVIEW_RESPONSE_SCHEMA and 25s timeout:
+  // - gemini-3.5-flash-lite: 'minimal' (0.9s, zero thinking), 'medium' (~2.9s, balanced), 'high' (timed out >25s!)
+  // - gemini-helium: 'medium' (~9.1s in probe); keep as fallback only
+  if (
+    normalized === 'gemini-3.5-flash-lite' ||
+    normalized === 'gemini-3.1-flash-lite' ||
+    normalized === 'gemini-helium'
+  ) {
+    return { thinking_level: 'medium' };
   }
   return undefined;
 }

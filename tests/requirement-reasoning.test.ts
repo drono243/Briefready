@@ -603,6 +603,171 @@ runTest('26. Campaign starting AFTER completion date is compatible (0 conflicts)
   assert.equal(conflicts.length, 0, `Completion before campaign should be compatible, got: ${JSON.stringify(conflicts)}`);
 });
 
+// ---------------------------------------------------------------------------
+// Investigation Regression Suite (all 5 reported failures)
+// ---------------------------------------------------------------------------
+
+runTest('27. Separate milestone dates before final launch are compatible (0 conflicts)', () => {
+  const m1 =
+    'Wireframes due 5 January 2027. Design handoff by 12 January 2027. Development complete by 22 January 2027. Final launch 30 January 2027.';
+  assert.equal(detectConflictRules(m1).length, 0, `Expected 0 conflicts for m1, got: ${JSON.stringify(detectConflictRules(m1))}`);
+
+  const m2 =
+    'Homepage design will be delivered by 10 January 2027. Development will be finished by 18 January 2027. Final launch date is 25 January 2027.';
+  assert.equal(detectConflictRules(m2).length, 0, `Expected 0 conflicts for m2, got: ${JSON.stringify(detectConflictRules(m2))}`);
+
+  const m3 =
+    'Phase 1 delivery is 10 January 2027. Homepage design delivered by 5 January 2027. Backend API finished by 15 January 2027. Launch is 20 January 2027.';
+  assert.equal(detectConflictRules(m3).length, 0, `Expected 0 conflicts for m3, got: ${JSON.stringify(detectConflictRules(m3))}`);
+
+  // Safety boundary: a milestone falling AFTER final launch IS still an actual conflict.
+  const bad =
+    'Development will be finished by 28 January 2027. Final launch date is 20 January 2027.';
+  assert.equal(detectConflictRules(bad).length, 1, 'Milestone after final launch must still conflict');
+});
+
+runTest('28. Explicitly confirmed technology choices are never treated as undecided', () => {
+  const t1 = 'We previously considered WordPress or Webflow, and we decided to go with Webflow.';
+  assert.equal(extractUncertaintySignals(t1).length, 0, `Expected 0 signals for resolved choice, got: ${JSON.stringify(extractUncertaintySignals(t1))}`);
+
+  const t2 = 'We confirmed React and Node.js. We are using Razorpay, not Cashfree, for online payments. Platform is confirmed as Shopify instead of WordPress.';
+  assert.equal(extractUncertaintySignals(t2).length, 0, `Expected 0 signals for confirmed stack, got: ${JSON.stringify(extractUncertaintySignals(t2))}`);
+});
+
+runTest('29. Explicitly excluded admin panel / CMS never generates decision or feature questions', () => {
+  const text = 'We do not need an admin panel. There should be no admin panel or CMS.';
+  assert.equal(extractUncertaintySignals(text).length, 0, `Expected 0 signals for excluded admin/CMS, got: ${JSON.stringify(extractUncertaintySignals(text))}`);
+
+  const partial = buildPartialReview(text);
+  assert.ok(
+    !partial.questions.some((q) => /\badmin\b|\bcms\b/i.test(q.text)),
+    `Partial review must not ask about excluded admin panel/CMS: ${JSON.stringify(partial.questions.map((q) => q.text))}`
+  );
+
+  // Even if the model proposes an admin panel question, postProcessReview must drop it.
+  const reviewed = postProcessReview(text, {
+    items: [],
+    topics: [],
+    questions: [
+      {
+        text: 'Should we include an admin panel for content edits?',
+        priority: 1,
+        topic: 'features',
+      },
+    ],
+    conflicts: [],
+  });
+  assert.ok(
+    !reviewed.questions.some((q) => /\badmin\b/i.test(q.text)),
+    'Model question about explicitly excluded admin panel must be dropped'
+  );
+});
+
+runTest('30. Confirmed asset delivery dates do not generate unresolved dependency questions', () => {
+  const a1 = 'Copywriting will be supplied by our marketing manager by 7 January 2027.';
+  assert.equal(extractUncertaintySignals(a1).length, 0, `Expected 0 dependency signals when date is stated, got: ${JSON.stringify(extractUncertaintySignals(a1))}`);
+
+  const a2 = 'All brand assets will be shared on 2027-01-12.';
+  assert.equal(extractUncertaintySignals(a2).length, 0, `Expected 0 dependency signals for ISO date, got: ${JSON.stringify(extractUncertaintySignals(a2))}`);
+
+  // Still keep dependency signal when NO date is given.
+  const open = 'Product images will be provided later by our team.';
+  assert.ok(extractUncertaintySignals(open).some((s) => s.classification === 'dependency'));
+});
+
+runTest('31. Complete brief generates no generic boilerplate questions across answered topics', () => {
+  const completeBrief = [
+    'Build a 5-page marketing website for BrightLeaf Dental (Home, About, Services, Team, Contact) to increase appointment bookings from local families.',
+    'We have decided to build it using Next.js and Razorpay for online booking deposits.',
+    'No admin panel is needed for this project.',
+    'Homepage design will be delivered by 10 January 2027. Development will be finished by 18 January 2027. Final launch date is 25 January 2027.',
+    'Our team will send all clinic photos and logo files by 8 January 2027.',
+    'Copywriting will be supplied by our marketing manager by 7 January 2027.',
+    'Total budget is ₹45,000 including hosting on Vercel (our own account).',
+    'Dr. Mehta gives final approval within 2 business days at each stage.',
+    'After launch, our internal IT staff will handle ongoing updates and backups.',
+    'Done when all 5 pages are live on Vercel, mobile responsive, and the Razorpay test deposit succeeds.',
+  ].join(' ');
+
+  const partial = buildPartialReview(completeBrief);
+  assert.equal((partial.conflicts ?? []).length, 0, `Expected 0 conflicts on complete brief, got: ${JSON.stringify(partial.conflicts)}`);
+  assert.equal(
+    partial.questions.length,
+    0,
+    `Expected 0 boilerplate/spurious questions on complete brief, got: ${JSON.stringify(partial.questions.map((q) => q.text))}`
+  );
+});
+
+runTest('32. Form dropdown budgets, preview vs approval milestones, and negated confirmations raise 0 false conflicts/questions', () => {
+  const dropdownText =
+    'Project Budget must offer these options: Below ₹25,000, ₹25,000–₹50,000, ₹50,000–₹1,00,000, Above ₹1,00,000. The approved website development fee is exactly ₹75,000.';
+  assert.equal(detectConflictRules(dropdownText).length, 0, `Dropdown budget options must never conflict: ${JSON.stringify(detectConflictRules(dropdownText))}`);
+
+  const milestoneText =
+    'Milestones: 3 January Initial design preview; 5 January Final design approval; 10 January Frontend completion; 15 January Backend integration completion; 18 January Testing and bug fixes; 20 January Final deployment and handover. Final delivery deadline: 20 January 2027.';
+  assert.equal(detectConflictRules(milestoneText).length, 0, `Preview vs approval milestones must never conflict: ${JSON.stringify(detectConflictRules(milestoneText))}`);
+
+  const negatedConfirm =
+    'There are no pending decisions, missing client assets, unconfirmed deliverables, unresolved dependencies, optional features or conflicting requirements.';
+  assert.equal(extractUncertaintySignals(negatedConfirm).length, 0, `Negated confirmation must raise 0 signals: ${JSON.stringify(extractUncertaintySignals(negatedConfirm))}`);
+
+  const installmentText =
+    'Approved website development fee is exactly ₹75,000. Payment terms: 50% advance payment of ₹37,500 before work starts and 50% final payment of ₹37,500 after deployment.';
+  assert.equal(detectConflictRules(installmentText).length, 0, `Payment installment terms must never conflict with total fee: ${JSON.stringify(detectConflictRules(installmentText))}`);
+
+  const approvalWithWindow =
+    'The client must approve each milestone before the next stage begins. The client must provide feedback within 24 hours of receiving a milestone submission.';
+  assert.equal(extractUncertaintySignals(approvalWithWindow).length, 0, `Approval gate with explicit 24-hour turnaround must not ask how quickly feedback arrives: ${JSON.stringify(extractUncertaintySignals(approvalWithWindow))}`);
+
+  const timelineWithYear =
+    'Project start date: 1 January 2027. Milestones: 3 January Initial design preview; 5 January Final design approval; 10 January Frontend completion; 15 January Backend integration completion; 18 January Testing and bug fixes; 20 January Final deployment and handover. Final delivery deadline: 20 January 2027. Confirmation message: "Thank you! Your enquiry has been received. Our team will contact you shortly."';
+  const timelinePartial = buildPartialReview(timelineWithYear);
+  assert.ok(
+    !timelinePartial.questions.some((q) => q.topic === 'timeline'),
+    `Explicit final delivery deadline with year must not trigger generic timeline boilerplate: ${JSON.stringify(timelinePartial.questions.map((q) => q.text))}`
+  );
+  const timelineReviewed = postProcessReview(timelineWithYear, {
+    items: [],
+    topics: [],
+    questions: [
+      {
+        text: 'What is the target launch date, including the year?',
+        priority: 1,
+        topic: 'timeline',
+      },
+    ],
+    conflicts: [],
+  });
+  assert.ok(
+    !timelineReviewed.questions.some((q) => /target\s+launch\s+date/i.test(q.text)),
+    'Generic target launch date question must be dropped when final delivery deadline with year is explicit'
+  );
+
+  const passiveAssets =
+    'All content, images, documents, access credentials and assets are supplied by the client on 1 January 2027.';
+  const assetsPartial = buildPartialReview(passiveAssets);
+  assert.ok(
+    !assetsPartial.questions.some((q) => q.topic === 'assets'),
+    `Passive-voice asset supply statement must not trigger generic assets boilerplate: ${JSON.stringify(assetsPartial.questions.map((q) => q.text))}`
+  );
+  const assetsReviewed = postProcessReview(passiveAssets, {
+    items: [],
+    topics: [],
+    questions: [
+      {
+        text: 'Will you supply the logo, photos, and brand files, or should those be sourced?',
+        priority: 1,
+        topic: 'assets',
+      },
+    ],
+    conflicts: [],
+  });
+  assert.ok(
+    !assetsReviewed.questions.some((q) => q.topic === 'assets'),
+    'Generic asset supply question must be dropped when assets are explicitly supplied by the client'
+  );
+});
+
 const failed = results.filter((r) => !r.passed);
 console.log(`\nSummary: ${results.length - failed.length}/${results.length} tests passed.`);
 if (failed.length > 0) {
