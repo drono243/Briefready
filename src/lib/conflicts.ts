@@ -3,6 +3,7 @@ import type {
   DecisionTopic,
   ReviewConflict,
   ReviewItem,
+  UncertaintyClassification,
 } from '../types/review.ts';
 
 export interface LocatedConflictSpan {
@@ -24,6 +25,39 @@ export interface ChunkDiscrepancyInput {
   quoteA: string;
   quoteB: string;
   reason?: string;
+}
+
+export interface PairRelationAssessment {
+  classification: UncertaintyClassification;
+  reason: string;
+  suggestedQuestion?: string;
+}
+
+export interface UncertaintySignal {
+  classification: Exclude<UncertaintyClassification, 'actual_conflict' | 'compatible'>;
+  topic: DecisionTopic;
+  quote: string;
+  start: number;
+  end: number;
+  reason: string;
+  question: string;
+  priority: 1 | 2 | 3;
+}
+
+export interface BudgetMention {
+  amount: number;
+  currency: string | null;
+  role: 'total' | 'cap' | 'sub_budget' | 'optional' | 'recurring' | 'historical' | 'general';
+  subject: string | null;
+  isRangePart: boolean;
+  span: LocatedConflictSpan;
+}
+
+export interface DateMention {
+  key: string;
+  role: 'milestone' | 'tentative' | 'final';
+  isRangePart: boolean;
+  span: LocatedConflictSpan;
 }
 
 export const CONFLICT_MAX_REASON_CHARS = 200;
@@ -50,7 +84,7 @@ export function shortenQuoteToWords(quote: string, maxWords = 8): string {
 }
 
 /**
- * Builds the deterministic Priority 1 question text for a conflict.
+ * Builds the deterministic Priority 1 question text for an actual conflict.
  */
 export function buildConflictQuestionText(quoteA: string, quoteB: string): string {
   const shortA = shortenQuoteToWords(quoteA, 8);
@@ -145,37 +179,73 @@ function capSpanWords(text: string, start: number, end: number, maxWords = 15): 
   return trimSpan(text, trimmed.start, Math.min(text.length, endAdj));
 }
 
-// ---------------------------------------------------------------------------
-// Layer 1: Deterministic conflict detection rules (pure, shared client/server)
-// ---------------------------------------------------------------------------
-
-// Ordered with multi-word phrases first so "just a landing page" wins over bare "simple".
-const SIMPLICITY_PHRASE_PATTERNS: RegExp[] = [
-  /\bjust\s+a\s+landing\s+page\b/gi,
-  /\blanding\s+page\s+only\b/gi,
-  /\bjust\s+a\s+(?:simple\s+)?(?:one[-\s]?page\s+)?(?:site|website|page|app)\b/gi,
-  /\bone[-\s]?page\b/gi,
-  /\bsimple\b/gi,
-  /\bminimal\b/gi,
-  /\bbasic\b/gi,
-  /\blightweight\b/gi,
-  /\bsmall\b/gi,
-  /\bcheap\b/gi,
-];
-
-interface ComplexityDef {
-  id: string;
-  pattern: RegExp;
+function getClauseBounds(text: string, start: number, end: number): { start: number; end: number; clause: string } {
+  let cStart = start;
+  while (cStart > 0 && !/[.!?\n;]/.test(text[cStart - 1])) cStart--;
+  let cEnd = end;
+  while (cEnd < text.length && !/[.!?\n;]/.test(text[cEnd])) cEnd++;
+  return { start: cStart, end: cEnd, clause: text.slice(cStart, cEnd).trim() };
 }
 
-const COMPLEXITY_DEFS: ComplexityDef[] = [
+function getSentenceWindows(text: string): Array<{ start: number; end: number; clause: string }> {
+  const windows: Array<{ start: number; end: number; clause: string }> = [];
+  const regex = /[^.!?\n;]+/g;
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(text)) !== null) {
+    const raw = m[0];
+    const trimmed = raw.trim();
+    if (trimmed.length < 3) continue;
+    const rel = raw.indexOf(trimmed);
+    windows.push({
+      start: m.index + rel,
+      end: m.index + rel + trimmed.length,
+      clause: trimmed,
+    });
+  }
+  return windows;
+}
+
+function formatCurrencyAmount(amount: number, currency: string | null): string {
+  const formatted = amount.toLocaleString('en-IN');
+  if (currency === 'INR') return `₹${formatted}`;
+  if (currency === 'USD') return `$${formatted}`;
+  if (currency === 'EUR') return `€${formatted}`;
+  if (currency === 'GBP') return `£${formatted}`;
+  if (currency === 'JPY') return `¥${formatted}`;
+  return currency ? `${currency} ${formatted}` : formatted;
+}
+
+// ---------------------------------------------------------------------------
+// Design preferences vs. hard scope restrictions
+// ---------------------------------------------------------------------------
+
+// Only explicit functional/structural caps count as hard scope restrictions.
+// Aesthetic words ("minimal", "clean", "modern", "sleek", "simple design", "lightweight")
+// are design preferences and are compatible with functional features like carts or payments.
+const HARD_SCOPE_RESTRICTION_PATTERNS: RegExp[] = [
+  /\bjust\s+a\s+(?:simple\s+|minimal\s+|basic\s+)?(?:one[-\s]?page\s+)?landing\s+page\b/gi,
+  /\blanding\s+page\s+only\b/gi,
+  /\bonly\s+a\s+(?:simple\s+|basic\s+)?landing\s+page\b/gi,
+  /\b(?:just\s+a|only\s+a|strictly)\s+(?:one|single)[-\s]?page\s+(?:site|website|page)\b/gi,
+  /\b(?:one|single)[-\s]?page\s+only\b/gi,
+  /\bstatic\s+(?:brochure\s+)?(?:site|website|page)s?\s+only\b/gi,
+  /\bbrochure\s+(?:site|website)\s+only\b/gi,
+  /\binformational\s+(?:site|website)\s+only\b/gi,
+  /\bread[-\s]?only\s+(?:site|website|app)\b/gi,
+  /\bno\s+(?:backend|database|server[-\s]?side|interactive\s+features?|e[-\s]?commerce|payments?)\b/gi,
+];
+
+const DESIGN_PREFERENCE_ONLY_PATTERN =
+  /^\s*(?:keep\s+(?:it|the\s+(?:site|website|design|ui|look|layout|page|app))\s+)?(?:very\s+|super\s+|clean\s+and\s+|simple\s+and\s+|minimal\s+and\s+)?(?:minimal(?:ist|istic)?|clean|modern|sleek|simple|uncluttered|lightweight|compact|airy|flat|basic|fresh|elegant|premium|polished|contemporary|subtle|quiet|refined)(?:\s+(?:design|look|feel|aesthetic|style|ui|ux|layout|theme|interface|vibe|branding|approach|website|site|page))?\s*$/i;
+
+const COMPLEXITY_DEFS: Array<{ id: string; pattern: RegExp }> = [
   { id: 'accounts', pattern: /\b(?:create\s+)?accounts?\b/gi },
   { id: 'login', pattern: /\blog\s?in|sign\s?in|auth(?:entication)?\b/gi },
   { id: 'pay online', pattern: /\bpay\s+online\b/gi },
-  { id: 'payments', pattern: /\bonline\s+payments?|payments?|accept\s+payments?\b/gi },
+  { id: 'payments', pattern: /\bonline\s+payments?|payment\s+gateway|payments?|accept\s+payments?\b/gi },
   { id: 'checkout', pattern: /\bcheck\s?out\b/gi },
   { id: 'cart', pattern: /\bshopping\s+cart|cart\b/gi },
-  { id: 'shop', pattern: /\bonline\s+shop|online\s+store|e-?commerce|shop\b/gi },
+  { id: 'shop', pattern: /\bonline\s+shop|online\s+store|e-?commerce|product\s+pages?\b/gi },
   { id: 'chat', pattern: /\bchat\s+with\s+support|live\s+chat|support\s+chat|chat\b/gi },
   { id: 'booking', pattern: /\bbookings?|reservations?|appointment\s+scheduling\b/gi },
   { id: 'dashboard', pattern: /\bdashboards?\b/gi },
@@ -184,10 +254,9 @@ const COMPLEXITY_DEFS: ComplexityDef[] = [
   { id: 'integration', pattern: /\bintegrations?|integrate\s+with\b/gi },
   { id: 'API', pattern: /\bAPI\b/g },
   { id: 'database', pattern: /\bdatabases?\b/gi },
-  { id: 'app', pattern: /\bmobile\s+app|web\s+app|\bapp\b/gi },
+  { id: 'app', pattern: /\bmobile\s+app|web\s+app\b/gi },
 ];
 
-// Normalize payment aliases so "pay online" + "payments" don't count as two separate complexity terms.
 const COMPLEXITY_GROUP: Record<string, string> = {
   accounts: 'accounts',
   login: 'accounts',
@@ -207,22 +276,41 @@ const COMPLEXITY_GROUP: Record<string, string> = {
   app: 'app',
 };
 
+function isDesignPreferencePhrase(quote: string): boolean {
+  const cleaned = quote.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').replace(/[.,;!?]+$/g, '').trim();
+  if (!cleaned) return false;
+  if (HARD_SCOPE_RESTRICTION_PATTERNS.some((rx) => new RegExp(rx.source, rx.flags.replace('g', '')).test(cleaned))) {
+    return false;
+  }
+  return DESIGN_PREFERENCE_ONLY_PATTERN.test(cleaned);
+}
+
+function isHardScopeRestriction(quote: string): boolean {
+  return HARD_SCOPE_RESTRICTION_PATTERNS.some((rx) =>
+    new RegExp(rx.source, rx.flags.replace('g', '')).test(quote)
+  );
+}
+
+function isFunctionalFeaturePhrase(quote: string): boolean {
+  return COMPLEXITY_DEFS.some((def) =>
+    new RegExp(def.pattern.source, def.pattern.flags.replace('g', '')).test(quote)
+  );
+}
+
 function detectScopeConflicts(text: string, sourceId: string): RawConflictCandidate[] {
   const results: RawConflictCandidate[] = [];
 
-  // Find best simplicity span (prefer explicit "just a landing page" / "landing page only").
-  let bestSimplicity: LocatedConflictSpan | null = null;
-  for (let i = 0; i < SIMPLICITY_PHRASE_PATTERNS.length; i++) {
-    const rx = new RegExp(SIMPLICITY_PHRASE_PATTERNS[i].source, SIMPLICITY_PHRASE_PATTERNS[i].flags);
+  let bestRestriction: LocatedConflictSpan | null = null;
+  for (const pattern of HARD_SCOPE_RESTRICTION_PATTERNS) {
+    const rx = new RegExp(pattern.source, pattern.flags);
     const m = rx.exec(text);
     if (m) {
-      bestSimplicity = trimSpan(text, m.index, m.index + m[0].length);
-      if (bestSimplicity) break;
+      bestRestriction = trimSpan(text, m.index, m.index + m[0].length);
+      if (bestRestriction) break;
     }
   }
-  if (!bestSimplicity) return results;
+  if (!bestRestriction) return results;
 
-  // Find distinct complexity groups.
   const hits: Array<{ group: string; start: number; end: number }> = [];
   const seenGroups = new Set<string>();
   for (const def of COMPLEXITY_DEFS) {
@@ -232,7 +320,7 @@ function detectScopeConflicts(text: string, sourceId: string): RawConflictCandid
       const group = COMPLEXITY_GROUP[def.id] ?? def.id;
       const start = m.index;
       const end = start + m[0].length;
-      if (overlaps(start, end, bestSimplicity.start, bestSimplicity.end)) continue;
+      if (overlaps(start, end, bestRestriction.start, bestRestriction.end)) continue;
       if (!seenGroups.has(group)) {
         seenGroups.add(group);
         hits.push({ group, start, end });
@@ -241,22 +329,23 @@ function detectScopeConflicts(text: string, sourceId: string): RawConflictCandid
     }
   }
 
-  // Strictly require at least TWO different complexity terms.
-  if (hits.length < 2) return results;
+  // A hard restriction like "no backend" conflicts with even 1 dynamic backend feature;
+  // structural caps like "just a landing page" require 2+ distinct interactive feature groups.
+  const isExplicitNoExclusion = /^no\s+/i.test(bestRestriction.matchedText);
+  if (hits.length < (isExplicitNoExclusion ? 1 : 2)) return results;
 
   hits.sort((a, b) => a.start - b.start);
   const first = hits[0];
   const last = hits[hits.length - 1];
 
-  // Try to quote a clean contiguous phrase spanning the complexity hits (<= 15 words).
   let complexSpan: LocatedConflictSpan | null = null;
-  const fullSpan = capSpanWords(text, first.start, last.end, CONFLICT_MAX_QUOTE_WORDS);
-  if (fullSpan && countWords(text.slice(first.start, last.end)) <= CONFLICT_MAX_QUOTE_WORDS) {
-    complexSpan = fullSpan;
+  if (hits.length === 1) {
+    complexSpan = trimSpan(text, first.start, first.end);
   } else {
-    // Fall back to spanning the first two hits.
-    const twoSpanText = text.slice(first.start, hits[1].end);
-    if (countWords(twoSpanText) <= CONFLICT_MAX_QUOTE_WORDS) {
+    const fullSpan = capSpanWords(text, first.start, last.end, CONFLICT_MAX_QUOTE_WORDS);
+    if (fullSpan && countWords(text.slice(first.start, last.end)) <= CONFLICT_MAX_QUOTE_WORDS) {
+      complexSpan = fullSpan;
+    } else if (countWords(text.slice(first.start, hits[1].end)) <= CONFLICT_MAX_QUOTE_WORDS) {
       complexSpan = trimSpan(text, first.start, hits[1].end);
     } else {
       complexSpan = trimSpan(text, first.start, first.end);
@@ -270,9 +359,9 @@ function detectScopeConflicts(text: string, sourceId: string): RawConflictCandid
     topic: 'features',
     a: {
       sourceId,
-      start: bestSimplicity.start,
-      end: bestSimplicity.end,
-      quote: bestSimplicity.matchedText,
+      start: bestRestriction.start,
+      end: bestRestriction.end,
+      quote: bestRestriction.matchedText,
     },
     b: {
       sourceId,
@@ -281,15 +370,319 @@ function detectScopeConflicts(text: string, sourceId: string): RawConflictCandid
       quote: complexSpan.matchedText,
     },
     reason: clampReason(
-      `Describes a small scope alongside ${hits.length} complex features (${hits
+      `States a scope limit ("${shortenQuoteToWords(bestRestriction.matchedText, 6)}") alongside ${hits
         .slice(0, 3)
         .map((h) => h.group)
-        .join(', ')}).`
+        .join(', ')}.`
     ),
   });
 
   return results;
 }
+
+// ---------------------------------------------------------------------------
+// Context-aware budget relationship reasoning
+// ---------------------------------------------------------------------------
+
+const CURRENCY_MAP: Array<{ pattern: RegExp; code: string }> = [
+  { pattern: /₹|\binr\b|\brs\.?\b|\brupees?\b/i, code: 'INR' },
+  { pattern: /\$|\busd\b|\bdollars?\b/i, code: 'USD' },
+  { pattern: /€|\beur\b|\beuros?\b/i, code: 'EUR' },
+  { pattern: /£|\bgbp\b|\bpounds?\b/i, code: 'GBP' },
+  { pattern: /¥|\bjpy\b/i, code: 'JPY' },
+  { pattern: /\baud\b/i, code: 'AUD' },
+  { pattern: /\bcad\b/i, code: 'CAD' },
+  { pattern: /\bsgd\b/i, code: 'SGD' },
+];
+
+const BUDGET_AMOUNT_PATTERN =
+  /([$£€₹¥]\s*\d[\d,]*(?:\.\d+)?(?:\s*[kKmM])?|\b\d[\d,]*(?:\.\d+)?\s*(?:k|m|lakh|lakhs|cr|crore|usd|inr|eur|gbp|aud|cad|sgd|rs\.?|rupees?|dollars?|pounds?|euros?)\b|\b(?:rs\.?|inr|usd|eur|gbp|aud|cad|sgd)\s*\d[\d,]*(?:\.\d+)?(?:\s*[kKmM]|lakh|lakhs)?\b)/gi;
+
+const TOTAL_BUDGET_PATTERN =
+  /\b(?:total|overall|entire|whole|combined|all[-\s]?in(?:clusive)?|grand\s+total|full\s+project|complete\s+project)\b/i;
+
+const CAP_BUDGET_PATTERN =
+  /\b(?:limit|cap|capped\s+at|max(?:imum)?|ceiling|no\s+more\s+than|not\s+exceed|up\s+to|at\s+most)\b/i;
+
+const OPTIONAL_BUDGET_PATTERN =
+  /\b(?:optional|add[-\s]?on|addon|extra|additional|outside\s+(?:the\s+)?original|not\s+in\s+(?:the\s+)?original|separate(?:ly)?|nice\s+to\s+have|if\s+we\s+add|later\s+phase|future\s+phase|bonus|maybe|might)\b/i;
+
+const RECURRING_BUDGET_PATTERN =
+  /(?:\/\s*(?:mo|month|yr|year|annum)|\b(?:per\s+month|monthly|per\s+year|yearly|annual(?:ly)?|subscription|recurring|retainer|license|licensing|third[-\s]?party|transaction\s+fee|renewal|domain\s+renewal|hosting\s+fee|hosting\s+cost)\b)/i;
+
+const HISTORICAL_BUDGET_PATTERN =
+  /\b(?:previous(?:ly)?|last\s+year|old\s+(?:site|website)|spent\s+before|already\s+paid|earlier\s+paid|used\s+to\s+pay|currently\s+paying|paid\s+last)\b/i;
+
+const BUDGET_SUBJECT_PATTERNS: Array<{ subject: string; pattern: RegExp }> = [
+  { subject: 'website', pattern: /\b(?:website|site|web\s+build|web\s+dev(?:elopment)?|landing\s+page)\b/i },
+  { subject: 'app', pattern: /\b(?:mobile\s+app|ios\s+app|android\s+app|web\s+app|\bapp\b)\b/i },
+  { subject: 'design', pattern: /\b(?:design|ui\/?ux|wireframe|branding|visuals?)\b/i },
+  { subject: 'development', pattern: /\b(?:development|dev|coding|build|backend|frontend)\b/i },
+  { subject: 'video', pattern: /\b(?:video|intro\s+video|founder\s+video|animation|motion)\b/i },
+  { subject: 'photography', pattern: /\b(?:photo(?:graphy|shoot|s)?|product\s+images?)\b/i },
+  { subject: 'content', pattern: /\b(?:copy(?:writing)?|content|writing|blog)\b/i },
+  { subject: 'seo', pattern: /\b(?:seo|search\s+engine)\b/i },
+  { subject: 'marketing', pattern: /\b(?:marketing|ads|advertising|campaigns?|social\s+media|launch\s+ads?)\b/i },
+  { subject: 'branding', pattern: /\b(?:logo|brand(?:ing)?|identity)\b/i },
+  { subject: 'hosting', pattern: /\b(?:hosting|domain|server|ssl|cloud|infrastructure)\b/i },
+  { subject: 'maintenance', pattern: /\b(?:maintenance|support|retainer|updates?)\b/i },
+  { subject: 'store', pattern: /\b(?:e-?commerce|shopify|store|shop|payment\s+gateway)\b/i },
+  { subject: 'phase 1', pattern: /\bphase\s*1|mvp\b/i },
+  { subject: 'phase 2', pattern: /\bphase\s*2\b/i },
+];
+
+const BUDGET_RANGE_BEFORE_PATTERN = /\b(?:between|from)\s*$/i;
+const BUDGET_RANGE_BETWEEN_PATTERN = /^\s*(?:-|–|—|to|and)\s*$/i;
+
+function parseBudgetNumber(raw: string): number | null {
+  const cleaned = raw.toLowerCase().replace(/,/g, '').trim();
+  const numMatch = /(\d+(?:\.\d+)?)\s*(lakhs?|cr|crore|[km])?/.exec(cleaned);
+  if (!numMatch) return null;
+  let value = Number.parseFloat(numMatch[1]);
+  if (!Number.isFinite(value) || value <= 0) return null;
+  const suffix = numMatch[2] ?? '';
+  if (suffix === 'k') value *= 1_000;
+  else if (suffix === 'm') value *= 1_000_000;
+  else if (suffix === 'lakh' || suffix === 'lakhs') value *= 100_000;
+  else if (suffix === 'cr' || suffix === 'crore') value *= 10_000_000;
+  return Math.round(value);
+}
+
+function detectCurrency(raw: string): string | null {
+  for (const entry of CURRENCY_MAP) {
+    if (entry.pattern.test(raw)) return entry.code;
+  }
+  return null;
+}
+
+function extractBudgetSubject(localContext: string): string | null {
+  for (const entry of BUDGET_SUBJECT_PATTERNS) {
+    if (entry.pattern.test(localContext)) return entry.subject;
+  }
+  return null;
+}
+
+function classifyBudgetClauseRole(
+  localContext: string,
+  subject: string | null,
+  hasTotalCue: boolean
+): BudgetMention['role'] {
+  if (HISTORICAL_BUDGET_PATTERN.test(localContext)) return 'historical';
+  if (RECURRING_BUDGET_PATTERN.test(localContext)) return 'recurring';
+  if (OPTIONAL_BUDGET_PATTERN.test(localContext)) return 'optional';
+  if (hasTotalCue && !subject) return 'total';
+  if (subject && !hasTotalCue) return 'sub_budget';
+  if (subject && /\b(?:total|overall)\s+project\b/i.test(localContext) && !new RegExp(`\\b${subject}\\s+(?:budget|limit|cap)\\b`, 'i').test(localContext)) {
+    return 'total';
+  }
+  if (subject && new RegExp(`\\b${subject}\\s+(?:budget|limit|cap|cost|spend)\\b`, 'i').test(localContext)) {
+    return 'sub_budget';
+  }
+  if (hasTotalCue) return 'total';
+  if (CAP_BUDGET_PATTERN.test(localContext)) return 'cap';
+  return 'general';
+}
+
+function findBudgetContextSnippet(text: string, matchStart: number, matchEnd: number): {
+  context: string;
+  quoteSpan: LocatedConflictSpan;
+} {
+  const bounds = getClauseBounds(text, matchStart, matchEnd);
+  // Also split on coordinating conjunctions when two amounts live in the same sentence
+  // e.g. "Total project budget is ₹40,000, and website budget limit is ₹25,000"
+  const subClauseRaw = bounds.clause;
+  const relStart = matchStart - bounds.start;
+  const relEnd = matchEnd - bounds.start;
+
+  // Find nearest comma / "and" / "but" / "while" / "+" boundary around this match.
+  const sepRegex =
+    /(?:,\s+(?=(?:and|but|while|with|however|plus|for|the|website|site|video|design|dev|development|hosting|marketing|seo|photo|photography|content|branding|total|overall|project|app|store|optional)\b)|;\s*|\s*\+\s*|\s+\b(?:and|but|while|however|plus)\b\s+(?=(?:the\s+|a\s+|an\s+)?(?:website|site|video|design|dev|development|hosting|marketing|seo|photo|photography|content|branding|total|overall|project|app|store|optional|limit|cap|remaining)\b))/gi;
+  let segStart = 0;
+  let segEnd = subClauseRaw.length;
+  let sm: RegExpExecArray | null;
+  while ((sm = sepRegex.exec(subClauseRaw)) !== null) {
+    const sEnd = sm.index + sm[0].length;
+    if (sEnd <= relStart) segStart = sEnd;
+    else if (sm.index >= relEnd && sm.index < segEnd) {
+      segEnd = sm.index;
+      break;
+    }
+  }
+
+  const localSlice = subClauseRaw.slice(segStart, segEnd).trim();
+  const context = localSlice.length >= 4 ? localSlice : subClauseRaw;
+  const absStart = bounds.start + subClauseRaw.indexOf(context, segStart);
+  const absEnd = absStart + context.length;
+
+  const quoteSpan =
+    countWords(context) <= CONFLICT_MAX_QUOTE_WORDS
+      ? trimSpan(text, Math.max(0, absStart), Math.min(text.length, absEnd)) ?? trimSpan(text, matchStart, matchEnd)!
+      : capSpanWords(text, Math.max(0, matchStart - 24), Math.min(text.length, matchEnd + 16), CONFLICT_MAX_QUOTE_WORDS) ??
+        trimSpan(text, matchStart, matchEnd)!;
+
+  return { context, quoteSpan };
+}
+
+export function analyzeBudgetMentions(text: string): BudgetMention[] {
+  const mentions: BudgetMention[] = [];
+  BUDGET_AMOUNT_PATTERN.lastIndex = 0;
+  let m: RegExpExecArray | null;
+
+  while ((m = BUDGET_AMOUNT_PATTERN.exec(text)) !== null) {
+    const raw = m[0];
+    const start = m.index;
+    const end = start + raw.length;
+    const amount = parseBudgetNumber(raw);
+    if (!amount) continue;
+
+    // Ignore plain 4-digit years with no currency or budget keyword (e.g., 2027)
+    const currency = detectCurrency(raw);
+    const hasKM = /\d\s*(?:k|m|lakhs?|cr|crore)\b/i.test(raw);
+    if (!currency && !hasKM) continue;
+
+    const { context, quoteSpan } = findBudgetContextSnippet(text, start, end);
+    const before = text.slice(Math.max(0, start - 14), start);
+    const isRangeBefore = BUDGET_RANGE_BEFORE_PATTERN.test(before);
+    const hasTotalCue = TOTAL_BUDGET_PATTERN.test(context);
+    const subject = hasTotalCue && !/\b(?:website|video|design|dev|hosting|marketing|seo|photo|branding)\s+(?:budget|limit|cap|cost)\b/i.test(context)
+      ? null
+      : extractBudgetSubject(context);
+    const role = classifyBudgetClauseRole(context, subject, hasTotalCue);
+
+    // Check whether this mention connects directly to the previous mention as a numeric range ("₹25k to ₹40k")
+    let isRangePart = isRangeBefore;
+    if (mentions.length > 0) {
+      const prev = mentions[mentions.length - 1];
+      const between = text.slice(prev.span.end, start);
+      const rawBetween = text.slice(
+        Math.min(text.length, prev.span.end),
+        Math.max(prev.span.end, start)
+      );
+      if (BUDGET_RANGE_BETWEEN_PATTERN.test(between) || BUDGET_RANGE_BETWEEN_PATTERN.test(rawBetween)) {
+        prev.isRangePart = true;
+        isRangePart = true;
+      }
+      // Also handle "between ₹25,000 and ₹40,000" where prev had span covering "between ..."
+      if (/\bbetween\s+/i.test(text.slice(Math.max(0, start - 32), start)) && /\band\s*$/i.test(before)) {
+        prev.isRangePart = true;
+        isRangePart = true;
+      }
+    }
+
+    mentions.push({
+      amount,
+      currency,
+      role,
+      subject,
+      isRangePart,
+      span: quoteSpan,
+    });
+  }
+
+  return mentions;
+}
+
+function compareBudgetPair(a: BudgetMention, b: BudgetMention): PairRelationAssessment {
+  if (a.amount === b.amount) {
+    return { classification: 'compatible', reason: 'Both mentions refer to the same amount.' };
+  }
+  if (a.isRangePart && b.isRangePart) {
+    return { classification: 'compatible', reason: 'These figures form a budget range.' };
+  }
+  if (a.role === 'historical' || b.role === 'historical') {
+    return { classification: 'compatible', reason: 'One figure refers to past spending rather than this project.' };
+  }
+  if (a.role === 'recurring' || b.role === 'recurring') {
+    if (a.role !== b.role) {
+      return {
+        classification: 'compatible',
+        reason: 'One figure is a recurring or third-party cost and the other is a one-time budget.',
+      };
+    }
+  }
+  if (a.role === 'optional' || b.role === 'optional') {
+    return {
+      classification: 'scope_uncertainty',
+      reason: 'An optional or out-of-scope expense should be confirmed separately from the agreed budget.',
+      suggestedQuestion: 'Should the optional or additional item be quoted separately from the main budget?',
+    };
+  }
+  if (a.currency && b.currency && a.currency !== b.currency) {
+    return {
+      classification: 'missing_decision',
+      reason: `Amounts are given in different currencies (${a.currency} and ${b.currency}).`,
+      suggestedQuestion: `Which currency (${a.currency} or ${b.currency}) should we use for the final quote?`,
+    };
+  }
+
+  // Total vs. component sub-budget / cap
+  const aIsTotal = a.role === 'total';
+  const bIsTotal = b.role === 'total';
+  const aIsSub = a.role === 'sub_budget' || (a.role === 'cap' && a.subject !== null);
+  const bIsSub = b.role === 'sub_budget' || (b.role === 'cap' && b.subject !== null);
+
+  if ((aIsTotal && bIsSub) || (bIsTotal && aIsSub)) {
+    const total = aIsTotal ? a : b;
+    const sub = aIsTotal ? b : a;
+    if (sub.amount <= total.amount) {
+      const remainder = total.amount - sub.amount;
+      const currency = total.currency ?? sub.currency;
+      const subLabel = sub.subject ?? 'this part';
+      return {
+        classification: 'compatible',
+        reason:
+          remainder > 0
+            ? `The ${subLabel} limit fits inside the overall budget, leaving ${formatCurrencyAmount(remainder, currency)} unallocated.`
+            : `The ${subLabel} limit uses the full overall budget.`,
+        suggestedQuestion:
+          remainder > 0
+            ? `With ${formatCurrencyAmount(sub.amount, currency)} capped for the ${subLabel} out of ${formatCurrencyAmount(total.amount, currency)} total, how should the remaining ${formatCurrencyAmount(remainder, currency)} be allocated?`
+            : undefined,
+      };
+    }
+    return {
+      classification: 'actual_conflict',
+      reason: `The ${sub.subject ?? 'component'} budget (${formatCurrencyAmount(sub.amount, sub.currency)}) exceeds the stated total budget (${formatCurrencyAmount(total.amount, total.currency)}).`,
+    };
+  }
+
+  // Two sub-budgets for different deliverables are compatible (checked against total separately).
+  if (aIsSub && bIsSub && a.subject && b.subject && a.subject !== b.subject) {
+    return {
+      classification: 'compatible',
+      reason: `These budgets apply to different parts of the project (${a.subject} and ${b.subject}).`,
+    };
+  }
+
+  // A general budget plus a clearly scoped sub-budget where sub <= general is also compatible.
+  if (
+    ((a.role === 'general' && bIsSub) || (b.role === 'general' && aIsSub))
+  ) {
+    const overall = a.role === 'general' ? a : b;
+    const sub = a.role === 'general' ? b : a;
+    if (sub.amount <= overall.amount) {
+      const remainder = overall.amount - sub.amount;
+      const currency = overall.currency ?? sub.currency;
+      return {
+        classification: 'compatible',
+        reason: `The ${sub.subject ?? 'item'} limit fits inside the larger budget figure.`,
+        suggestedQuestion:
+          remainder > 0
+            ? `Does the ${formatCurrencyAmount(sub.amount, currency)} ${sub.subject ?? 'item'} limit sit inside the ${formatCurrencyAmount(overall.amount, currency)} budget, and what should the remaining ${formatCurrencyAmount(remainder, currency)} cover?`
+            : undefined,
+      };
+    }
+  }
+
+  return {
+    classification: 'actual_conflict',
+    reason: 'Two conflicting budget figures apply to the same scope.',
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Context-aware timeline / date relationship reasoning
+// ---------------------------------------------------------------------------
 
 const MONTH_MAP: Record<string, number> = {
   january: 1,
@@ -319,33 +712,49 @@ const MONTH_MAP: Record<string, number> = {
 };
 
 const DATE_VALUE_PATTERN =
-  /\b(?:(?:live|launch(?:ing)?|ready|delivered|done|deadline|due|target)\s+(?:by|on|before)\s+)?(?:(\d{1,2})(?:st|nd|rd|th)?\s+(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)(?:\s*,?\s*(\d{4}))?|(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s*,?\s*(\d{4}))?|(\d{4})-(\d{2})-(\d{2}))\b/gi;
+  /\b(?:(?:live|launch(?:ing)?|ready|delivered|delivery|done|deadline|due|target)\s+(?:by|on|before)\s+)?(?:(\d{1,2})(?:st|nd|rd|th)?\s+(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)(?:\s*,?\s*(\d{4}))?|(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s*,?\s*(\d{4}))?|(\d{4})-(\d{2})-(\d{2}))\b/gi;
 
-const BUDGET_VALUE_PATTERN =
-  /(?:\b(?:budget(?:\s+(?:is|of|around|about|approx\.?|roughly|capped\s+at|max(?:imum)?))?|price|cost|spend|up\s+to)\s+)?([$£€₹¥]\s*\d[\d,]*(?:\.\d+)?(?:\s*[kKmM])?|\b\d[\d,]*(?:\.\d+)?\s*(?:k|m|usd|inr|eur|gbp|aud|cad|sgd|rs\.?|rupees?|dollars?|pounds?|euros?)\b)/gi;
+// Day-of-month commitments when paired with launch/delivery/deadline verbs (e.g. "launch on 10th ... launch on 20th").
+const ORDINAL_COMMITMENT_PATTERN =
+  /\b(?:live|launch(?:ing)?|ready|deliver(?:ed|y)?|done|deadline|due|go\s+live|changed\s+to|moved\s+to|shifted\s+to)\s+(?:by|on|before|to)?\s*(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\b/gi;
 
-const PAGE_COUNT_PATTERN = /\b(\d{1,3})\s*(?:-|\s)?pages?\b/gi;
+const MILESTONE_DATE_PATTERN =
+  /\b(?:draft|mockup|wireframe|prototype|first\s+version|v1|review|approval|approve|sign[-\s]?off|kickoff|kick[-\s]?off|start|begin|content\s+ready|photos?\s+by|images?\s+by|assets?\s+by|copy\s+by|deposit|milestone|phase\s*1|beta|staging|demo|testing|qa|soft\s+launch|feedback)\b/i;
 
-function parseBudgetKey(raw: string): string | null {
-  const cleaned = raw.toLowerCase().replace(/,/g, '').trim();
-  const numMatch = /(\d+(?:\.\d+)?)\s*([km])?/.exec(cleaned);
-  if (!numMatch) return null;
-  let value = Number.parseFloat(numMatch[1]);
-  if (!Number.isFinite(value) || value <= 0) return null;
-  if (numMatch[2] === 'k') value *= 1_000;
-  if (numMatch[2] === 'm') value *= 1_000_000;
-  // Filter out tiny stray numbers like "1k" unless paired with currency or budget keyword
-  if (value < 50 && !/[$£€₹¥]|usd|inr|eur|gbp|aud|cad|sgd|rs|rupee|dollar|pound|euro|k\b|m\b/i.test(cleaned)) {
-    return null;
-  }
-  return String(Math.round(value));
+const TENTATIVE_DATE_PATTERN =
+  /\b(?:ideally|hopefully|prefer(?:red|ably)?|maybe|might|could|tentative(?:ly)?|rough(?:ly)?|approx(?:imate(?:ly)?)?|aim(?:ing)?\s+for|around|if\s+possible|suggest(?:ed)?|would\s+be\s+nice|flexible|not\s+fixed|target)\b/i;
+
+const FINAL_DATE_PATTERN =
+  /\b(?:deadline|hard\s+deadline|final|fixed\s+(?:date|delivery|deadline)|must|launch|go\s+live|live\s+(?:on|by)|deliver(?:ed|y)?|due\s+(?:on|by)|changed\s+to|moved\s+to|shifted\s+to|pushed\s+to)\b/i;
+
+function classifyDateRole(clause: string): DateMention['role'] {
+  if (MILESTONE_DATE_PATTERN.test(clause)) return 'milestone';
+  if (TENTATIVE_DATE_PATTERN.test(clause)) return 'tentative';
+  if (FINAL_DATE_PATTERN.test(clause)) return 'final';
+  return 'tentative';
 }
 
-function detectValueConflicts(text: string, sourceId: string): RawConflictCandidate[] {
-  const results: RawConflictCandidate[] = [];
+export function analyzeDateMentions(text: string): DateMention[] {
+  const dates: DateMention[] = [];
 
-  // 1. Conflicting dates
-  const dates: Array<{ key: string; span: LocatedConflictSpan }> = [];
+  const pushDate = (key: string, start: number, end: number) => {
+    const bounds = getClauseBounds(text, start, end);
+    const role = classifyDateRole(bounds.clause);
+    const before = text.slice(Math.max(0, start - 14), start);
+    const isRangePart = BUDGET_RANGE_BEFORE_PATTERN.test(before);
+    const span = capSpanWords(text, start, end, CONFLICT_MAX_QUOTE_WORDS);
+    if (!span) return;
+    if (dates.some((d) => overlaps(d.span.start, d.span.end, span.start, span.end))) return;
+    if (dates.length > 0) {
+      const prev = dates[dates.length - 1];
+      const between = text.slice(prev.span.end, start);
+      if (BUDGET_RANGE_BETWEEN_PATTERN.test(between)) {
+        prev.isRangePart = true;
+      }
+    }
+    dates.push({ key, role, isRangePart, span });
+  };
+
   DATE_VALUE_PATTERN.lastIndex = 0;
   let dm: RegExpExecArray | null;
   while ((dm = DATE_VALUE_PATTERN.exec(text)) !== null) {
@@ -364,106 +773,201 @@ function detectValueConflicts(text: string, sourceId: string): RawConflictCandid
       key = `${dm[7]}-${Number.parseInt(dm[8], 10)}-${Number.parseInt(dm[9], 10)}`;
     }
     if (!key) continue;
-    const span = capSpanWords(text, dm.index, dm.index + dm[0].length, CONFLICT_MAX_QUOTE_WORDS);
-    if (!span) continue;
-    if (!dates.some((d) => d.key === key)) {
-      dates.push({ key, span });
-    }
-  }
-  if (dates.length >= 2) {
-    results.push({
-      kind: 'value',
-      topic: 'timeline',
-      a: { sourceId, ...dates[0].span, quote: dates[0].span.matchedText },
-      b: { sourceId, ...dates[1].span, quote: dates[1].span.matchedText },
-      reason: clampReason('Two different target dates appear in this text.'),
-    });
+    pushDate(key, dm.index, dm.index + dm[0].length);
   }
 
-  // 2. Conflicting budgets
-  const budgets: Array<{ key: string; span: LocatedConflictSpan }> = [];
-  BUDGET_VALUE_PATTERN.lastIndex = 0;
-  let bm: RegExpExecArray | null;
-  while ((bm = BUDGET_VALUE_PATTERN.exec(text)) !== null) {
-    const rawMatch = bm[0];
-    const start = bm.index;
-    const end = start + rawMatch.length;
-    const key = parseBudgetKey(bm[1] ?? rawMatch);
-    if (!key) continue;
-    // Skip matches like "2027" year strings or plain words without budget context
-    const hasCurrencyOrK = /[$£€₹¥]|\b(?:usd|inr|eur|gbp|aud|cad|sgd|rs\.?|rupees?|dollars?|pounds?|euros?)\b|\d[km]\b/i.test(rawMatch);
-    const hasBudgetCue = /\b(?:budget|price|cost|spend|up\s+to)\b/i.test(rawMatch);
-    if (!hasCurrencyOrK && !hasBudgetCue) continue;
-    const span = capSpanWords(text, start, end, CONFLICT_MAX_QUOTE_WORDS);
-    if (!span) continue;
-    if (!budgets.some((b) => b.key === key)) {
-      budgets.push({ key, span });
-    }
-  }
-  if (budgets.length >= 2) {
-    results.push({
-      kind: 'value',
-      topic: 'budget',
-      a: { sourceId, ...budgets[0].span, quote: budgets[0].span.matchedText },
-      b: { sourceId, ...budgets[1].span, quote: budgets[1].span.matchedText },
-      reason: clampReason('Two different budget figures appear in this text.'),
-    });
+  ORDINAL_COMMITMENT_PATTERN.lastIndex = 0;
+  let om: RegExpExecArray | null;
+  while ((om = ORDINAL_COMMITMENT_PATTERN.exec(text)) !== null) {
+    const day = Number.parseInt(om[1], 10);
+    if (!Number.isFinite(day) || day < 1 || day > 31) continue;
+    // Skip ordinals that are already part of a full date match like "launch on 10th January"
+    const alreadyCovered = dates.some((d) => overlaps(d.span.start, d.span.end, om!.index, om!.index + om![0].length));
+    if (alreadyCovered) continue;
+    pushDate(`day-${day}`, om.index, om.index + om[0].length);
   }
 
-  // 3. Conflicting page counts
-  const pageCounts: Array<{ count: number; span: LocatedConflictSpan }> = [];
+  return dates;
+}
+
+function compareDatePair(a: DateMention, b: DateMention): PairRelationAssessment {
+  if (a.key === b.key) {
+    return { classification: 'compatible', reason: 'Both mentions refer to the same date.' };
+  }
+  if (a.isRangePart && b.isRangePart) {
+    return { classification: 'compatible', reason: 'These dates form a delivery window.' };
+  }
+  if (a.role === 'milestone' || b.role === 'milestone') {
+    return {
+      classification: 'compatible',
+      reason: 'One date is an interim milestone and the other is a separate target or launch date.',
+    };
+  }
+  if (a.role === 'tentative' && b.role === 'tentative') {
+    return {
+      classification: 'missing_decision',
+      reason: 'Multiple suggested dates appear without a confirmed final deadline.',
+      suggestedQuestion: 'Which date should be treated as the confirmed delivery deadline?',
+    };
+  }
+  if (a.role === 'tentative' || b.role === 'tentative') {
+    return {
+      classification: 'missing_decision',
+      reason: 'One date reads as a suggestion or preference rather than a confirmed deadline.',
+      suggestedQuestion: 'Should we plan for the suggested date or the firmer deadline stated here?',
+    };
+  }
+  return {
+    classification: 'actual_conflict',
+    reason: 'Two different final delivery or launch dates appear without confirming which one holds.',
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Context-aware value conflict detection
+// ---------------------------------------------------------------------------
+
+const PAGE_COUNT_PATTERN = /\b(\d{1,3})\s*(?:-|\s)?pages?\b/gi;
+const PAGE_RANGE_PATTERN = /\b\d{1,3}\s*(?:-|–|to)\s*\d{1,3}\s*pages?\b/i;
+
+function detectValueConflicts(text: string, sourceId: string): RawConflictCandidate[] {
+  const results: RawConflictCandidate[] = [];
+
+  // 1. Conflicting final dates
+  const dates = analyzeDateMentions(text);
+  for (let i = 0; i < dates.length; i++) {
+    let found = false;
+    for (let j = i + 1; j < dates.length; j++) {
+      if (dates[i].key === dates[j].key) continue;
+      const assessment = compareDatePair(dates[i], dates[j]);
+      if (assessment.classification === 'actual_conflict') {
+        results.push({
+          kind: 'value',
+          topic: 'timeline',
+          a: { sourceId, ...dates[i].span, quote: dates[i].span.matchedText },
+          b: { sourceId, ...dates[j].span, quote: dates[j].span.matchedText },
+          reason: clampReason(assessment.reason),
+        });
+        found = true;
+        break;
+      }
+    }
+    if (found) break;
+  }
+
+  // 2. Context-aware budget conflicts (sub-budget <= total is COMPATIBLE, never a conflict)
+  const budgets = analyzeBudgetMentions(text);
+  const distinctTotals = budgets.filter((b) => b.role === 'total' && !b.isRangePart);
+  const subs = budgets.filter(
+    (b) => (b.role === 'sub_budget' || (b.role === 'cap' && b.subject !== null)) && !b.isRangePart
+  );
+
+  // Pairwise budget conflict checks
+  let budgetConflictAdded = false;
+  for (let i = 0; i < budgets.length && !budgetConflictAdded; i++) {
+    for (let j = i + 1; j < budgets.length; j++) {
+      if (budgets[i].amount === budgets[j].amount) continue;
+      const assessment = compareBudgetPair(budgets[i], budgets[j]);
+      if (assessment.classification === 'actual_conflict') {
+        results.push({
+          kind: 'value',
+          topic: 'budget',
+          a: { sourceId, ...budgets[i].span, quote: budgets[i].span.matchedText },
+          b: { sourceId, ...budgets[j].span, quote: budgets[j].span.matchedText },
+          reason: clampReason(assessment.reason),
+        });
+        budgetConflictAdded = true;
+        break;
+      }
+    }
+  }
+
+  // Also check if distinct non-overlapping deliverable sub-budgets exceed an explicit total budget
+  if (!budgetConflictAdded && distinctTotals.length > 0 && subs.length >= 2) {
+    const total = distinctTotals[0];
+    const bySubject = new Map<string, BudgetMention>();
+    for (const sub of subs) {
+      if (!sub.subject) continue;
+      if (total.currency && sub.currency && total.currency !== sub.currency) continue;
+      if (!bySubject.has(sub.subject)) bySubject.set(sub.subject, sub);
+    }
+    if (bySubject.size >= 2) {
+      const sum = Array.from(bySubject.values()).reduce((acc, s) => acc + s.amount, 0);
+      if (sum > total.amount) {
+        const subItems = Array.from(bySubject.values());
+        results.push({
+          kind: 'value',
+          topic: 'budget',
+          a: { sourceId, ...total.span, quote: total.span.matchedText },
+          b: {
+            sourceId,
+            start: Math.min(subItems[0].span.start, subItems[1].span.start),
+            end: Math.max(subItems[0].span.end, subItems[1].span.end),
+            quote:
+              countWords(
+                text.slice(
+                  Math.min(subItems[0].span.start, subItems[1].span.start),
+                  Math.max(subItems[0].span.end, subItems[1].span.end)
+                )
+              ) <= CONFLICT_MAX_QUOTE_WORDS
+                ? text
+                    .slice(
+                      Math.min(subItems[0].span.start, subItems[1].span.start),
+                      Math.max(subItems[0].span.end, subItems[1].span.end)
+                    )
+                    .trim()
+                : subItems[0].span.matchedText,
+          },
+          reason: clampReason(
+            `Component budgets total ${formatCurrencyAmount(sum, total.currency)}, exceeding the ${formatCurrencyAmount(total.amount, total.currency)} total budget.`
+          ),
+        });
+      }
+    }
+  }
+
+  // 3. Conflicting page counts (skip ranges, historical counts, and separate deliverables like brochure/PDF)
+  const pageCounts: Array<{ count: number; span: LocatedConflictSpan; subject: string }> = [];
   PAGE_COUNT_PATTERN.lastIndex = 0;
   let pm: RegExpExecArray | null;
   while ((pm = PAGE_COUNT_PATTERN.exec(text)) !== null) {
+    const bounds = getClauseBounds(text, pm.index, pm.index + pm[0].length);
+    if (PAGE_RANGE_PATTERN.test(bounds.clause)) continue;
+    if (/\b(?:currently|existing|old|previous|right\s+now|used\s+to)\b/i.test(bounds.clause)) continue;
     const count = Number.parseInt(pm[1], 10);
     if (!Number.isFinite(count) || count <= 0 || count > 500) continue;
+    const after = text.slice(pm.index, Math.min(text.length, pm.index + pm[0].length + 20)).toLowerCase();
+    const subject = /\b(brochure|pdf|deck|guide|flyer|document|doc|report|ebook)\b/.test(after)
+      ? 'document'
+      : 'website';
     const span = capSpanWords(text, pm.index, pm.index + pm[0].length, CONFLICT_MAX_QUOTE_WORDS);
     if (!span) continue;
-    if (!pageCounts.some((p) => p.count === count)) {
-      pageCounts.push({ count, span });
+    if (!pageCounts.some((p) => p.count === count && p.subject === subject)) {
+      pageCounts.push({ count, span, subject });
     }
   }
-  if (pageCounts.length >= 2) {
+  const websitePageCounts = pageCounts.filter((p) => p.subject === 'website');
+  if (websitePageCounts.length >= 2) {
     results.push({
       kind: 'value',
       topic: 'pages',
-      a: { sourceId, ...pageCounts[0].span, quote: pageCounts[0].span.matchedText },
-      b: { sourceId, ...pageCounts[1].span, quote: pageCounts[1].span.matchedText },
-      reason: clampReason('Two different page counts appear in this text.'),
+      a: { sourceId, ...websitePageCounts[0].span, quote: websitePageCounts[0].span.matchedText },
+      b: { sourceId, ...websitePageCounts[1].span, quote: websitePageCounts[1].span.matchedText },
+      reason: clampReason('Two different page counts appear for the website.'),
     });
   }
 
   return results;
 }
 
+// ---------------------------------------------------------------------------
+// Exclusion conflicts (hard exclusions only — NOT "outside original scope")
+// ---------------------------------------------------------------------------
+
 const EXCLUSION_STOPWORDS = new Set([
-  'a',
-  'an',
-  'the',
-  'and',
-  'or',
-  'but',
-  'for',
-  'with',
-  'to',
-  'of',
-  'in',
-  'on',
-  'at',
-  'by',
-  'is',
-  'are',
-  'be',
-  'any',
-  'extra',
-  'more',
-  'just',
-  'only',
-  'need',
-  'needed',
-  'want',
-  'please',
-  'really',
+  'a', 'an', 'the', 'and', 'or', 'but', 'for', 'with', 'to', 'of', 'in', 'on', 'at', 'by',
+  'is', 'are', 'be', 'any', 'extra', 'more', 'just', 'only', 'need', 'needed', 'want',
+  'please', 'really',
 ]);
 
 function stemToken(token: string): string {
@@ -488,6 +992,21 @@ function getContentStems(phrase: string): string[] {
 const EXCLUSION_PATTERN =
   /\b(no|without|exclude|excluding|skip|don['’]?t\s+(?:want|need|include))\s+([a-z0-9][a-z0-9\s-]{1,40}?)(?=[.,;!\n]|(?:\s+(?:and|but|or|just|only|please|for|to|we|customers|users|if|when)\b)|$)/gi;
 
+const SCOPE_UNCERTAINTY_CUE_PATTERN =
+  /\b(?:outside\s+(?:the\s+)?original|not\s+in\s+(?:the\s+)?original|not\s+discussed|additional\s+request|might\s+(?:also\s+)?(?:want|need|add)|maybe\s+(?:add|include)|optional(?:ly)?|later\s+phase|future\s+phase|not\s+yet\s+approved|if\s+time\s+permits|nice\s+to\s+have|unlimited\s+revisions?|endless\s+(?:revisions?|tweaks?|changes?))\b/i;
+
+const MISSING_DECISION_CUE_PATTERN =
+  /\b(?:undecided|not\s+decided|haven['’]?t\s+decided|still\s+deciding|deciding\s+between|choosing\s+between|tbd|to\s+be\s+decided|to\s+be\s+confirmed|tbc|not\s+(?:yet\s+)?confirmed|not\s+sure\s+(?:whether|if|which|who|what)|still\s+figuring\s+out|comparing\s+\w+\s+(?:and|vs\.?|or))\b/i;
+
+const OR_CHOICE_PATTERN =
+  /\b(?:either\s+)?([A-Z][a-zA-Z0-9.+_-]{1,20}|shopify|wordpress|webflow|wix|squarespace|razorpay|cashfree|stripe|paypal|vercel|netlify|aws|react|nextjs|next\.js)\s+(?:or|vs\.?|versus)\s+([A-Z][a-zA-Z0-9.+_-]{1,20}|shopify|wordpress|webflow|wix|squarespace|razorpay|cashfree|stripe|paypal|vercel|netlify|aws|react|nextjs|next\.js)\b/i;
+
+const DEPENDENCY_CUE_PATTERN =
+  /\b(?:will\s+(?:be\s+)?(?:provided|shared|sent|supplied|delivered)\s*(?:later|soon|next\s+week|separately|by\s+(?:us|me|the\s+client))?|we['’]?ll\s+(?:send|share|provide|supply)|i['’]?ll\s+(?:send|share|provide|supply)|pending\s+from\s+(?:our|client|their)\s+side|waiting\s+(?:for|on)\s+(?:the\s+)?(?:client|content|copy|photos?|images?|assets?|logo|access|credentials)|to\s+be\s+(?:provided|supplied|shared)\s+(?:later|by\s+client))\b/i;
+
+const APPROVAL_DEPENDENCY_CUE_PATTERN =
+  /\b(?:approv(?:e|al|ed)\s+[^.!?\n;]{1,50}\s+before\s+|sign[-\s]?off\s+[^.!?\n;]{1,50}\s+before\s+|before\s+(?:proceeding|moving\s+(?:forward|on)|building|starting|the\s+full\s+design|full\s+design|development)|only\s+(?:proceed|continue|start)\s+(?:after|once)\s+(?:approval|approved|sign[-\s]?off)|once\s+[^.!?\n;]{1,35}\s+(?:is\s+)?approved)\b/i;
+
 function findPositiveMatchForStems(
   text: string,
   stems: string[],
@@ -495,15 +1014,16 @@ function findPositiveMatchForStems(
 ): LocatedConflictSpan | null {
   if (stems.length === 0) return null;
   const tail = text.slice(searchFromIndex);
-  // Split into sentence/clause windows so quotes stay tight and verbatim.
   const clauseRegex = /[^.!?\n;]+/g;
   let cm: RegExpExecArray | null;
   while ((cm = clauseRegex.exec(tail)) !== null) {
     const clause = cm[0];
     const clauseStart = searchFromIndex + cm.index;
     const lowerClause = clause.toLowerCase();
-    // Skip clauses that negate again right before the concept.
     if (/\b(?:no|without|exclude|excluding|skip|don['’]?t\s+(?:want|need|include))\b/i.test(lowerClause)) {
+      continue;
+    }
+    if (SCOPE_UNCERTAINTY_CUE_PATTERN.test(lowerClause)) {
       continue;
     }
     const wordMatches = [...clause.matchAll(/[a-z0-9]+/gi)];
@@ -525,7 +1045,6 @@ function findPositiveMatchForStems(
     }
     if (!allFound) continue;
 
-    // Require positive request context or tight phrasing.
     const wantsIt =
       /\b(?:should|need|needs|want|wants|include|add|must|enable|allow|let|actually|please|with)\b/i.test(
         lowerClause
@@ -534,7 +1053,6 @@ function findPositiveMatchForStems(
 
     const minPos = Math.min(...matchedPositions.map((p) => p.index));
     const maxPos = Math.max(...matchedPositions.map((p) => p.end));
-    // Expand slightly to keep readable subject if short (e.g., "customers should order online").
     const trimmedClause = clause.trim();
     if (countWords(trimmedClause) <= 8) {
       const span = trimSpan(text, clauseStart, clauseStart + clause.length);
@@ -555,6 +1073,19 @@ function inferExclusionTopic(phrase: string): DecisionTopic {
   return 'features';
 }
 
+function inferClauseTopic(clause: string): DecisionTopic {
+  const lower = clause.toLowerCase();
+  if (/\b(?:approv|sign[-\s]?off)\b/.test(lower)) return 'approval';
+  if (/\b(?:host|hosting|domain|server|ssl|cloud|vercel|netlify|aws)\b/.test(lower)) return 'hosting';
+  if (/\b(?:budget|cost|price|fee|rupee|inr|usd|\$|₹|€|£)\b/.test(lower)) return 'budget';
+  if (/\b(?:launch|deadline|delivery|deliver|revision|timeline|date)\b/.test(lower)) return 'timeline';
+  if (/\b(?:photo|image|logo|video|brand|asset|illustration)\b/.test(lower)) return 'assets';
+  if (/\b(?:copy|text|content|article|blog\s+post)\b/.test(lower)) return 'content';
+  if (/\b(?:maint|maintenance|support\s+plan|backup)\b/.test(lower)) return 'maintenance';
+  if (/\b(?:page|screen|sitemap)\b/.test(lower)) return 'pages';
+  return 'features';
+}
+
 function detectExclusionConflicts(text: string, sourceId: string): RawConflictCandidate[] {
   const results: RawConflictCandidate[] = [];
   EXCLUSION_PATTERN.lastIndex = 0;
@@ -565,8 +1096,10 @@ function detectExclusionConflicts(text: string, sourceId: string): RawConflictCa
     const stems = getContentStems(rawPhrase);
     if (stems.length === 0) continue;
 
-    // Avoid false positives on generic words like "no worries", "no problem", "no preference".
-    if (stems.length === 1 && /^(problem|worry|worries|issue|preference|idea|rush|hurry|budget|date|deadline|info|detail)$/.test(stems[0])) {
+    if (
+      stems.length === 1 &&
+      /^(problem|worry|worries|issue|preference|idea|rush|hurry|budget|date|deadline|info|detail)$/.test(stems[0])
+    ) {
       continue;
     }
 
@@ -600,8 +1133,283 @@ function detectExclusionConflicts(text: string, sourceId: string): RawConflictCa
   return results;
 }
 
+// ---------------------------------------------------------------------------
+// Shared statement & pair classification helpers
+// ---------------------------------------------------------------------------
+
+/**
+ * Classifies a single requirement clause when it represents a non-conflict
+ * uncertainty (missing decision, scope uncertainty, dependency, or approval dependency).
+ */
+export function classifyStatement(
+  clause: string
+): Exclude<UncertaintyClassification, 'actual_conflict' | 'compatible'> | null {
+  const trimmed = clause.trim();
+  if (!trimmed) return null;
+  if (APPROVAL_DEPENDENCY_CUE_PATTERN.test(trimmed)) return 'approval_dependency';
+  if (DEPENDENCY_CUE_PATTERN.test(trimmed)) return 'dependency';
+  if (SCOPE_UNCERTAINTY_CUE_PATTERN.test(trimmed)) return 'scope_uncertainty';
+  if (MISSING_DECISION_CUE_PATTERN.test(trimmed)) return 'missing_decision';
+  if (OR_CHOICE_PATTERN.test(trimmed) && /\b(?:or|vs\.?|versus|not\s+sure|decide|between|either|which|maybe|tbd|option)\b/i.test(trimmed)) {
+    return 'missing_decision';
+  }
+  return null;
+}
+
+/**
+ * Extracts structured, evidence-backed uncertainty signals (missing decisions,
+ * scope uncertainties, dependencies, approval dependencies) from client text.
+ * Never produces false conflict warnings.
+ */
+export function extractUncertaintySignals(text: string): UncertaintySignal[] {
+  if (!text || text.trim().length < 8) return [];
+  const signals: UncertaintySignal[] = [];
+  const windows = getSentenceWindows(text);
+
+  for (const w of windows) {
+    const classification = classifyStatement(w.clause);
+    if (!classification) continue;
+
+    const quoteSpan = capSpanWords(text, w.start, w.end, CONFLICT_MAX_QUOTE_WORDS);
+    if (!quoteSpan) continue;
+    const lower = w.clause.toLowerCase();
+    const topic = inferClauseTopic(w.clause);
+
+    if (classification === 'approval_dependency') {
+      signals.push({
+        classification,
+        topic: 'approval',
+        quote: quoteSpan.matchedText,
+        start: quoteSpan.start,
+        end: quoteSpan.end,
+        priority: 2,
+        reason: 'Work proceeds in stages waiting on client sign-off, not a contradiction.',
+        question: 'How quickly can you share feedback and approval at this review stage so the schedule stays on track?',
+      });
+    } else if (classification === 'dependency') {
+      signals.push({
+        classification,
+        topic,
+        quote: quoteSpan.matchedText,
+        start: quoteSpan.start,
+        end: quoteSpan.end,
+        priority: 2,
+        reason: 'Client-supplied input arrives later as a schedule dependency, not a conflict.',
+        question: `When do you expect to share the items mentioned ("${shortenQuoteToWords(quoteSpan.matchedText, 6)}") so we can plan delivery dates?`,
+      });
+    } else if (classification === 'scope_uncertainty') {
+      const isUnlimitedRevisions = /\bunlimited\s+revisions?|endless\s+(?:revisions?|tweaks?|changes?)\b/i.test(lower);
+      signals.push({
+        classification,
+        topic: isUnlimitedRevisions ? 'definition of done' : topic,
+        quote: quoteSpan.matchedText,
+        start: quoteSpan.start,
+        end: quoteSpan.end,
+        priority: 1,
+        reason: isUnlimitedRevisions
+          ? 'Open-ended revision requests create scope and schedule uncertainty rather than a hard contradiction.'
+          : 'It is unclear whether this extra or unapproved request belongs in the agreed scope.',
+        question: isUnlimitedRevisions
+          ? 'How many revision rounds should be included before additional changes affect the price or delivery date?'
+          : `Should "${shortenQuoteToWords(quoteSpan.matchedText, 7)}" be included in the agreed scope and priced separately, or left out?`,
+      });
+    } else if (classification === 'missing_decision') {
+      const orMatch = OR_CHOICE_PATTERN.exec(w.clause);
+      const isCostUnconfirmed = /\b(?:cost|price|fee|hosting|domain)\b/i.test(lower);
+      signals.push({
+        classification,
+        topic,
+        quote: quoteSpan.matchedText,
+        start: quoteSpan.start,
+        end: quoteSpan.end,
+        priority: topic === 'budget' || topic === 'hosting' || topic === 'features' ? 1 : 2,
+        reason: orMatch
+          ? `A choice between ${orMatch[1]} and ${orMatch[2]} has not been made yet.`
+          : isCostUnconfirmed
+            ? 'This cost has not been confirmed yet.'
+            : 'This choice is still undecided in the request.',
+        question: orMatch
+          ? `Have you decided between ${orMatch[1]} and ${orMatch[2]}, or should we compare both options before quoting?`
+          : isCostUnconfirmed
+            ? `Should "${shortenQuoteToWords(quoteSpan.matchedText, 7)}" be included in our quote or paid directly by you?`
+            : `What is your final decision on "${shortenQuoteToWords(quoteSpan.matchedText, 7)}"?`,
+      });
+    }
+  }
+
+  // Add a subtle allocation question when a sub-budget fits cleanly inside a total budget.
+  const budgets = analyzeBudgetMentions(text);
+  const totalBudget = budgets.find((b) => b.role === 'total' && !b.isRangePart);
+  const subBudget = budgets.find(
+    (b) => (b.role === 'sub_budget' || (b.role === 'cap' && b.subject !== null)) && !b.isRangePart
+  );
+  if (totalBudget && subBudget && subBudget.amount < totalBudget.amount) {
+    const assessment = compareBudgetPair(totalBudget, subBudget);
+    if (assessment.classification === 'compatible' && assessment.suggestedQuestion) {
+      signals.push({
+        classification: 'missing_decision',
+        topic: 'budget',
+        quote: subBudget.span.matchedText,
+        start: subBudget.span.start,
+        end: subBudget.span.end,
+        priority: 1,
+        reason: assessment.reason,
+        question: assessment.suggestedQuestion,
+      });
+    }
+  }
+
+  return signals;
+}
+
+/**
+ * Evaluates a pair of quotes (from either Gemini or deterministic rules) to reject
+ * false-positive conflicts such as design preferences paired with features,
+ * sub-budgets inside totals, milestones before launch, dependencies, or approval gates.
+ */
+export function classifyPairRelation(
+  fullText: string,
+  quoteA: string,
+  quoteB: string,
+  topic: DecisionTopic,
+  modelReason = ''
+): PairRelationAssessment {
+  const combinedText = `${quoteA} ${quoteB} ${modelReason}`;
+
+  // 1. Design preference + functional feature(s) are ALWAYS compatible.
+  if (
+    (isDesignPreferencePhrase(quoteA) && isFunctionalFeaturePhrase(quoteB)) ||
+    (isDesignPreferencePhrase(quoteB) && isFunctionalFeaturePhrase(quoteA))
+  ) {
+    return {
+      classification: 'compatible',
+      reason: 'A minimal or simple visual design preference is compatible with full interactive features.',
+    };
+  }
+  if (
+    isDesignPreferencePhrase(quoteA) &&
+    !isHardScopeRestriction(quoteA) &&
+    topic !== 'budget' &&
+    topic !== 'timeline'
+  ) {
+    return {
+      classification: 'compatible',
+      reason: 'Design style preferences do not restrict functional requirements.',
+    };
+  }
+  if (
+    isDesignPreferencePhrase(quoteB) &&
+    !isHardScopeRestriction(quoteB) &&
+    topic !== 'budget' &&
+    topic !== 'timeline'
+  ) {
+    return {
+      classification: 'compatible',
+      reason: 'Design style preferences do not restrict functional requirements.',
+    };
+  }
+
+  // 2. Approval gates & client-supplied dependencies are NOT conflicts.
+  if (APPROVAL_DEPENDENCY_CUE_PATTERN.test(quoteA) || APPROVAL_DEPENDENCY_CUE_PATTERN.test(quoteB)) {
+    return {
+      classification: 'approval_dependency',
+      reason: 'This describes an approval gate before the next step, not a contradiction.',
+    };
+  }
+  if (DEPENDENCY_CUE_PATTERN.test(quoteA) || DEPENDENCY_CUE_PATTERN.test(quoteB)) {
+    return {
+      classification: 'dependency',
+      reason: 'This is a delivery dependency on client-supplied inputs, not a conflict.',
+    };
+  }
+
+  // 3. Undecided choices (e.g. "Razorpay or Cashfree", "Shopify or WordPress", "hosting cost not confirmed").
+  if (
+    MISSING_DECISION_CUE_PATTERN.test(quoteA) ||
+    MISSING_DECISION_CUE_PATTERN.test(quoteB) ||
+    (OR_CHOICE_PATTERN.test(quoteA) && !isHardScopeRestriction(quoteB)) ||
+    (OR_CHOICE_PATTERN.test(quoteB) && !isHardScopeRestriction(quoteA))
+  ) {
+    return {
+      classification: 'missing_decision',
+      reason: 'This represents an open decision rather than two contradicting commitments.',
+    };
+  }
+
+  // 4. Scope uncertainty / optional out-of-scope additions / unlimited revisions.
+  const aIsScopeUncertain = SCOPE_UNCERTAINTY_CUE_PATTERN.test(quoteA);
+  const bIsScopeUncertain = SCOPE_UNCERTAINTY_CUE_PATTERN.test(quoteB);
+  if (aIsScopeUncertain || bIsScopeUncertain) {
+    return {
+      classification: 'scope_uncertainty',
+      reason: 'This flags an optional, unapproved, or open-ended ask rather than a direct contradiction.',
+    };
+  }
+
+  // 5. Cross-topic guard: do not tie an unapproved extra deliverable directly to an overall budget as a conflict.
+  const budgetsInA = analyzeBudgetMentions(quoteA);
+  const budgetsInB = analyzeBudgetMentions(quoteB);
+  if ((budgetsInA.length > 0 && budgetsInB.length === 0) || (budgetsInB.length > 0 && budgetsInA.length === 0)) {
+    const nonBudgetSide = budgetsInA.length > 0 ? quoteB : quoteA;
+    if (SCOPE_UNCERTAINTY_CUE_PATTERN.test(nonBudgetSide) || /\b(?:outside|additional|video|extra|optional|later|future|bonus)\b/i.test(nonBudgetSide)) {
+      return {
+        classification: 'scope_uncertainty',
+        reason: 'An additional or out-of-scope item should not be treated as conflicting with the overall budget.',
+      };
+    }
+  }
+
+  // 6. Budget pair analysis (total vs sub-budget, recurring vs one-time, range, etc.).
+  if (topic === 'budget' || (budgetsInA.length > 0 && budgetsInB.length > 0)) {
+    const fullBudgets = analyzeBudgetMentions(fullText);
+    const locA = locateQuoteInSource(fullText, quoteA);
+    const locB = locateQuoteInSource(fullText, quoteB);
+    const matchA = locA
+      ? fullBudgets.find((b) => overlaps(b.span.start, b.span.end, locA.start, locA.end))
+      : budgetsInA[0];
+    const matchB = locB
+      ? fullBudgets.find((b) => overlaps(b.span.start, b.span.end, locB.start, locB.end))
+      : budgetsInB[0];
+    if (matchA && matchB) {
+      return compareBudgetPair(matchA, matchB);
+    }
+  }
+
+  // 7. Timeline pair analysis (milestone vs launch, tentative vs final, range, etc.).
+  const datesInA = analyzeDateMentions(quoteA);
+  const datesInB = analyzeDateMentions(quoteB);
+  if (topic === 'timeline' || (datesInA.length > 0 && datesInB.length > 0)) {
+    const fullDates = analyzeDateMentions(fullText);
+    const locA = locateQuoteInSource(fullText, quoteA);
+    const locB = locateQuoteInSource(fullText, quoteB);
+    const matchA = locA
+      ? fullDates.find((d) => overlaps(d.span.start, d.span.end, locA.start, locA.end))
+      : datesInA[0];
+    const matchB = locB
+      ? fullDates.find((d) => overlaps(d.span.start, d.span.end, locB.start, locB.end))
+      : datesInB[0];
+    if (matchA && matchB) {
+      return compareDatePair(matchA, matchB);
+    }
+  }
+
+  // 8. Guard against model labeling "unlimited revisions + fixed date" as a hard conflict.
+  if (/\brevisions?\b/i.test(combinedText) && /\b(?:unlimited|endless|open[-\s]?ended)\b/i.test(combinedText)) {
+    return {
+      classification: 'scope_uncertainty',
+      reason: 'Unlimited revisions against a fixed date creates scope uncertainty rather than a direct contradiction.',
+    };
+  }
+
+  return {
+    classification: 'actual_conflict',
+    reason: clampReason(modelReason || 'These two statements directly conflict with each other.'),
+  };
+}
+
 /**
  * Pure deterministic conflict detector shared by server rules and unit tests.
+ * Returns only genuine Actual Conflicts.
  */
 export function detectConflictRules(text: string, sourceId = 'request'): RawConflictCandidate[] {
   if (!text || text.trim().length < 10) return [];
@@ -694,12 +1502,20 @@ export function mergeChunkConflicts(params: {
     if (!locA || !locB) continue;
     if (countWords(locA.matchedText) > CONFLICT_MAX_QUOTE_WORDS) continue;
     if (countWords(locB.matchedText) > CONFLICT_MAX_QUOTE_WORDS) continue;
+    const relation = classifyPairRelation(
+      params.fullText,
+      locA.matchedText,
+      locB.matchedText,
+      d.topic,
+      d.reason
+    );
+    if (relation.classification !== 'actual_conflict') continue;
     candidates.push({
       kind: 'value',
       topic: d.topic,
       a: { sourceId, start: locA.start, end: locA.end, quote: locA.matchedText },
       b: { sourceId, start: locB.start, end: locB.end, quote: locB.matchedText },
-      reason: clampReason(d.reason || 'Different values appear in this document.'),
+      reason: clampReason(d.reason || relation.reason),
     });
   }
 
@@ -760,7 +1576,6 @@ export function detectReplyConflicts(params: {
       continue;
     }
 
-    // Also check if the reply explicitly negates a confirmed item.
     const itemStems = getContentStems(oldQuote);
     if (itemStems.length > 0) {
       EXCLUSION_PATTERN.lastIndex = 0;

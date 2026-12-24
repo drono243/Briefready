@@ -11,12 +11,15 @@ import {
   type ScopeCheckItem,
   type ScopeCheckResponse,
   type ScopeCheckVerdict,
+  type UncertaintyClassification,
 } from '../src/types/review.ts';
 import {
   CONFLICT_MAX_QUOTE_WORDS,
   buildConflictQuestionText,
+  classifyPairRelation,
   detectConflictRules,
   detectReplyConflicts,
+  extractUncertaintySignals,
   itemOverlapsConflict,
   locateQuoteInSource,
   materializeConflicts,
@@ -39,6 +42,7 @@ export interface ModelReviewPayload {
     quote?: string | null;
     reason?: string;
     topic?: string;
+    classification?: string;
   }>;
   topics?: Array<{
     topic?: string;
@@ -51,6 +55,9 @@ export interface ModelReviewPayload {
     priority?: number;
     topic?: string;
     relatedLabels?: string[];
+    classification?: string;
+    evidenceQuotes?: string[];
+    reason?: string;
   }>;
   conflicts?: Array<{
     kind?: string;
@@ -536,22 +543,94 @@ export function buildPartialReview(requestText: string, partialReason?: string):
     }
   }
 
+  // Attach deterministic uncertainty signals (missing decisions, scope uncertainties,
+  // dependencies, approval dependencies) before missing-topic fallbacks.
+  const signals = extractUncertaintySignals(requestText);
   const questions: ReviewQuestion[] = [];
   let qSeq = 0;
+
+  for (const signal of signals) {
+    const matchingItem = items.find(
+      (i) =>
+        i.start !== null &&
+        i.end !== null &&
+        overlaps(i.start, i.end, signal.start, signal.end)
+    );
+    let itemIds: string[] = [];
+    if (matchingItem) {
+      if (!matchingItem.classification) {
+        matchingItem.classification = signal.classification;
+      }
+      if (matchingItem.status === 'confirmed' && (signal.classification === 'missing_decision' || signal.classification === 'scope_uncertainty')) {
+        matchingItem.status = 'unclear';
+        matchingItem.reason = signal.reason;
+      }
+      itemIds = [matchingItem.id];
+    } else {
+      const id = makeId('signal', seq++);
+      items.push({
+        id,
+        status: signal.classification === 'dependency' || signal.classification === 'approval_dependency' ? 'confirmed' : 'unclear',
+        category: TOPIC_CATEGORIES[signal.topic],
+        label:
+          signal.classification === 'dependency'
+            ? 'Client dependency'
+            : signal.classification === 'approval_dependency'
+              ? 'Approval gate'
+              : signal.classification === 'scope_uncertainty'
+                ? 'Scope uncertainty'
+                : 'Open decision',
+        quote: signal.quote,
+        start: signal.start,
+        end: signal.end,
+        reason: signal.reason,
+        topic: signal.topic,
+        origin: 'rule',
+        classification: signal.classification,
+      });
+      itemIds = [id];
+    }
+    coveredTopics.add(signal.topic);
+    questions.push({
+      id: makeId('q', qSeq++),
+      text: signal.question,
+      priority: signal.priority,
+      topic: signal.topic,
+      itemIds,
+      classification: signal.classification,
+      evidenceQuotes: [signal.quote],
+      reason: signal.reason,
+    });
+  }
+
   for (const topic of DECISION_TOPICS) {
-    const related = items.filter((i) => i.topic === topic && i.status !== 'confirmed');
+    const hasTopicQuestion = questions.some((q) => q.topic === topic);
+    if (hasTopicQuestion) continue;
+    const related = items.filter(
+      (i) =>
+        i.topic === topic &&
+        i.status !== 'confirmed' &&
+        i.classification !== 'compatible'
+    );
     if (related.length > 0) {
+      const quotes = related
+        .map((r) => r.quote)
+        .filter((q): q is string => Boolean(q && q.trim()))
+        .slice(0, 2);
       questions.push({
         id: makeId('q', qSeq++),
         text: TOPIC_QUESTIONS[topic].text,
         priority: TOPIC_QUESTIONS[topic].priority,
         topic,
         itemIds: related.map((i) => i.id),
+        classification: 'missing_decision',
+        ...(quotes.length > 0 ? { evidenceQuotes: quotes } : {}),
       });
     }
   }
 
-  const finalized = finalizeConflicts(requestText, items, questions, []);
+  const dedupedQuestions = dedupeQuestions(questions);
+  const finalized = finalizeConflicts(requestText, items, dedupedQuestions, []);
 
   return {
     requestText,
@@ -587,10 +666,84 @@ function normalizeConflictKind(raw?: string): ConflictKind {
   return 'scope';
 }
 
+function normalizeUncertaintyClassification(
+  raw?: string
+): UncertaintyClassification | undefined {
+  const cleaned = (raw ?? '').trim().toLowerCase();
+  if (
+    cleaned === 'actual_conflict' ||
+    cleaned === 'missing_decision' ||
+    cleaned === 'scope_uncertainty' ||
+    cleaned === 'dependency' ||
+    cleaned === 'approval_dependency' ||
+    cleaned === 'compatible'
+  ) {
+    return cleaned;
+  }
+  return undefined;
+}
+
+function questionSimilarity(a: string, b: string): number {
+  const tokA = new Set(significantTokens(a));
+  const tokB = new Set(significantTokens(b));
+  if (tokA.size === 0 || tokB.size === 0) return 0;
+  let shared = 0;
+  for (const t of tokA) {
+    if (tokB.has(t)) shared++;
+  }
+  return shared / Math.max(1, Math.min(tokA.size, tokB.size));
+}
+
+function dedupeQuestions(questions: ReviewQuestion[]): ReviewQuestion[] {
+  const result: ReviewQuestion[] = [];
+  // Prefer conflict questions first, then lower priority number, then evidence-backed questions.
+  const ranked = [...questions].sort((a, b) => {
+    const aConflict = a.fromConflict ? 0 : 1;
+    const bConflict = b.fromConflict ? 0 : 1;
+    if (aConflict !== bConflict) return aConflict - bConflict;
+    if (a.priority !== b.priority) return a.priority - b.priority;
+    const aEvidence = a.evidenceQuotes?.length ?? 0;
+    const bEvidence = b.evidenceQuotes?.length ?? 0;
+    return bEvidence - aEvidence;
+  });
+
+  for (const candidate of ranked) {
+    const normText = candidate.text.toLowerCase().replace(/\s+/g, ' ').trim();
+    const isDuplicate = result.some((existing) => {
+      if (existing.fromConflict && candidate.fromConflict) return false;
+      const existingNorm = existing.text.toLowerCase().replace(/\s+/g, ' ').trim();
+      if (existingNorm === normText) return true;
+      if (existing.topic === candidate.topic) {
+        if (questionSimilarity(existing.text, candidate.text) >= 0.72) {
+          return true;
+        }
+        // If an evidence-backed conflict/signal question shares the same quote on the same topic, avoid repeating.
+        if (
+          existing.fromConflict &&
+          candidate.evidenceQuotes?.length &&
+          existing.evidenceQuotes?.length &&
+          candidate.evidenceQuotes.some((q) =>
+            existing.evidenceQuotes!.some((eq) => eq.toLowerCase() === q.toLowerCase())
+          )
+        ) {
+          return true;
+        }
+      }
+      return false;
+    });
+    if (!isDuplicate) {
+      result.push(candidate);
+    }
+  }
+  return result;
+}
+
 /**
  * Merges model conflicts, deterministic rules, and optional chunk discrepancies,
- * demotes any overlapping confirmed items without picking a side, and adds one
- * deterministic Priority 1 question per open conflict.
+ * filters out false-positive conflicts (compatible requirements, sub-budgets inside
+ * totals, milestones, undecided choices, dependencies, approval gates), demotes
+ * overlapping confirmed items only for genuine Actual Conflicts, and adds one
+ * evidence-backed Priority 1 question per open conflict.
  */
 function finalizeConflicts(
   requestText: string,
@@ -600,6 +753,48 @@ function finalizeConflicts(
   chunkDiscrepancies?: ChunkDiscrepancyInput[]
 ): { items: ReviewItem[]; questions: ReviewQuestion[]; conflicts: ReviewConflict[] } {
   const candidates: RawConflictCandidate[] = [];
+  const reclassifiedQuestions: ReviewQuestion[] = [];
+  let rSeq = 0;
+
+  const pushReclassifiedQuestion = (
+    classification: Exclude<UncertaintyClassification, 'actual_conflict' | 'compatible'>,
+    topic: DecisionTopic,
+    quoteA: string,
+    quoteB: string,
+    reason: string,
+    suggestedQuestion?: string
+  ) => {
+    const alreadyCovered = [...questions, ...reclassifiedQuestions].some(
+      (q) =>
+        q.topic === topic &&
+        (q.classification === classification ||
+          q.evidenceQuotes?.some(
+            (eq) =>
+              eq.toLowerCase() === quoteA.toLowerCase() ||
+              eq.toLowerCase() === quoteB.toLowerCase()
+          ))
+    );
+    if (alreadyCovered) return;
+    const text =
+      suggestedQuestion ||
+      (classification === 'scope_uncertainty'
+        ? `Should \u201C${quoteB}\u201D be included in the agreed scope and priced separately?`
+        : classification === 'approval_dependency'
+          ? `What turnaround time should we plan for the approval step mentioned (\u201C${quoteA}\u201D)?`
+          : classification === 'dependency'
+            ? `When do you expect to share the materials mentioned (\u201C${quoteA}\u201D)?`
+            : `What is your decision regarding \u201C${quoteA}\u201D and \u201C${quoteB}\u201D?`);
+    reclassifiedQuestions.push({
+      id: `q-reclass-${++rSeq}`,
+      text,
+      priority: classification === 'dependency' || classification === 'approval_dependency' ? 2 : 1,
+      topic,
+      itemIds: [],
+      classification,
+      evidenceQuotes: [quoteA, quoteB],
+      reason,
+    });
+  };
 
   for (const raw of rawModelConflicts ?? []) {
     const locA = locateQuoteInSource(requestText, raw.quoteA);
@@ -613,9 +808,43 @@ function finalizeConflicts(
     }
     if (locA.start === locB.start && locA.end === locB.end) continue;
 
+    const topic = normalizeTopic(raw.topic);
+    const modelReason = stripEmDash((raw.reason ?? '').trim());
+    const relation = classifyPairRelation(
+      requestText,
+      locA.matchedText,
+      locB.matchedText,
+      topic,
+      modelReason
+    );
+
+    // Reject false-positive conflicts! Only genuine actual_conflict pairs enter conflicts[].
+    if (relation.classification !== 'actual_conflict') {
+      if (relation.classification !== 'compatible') {
+        pushReclassifiedQuestion(
+          relation.classification,
+          topic,
+          locA.matchedText,
+          locB.matchedText,
+          relation.reason,
+          relation.suggestedQuestion
+        );
+      } else if (relation.suggestedQuestion) {
+        pushReclassifiedQuestion(
+          'missing_decision',
+          topic,
+          locA.matchedText,
+          locB.matchedText,
+          relation.reason,
+          relation.suggestedQuestion
+        );
+      }
+      continue;
+    }
+
     candidates.push({
       kind: normalizeConflictKind(raw.kind),
-      topic: normalizeTopic(raw.topic),
+      topic,
       a: {
         sourceId: 'request',
         start: locA.start,
@@ -628,7 +857,7 @@ function finalizeConflicts(
         end: locB.end,
         quote: locB.matchedText,
       },
-      reason: stripEmDash((raw.reason ?? '').trim()) || 'These two statements pull in different directions.',
+      reason: modelReason || relation.reason,
     });
   }
 
@@ -644,7 +873,11 @@ function finalizeConflicts(
 
   const conflicts = materializeConflicts(mergedCandidates, 'conflict');
   if (conflicts.length === 0) {
-    return { items, questions, conflicts: [] };
+    return {
+      items,
+      questions: dedupeQuestions([...questions, ...reclassifiedQuestions]),
+      conflicts: [],
+    };
   }
 
   const nextItems = items.map((item) => ({ ...item }));
@@ -662,9 +895,11 @@ function finalizeConflicts(
         item.status = 'unclear';
         item.reason = 'Conflicts with another statement';
         item.conflictId = conflict.id;
+        item.classification = 'actual_conflict';
       } else if (!item.conflictId) {
         previousItemStatuses[item.id] = item.status;
         item.conflictId = conflict.id;
+        item.classification = 'actual_conflict';
       }
     }
 
@@ -679,12 +914,15 @@ function finalizeConflicts(
       topic: conflict.topic,
       itemIds: relatedItemIds,
       fromConflict: true,
+      classification: 'actual_conflict',
+      evidenceQuotes: [conflict.a.quote, conflict.b.quote],
+      reason: conflict.reason,
     });
   }
 
   return {
     items: nextItems,
-    questions: [...conflictQuestions, ...questions],
+    questions: dedupeQuestions([...conflictQuestions, ...questions, ...reclassifiedQuestions]),
     conflicts,
   };
 }
@@ -784,6 +1022,7 @@ export function postProcessReview(requestText: string, payload: ModelReviewPaylo
         existing.label.toLowerCase() === label.toLowerCase()
     );
     if (!isDuplicate) {
+      const classification = normalizeUncertaintyClassification(raw.classification);
       items.push({
         id: makeId('item', seq++),
         status,
@@ -795,6 +1034,7 @@ export function postProcessReview(requestText: string, payload: ModelReviewPaylo
         reason,
         topic,
         origin: 'model',
+        ...(classification ? { classification } : {}),
       });
     }
   }
@@ -880,7 +1120,7 @@ export function postProcessReview(requestText: string, payload: ModelReviewPaylo
     });
   }
 
-  // Build questions linking back to real item IDs.
+  // Build evidence-backed, deduplicated questions linking back to real item IDs.
   const questions: ReviewQuestion[] = [];
   const rawQuestions = Array.isArray(payload.questions) ? payload.questions : [];
   let qSeq = 0;
@@ -889,6 +1129,11 @@ export function postProcessReview(requestText: string, payload: ModelReviewPaylo
     const text = stripEmDash((rawQ.text ?? '').trim());
     if (!text) continue;
     const topic = normalizeTopic(rawQ.topic);
+    const classification = normalizeUncertaintyClassification(rawQ.classification);
+
+    // Never emit a question specifically asking about compatible requirements.
+    if (classification === 'compatible') continue;
+
     const priority: 1 | 2 | 3 =
       rawQ.priority === 1 || rawQ.priority === 2 || rawQ.priority === 3
         ? rawQ.priority
@@ -902,32 +1147,131 @@ export function postProcessReview(requestText: string, payload: ModelReviewPaylo
         .filter((item) => item.topic === topic && item.status !== 'confirmed')
         .map((item) => item.id);
     }
+
+    // Verify model-supplied evidence quotes strictly verbatim in requestText (<= 15 words).
+    const verifiedQuotes: string[] = [];
+    for (const q of rawQ.evidenceQuotes ?? []) {
+      const located = locateQuoteInText(requestText, q);
+      if (located && cleanWordCount(located.matchedText) <= CONFLICT_MAX_QUOTE_WORDS) {
+        if (!verifiedQuotes.some((existing) => existing.toLowerCase() === located.matchedText.toLowerCase())) {
+          verifiedQuotes.push(located.matchedText);
+        }
+      }
+    }
+
+    // Backfill evidenceQuotes from linked items if model omitted them.
+    if (verifiedQuotes.length === 0 && itemIds.length > 0) {
+      for (const id of itemIds) {
+        const linked = items.find((i) => i.id === id);
+        if (linked?.quote && !verifiedQuotes.includes(linked.quote)) {
+          verifiedQuotes.push(linked.quote);
+          if (verifiedQuotes.length >= 2) break;
+        }
+      }
+    }
+
+    const linkedItems = items.filter((i) => itemIds.includes(i.id));
+    const hasMissingTopicItem = items.some((i) => i.topic === topic && i.status === 'missing');
+    const allLinkedConfirmed =
+      linkedItems.length > 0 && linkedItems.every((i) => i.status === 'confirmed');
+
+    // Do not ask questions about already-confirmed facts unless it's a dependency/approval gate/uncertainty.
+    if (
+      allLinkedConfirmed &&
+      classification !== 'dependency' &&
+      classification !== 'approval_dependency' &&
+      classification !== 'scope_uncertainty' &&
+      classification !== 'actual_conflict'
+    ) {
+      continue;
+    }
+
+    // Drop unsupported questions that have neither verified evidence nor an unresolved/missing topic item.
+    if (
+      verifiedQuotes.length === 0 &&
+      !hasMissingTopicItem &&
+      !linkedItems.some((i) => i.status !== 'confirmed')
+    ) {
+      continue;
+    }
+
+    const reason = stripEmDash((rawQ.reason ?? '').trim()) || undefined;
     questions.push({
       id: makeId('q', qSeq++),
       text,
       priority,
       topic,
       itemIds,
+      ...(classification ? { classification } : {}),
+      ...(verifiedQuotes.length > 0 ? { evidenceQuotes: verifiedQuotes } : {}),
+      ...(reason ? { reason } : {}),
     });
   }
 
-  // Guarantee questions exist for uncovered unclear/missing topics.
+  // Merge deterministic uncertainty signals (dependencies, approval gates, undecided choices,
+  // scope uncertainties, budget sub-allocations) when the model didn't already cover them.
+  const signals = extractUncertaintySignals(requestText);
+  for (const signal of signals) {
+    const overlappingItem = items.find(
+      (i) =>
+        i.start !== null &&
+        i.end !== null &&
+        overlaps(i.start, i.end, signal.start, signal.end)
+    );
+    if (overlappingItem && !overlappingItem.classification) {
+      overlappingItem.classification = signal.classification;
+    }
+    const alreadyCovered = questions.some(
+      (q) =>
+        q.topic === signal.topic &&
+        (questionSimilarity(q.text, signal.question) >= 0.5 ||
+          q.evidenceQuotes?.some(
+            (eq) => eq.toLowerCase() === signal.quote.toLowerCase()
+          ))
+    );
+    if (!alreadyCovered) {
+      questions.push({
+        id: makeId('q-sig', qSeq++),
+        text: signal.question,
+        priority: signal.priority,
+        topic: signal.topic,
+        itemIds: overlappingItem ? [overlappingItem.id] : [],
+        classification: signal.classification,
+        evidenceQuotes: [signal.quote],
+        reason: signal.reason,
+      });
+    }
+  }
+
+  // Guarantee a question for genuinely uncovered missing/unclear topics (skip pure compatible items).
   const topicsWithQuestions = new Set<DecisionTopic>(questions.map((q) => q.topic));
   for (const topic of DECISION_TOPICS) {
     if (topicsWithQuestions.has(topic)) continue;
-    const unresolved = items.filter((i) => i.topic === topic && i.status !== 'confirmed');
+    const unresolved = items.filter(
+      (i) =>
+        i.topic === topic &&
+        i.status !== 'confirmed' &&
+        i.classification !== 'compatible'
+    );
     if (unresolved.length > 0) {
+      const quotes = unresolved
+        .map((r) => r.quote)
+        .filter((q): q is string => Boolean(q && q.trim()))
+        .slice(0, 2);
       questions.push({
         id: makeId('q', qSeq++),
         text: TOPIC_QUESTIONS[topic].text,
         priority: TOPIC_QUESTIONS[topic].priority,
         topic,
         itemIds: unresolved.map((i) => i.id),
+        classification: 'missing_decision',
+        ...(quotes.length > 0 ? { evidenceQuotes: quotes } : {}),
       });
     }
   }
 
-  const finalized = finalizeConflicts(requestText, items, questions, payload.conflicts);
+  const dedupedQuestions = dedupeQuestions(questions);
+  const finalized = finalizeConflicts(requestText, items, dedupedQuestions, payload.conflicts);
 
   return {
     requestText,
@@ -1209,6 +1553,18 @@ export function postProcessFollowup(
       (update.oldSourceId === 'request' || !update.oldSourceId) && originalText
         ? locateQuoteInSource(originalText, update.oldQuote)
         : null;
+    const oldQuoteResolved = oldLoc?.matchedText ?? update.oldQuote;
+    const combinedText = `${originalText}\n${newText}`;
+    const relation = classifyPairRelation(
+      combinedText,
+      oldQuoteResolved,
+      update.quote,
+      update.topic,
+      update.reason
+    );
+    if (relation.classification !== 'actual_conflict') {
+      continue;
+    }
     extraConflictCandidates.push({
       kind: 'value',
       topic: update.topic,
@@ -1216,7 +1572,7 @@ export function postProcessFollowup(
         sourceId: update.oldSourceId || 'request',
         start: oldLoc?.start ?? 0,
         end: oldLoc?.end ?? update.oldQuote.length,
-        quote: oldLoc?.matchedText ?? update.oldQuote,
+        quote: oldQuoteResolved,
       },
       b: {
         sourceId,
@@ -1224,7 +1580,7 @@ export function postProcessFollowup(
         end: update.end,
         quote: update.quote,
       },
-      reason: stripEmDash(update.reason || 'This reply pulls against a confirmed statement.'),
+      reason: stripEmDash(update.reason || relation.reason),
     });
   }
 

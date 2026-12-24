@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReviewItem } from '../types/review.ts';
 import {
+  CLASSIFICATION_META,
   PRIORITY_META,
   buildMailtoUrl,
   buildWhatsAppUrl,
@@ -103,12 +104,16 @@ const AskQuestionRow = memo(function AskQuestionRow({
             value={question.text}
             onChange={(val) => onUpdateText(question.id, val)}
           />
-          <p className="text-[13px] leading-[19px] text-ink-3 truncate">
-            {question.fromConflict && (
+          <p className="text-[13px] leading-[19px] text-ink-3 break-words">
+            {question.classification && question.classification !== 'compatible' ? (
               <span className="inline-block mr-2 text-[12px] font-medium text-ink-2 border border-line-strong rounded-full px-2 py-0.5 bg-surface-sunk align-baseline">
-                From a conflict
+                {CLASSIFICATION_META[question.classification].label}
               </span>
-            )}
+            ) : question.fromConflict ? (
+              <span className="inline-block mr-2 text-[12px] font-medium text-ink-2 border border-line-strong rounded-full px-2 py-0.5 bg-surface-sunk align-baseline">
+                Actual conflict
+              </span>
+            ) : null}
             {topicName}
             {quote ? `: \u201C${quote}\u201D` : ''}
           </p>

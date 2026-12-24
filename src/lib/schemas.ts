@@ -30,6 +30,14 @@ export const ALLOWED_ITEM_STATUSES = ['confirmed', 'unclear', 'missing'] as cons
 export const ALLOWED_FOLLOWUP_TO_STATUSES = ['confirmed', 'unclear'] as const;
 export const ALLOWED_CONFLICT_KINDS = ['scope', 'value', 'exclusion'] as const;
 export const ALLOWED_CONFLICT_STATUSES = ['open', 'resolved', 'dismissed'] as const;
+export const ALLOWED_UNCERTAINTY_CLASSIFICATIONS = [
+  'actual_conflict',
+  'missing_decision',
+  'scope_uncertainty',
+  'dependency',
+  'approval_dependency',
+  'compatible',
+] as const;
 export const ALLOWED_SCOPE_VERDICTS = ['inside', 'new', 'changes', 'unclear'] as const;
 
 export const ALLOWED_MODEL_CATEGORIES = [
@@ -69,6 +77,7 @@ export const ItemStatusSchema = z.enum(ALLOWED_ITEM_STATUSES);
 export const FollowupToStatusSchema = z.enum(ALLOWED_FOLLOWUP_TO_STATUSES);
 export const ConflictKindSchema = z.enum(ALLOWED_CONFLICT_KINDS);
 export const ConflictStatusSchema = z.enum(ALLOWED_CONFLICT_STATUSES);
+export const UncertaintyClassificationSchema = z.enum(ALLOWED_UNCERTAINTY_CLASSIFICATIONS);
 export const ModelCategorySchema = z.enum(ALLOWED_MODEL_CATEGORIES);
 export const TopicStateSchema = z.enum(ALLOWED_TOPIC_STATES);
 export const ItemOriginSchema = z.enum(ALLOWED_ITEM_ORIGINS);
@@ -130,6 +139,7 @@ export const ModelReviewItemSchema = z
     quote: z.string().max(400).nullable().optional(),
     reason: z.string().max(MAX_REASON_LENGTH),
     topic: DecisionTopicSchema,
+    classification: UncertaintyClassificationSchema.optional(),
   })
   .strip();
 
@@ -148,6 +158,9 @@ export const ModelQuestionSchema = z
     priority: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     topic: DecisionTopicSchema,
     relatedLabels: z.array(z.string().max(MAX_LABEL_LENGTH)).max(12).optional(),
+    classification: UncertaintyClassificationSchema.optional(),
+    evidenceQuotes: z.array(z.string().min(1).max(400)).max(4).optional(),
+    reason: z.string().max(MAX_REASON_LENGTH).optional(),
   })
   .strip();
 
@@ -246,6 +259,11 @@ export function validateModelReviewPayload(raw: unknown): SanitizedModelPayload 
             : '__invalid__',
       reason: typeof rec.reason === 'string' ? sanitizeSingleLine(rec.reason, MAX_REASON_LENGTH) : rec.reason,
       topic: rec.topic,
+      classification:
+        typeof rec.classification === 'string' &&
+        (ALLOWED_UNCERTAINTY_CLASSIFICATIONS as readonly string[]).includes(rec.classification)
+          ? rec.classification
+          : undefined,
     };
     const parsed = ModelReviewItemSchema.safeParse(candidate);
     if (parsed.success) {
@@ -292,6 +310,22 @@ export function validateModelReviewPayload(raw: unknown): SanitizedModelPayload 
             .slice(0, 12)
             .map((x) => sanitizeSingleLine(x, MAX_LABEL_LENGTH))
         : undefined,
+      classification:
+        typeof rec.classification === 'string' &&
+        (ALLOWED_UNCERTAINTY_CLASSIFICATIONS as readonly string[]).includes(rec.classification)
+          ? rec.classification
+          : undefined,
+      evidenceQuotes: Array.isArray(rec.evidenceQuotes)
+        ? rec.evidenceQuotes
+            .filter((x): x is string => typeof x === 'string')
+            .map((x) => sanitizePlainText(x).trim().slice(0, 400))
+            .filter(Boolean)
+            .slice(0, 4)
+        : undefined,
+      reason:
+        typeof rec.reason === 'string'
+          ? sanitizeSingleLine(rec.reason, MAX_REASON_LENGTH) || undefined
+          : undefined,
     };
     const parsed = ModelQuestionSchema.safeParse(candidate);
     if (parsed.success) {
@@ -472,6 +506,7 @@ const StoredReviewItemSchema = z
     history: z.array(StoredItemHistoryEntrySchema).max(50).optional(),
     conflictId: z.string().min(1).max(120).optional(),
     resolvedByUser: z.boolean().optional(),
+    classification: UncertaintyClassificationSchema.optional(),
   })
   .strip();
 
@@ -483,6 +518,9 @@ const StoredReviewQuestionSchema = z
     topic: DecisionTopicSchema,
     itemIds: z.array(z.string().max(120)).max(MAX_MODEL_ITEMS + 60),
     fromConflict: z.boolean().optional(),
+    classification: UncertaintyClassificationSchema.optional(),
+    evidenceQuotes: z.array(z.string().max(400)).max(4).optional(),
+    reason: z.string().max(MAX_REASON_LENGTH + 60).optional(),
   })
   .strip();
 
@@ -635,6 +673,9 @@ export const StoredAskQuestionStateSchema = z
     selected: z.boolean(),
     edited: z.boolean().optional(),
     fromConflict: z.boolean().optional(),
+    classification: UncertaintyClassificationSchema.optional(),
+    evidenceQuotes: z.array(z.string().max(400)).max(4).optional(),
+    reason: z.string().max(MAX_REASON_LENGTH + 60).optional(),
   })
   .strip();
 

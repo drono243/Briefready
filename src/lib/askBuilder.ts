@@ -1,4 +1,9 @@
-import type { DecisionTopic, ReviewItem, ReviewQuestion } from '../types/review.ts';
+import type {
+  DecisionTopic,
+  ReviewItem,
+  ReviewQuestion,
+  UncertaintyClassification,
+} from '../types/review.ts';
 import { DISPLAY_TOPIC_NAMES } from './topics.ts';
 
 export type MessageFormat = 'chat' | 'email';
@@ -12,7 +17,22 @@ export interface AskQuestionState {
   selected: boolean;
   edited?: boolean;
   fromConflict?: boolean;
+  classification?: UncertaintyClassification;
+  evidenceQuotes?: string[];
+  reason?: string;
 }
+
+export const CLASSIFICATION_META: Record<
+  UncertaintyClassification,
+  { label: string }
+> = {
+  actual_conflict: { label: 'Actual conflict' },
+  missing_decision: { label: 'Missing decision' },
+  scope_uncertainty: { label: 'Scope uncertainty' },
+  dependency: { label: 'Dependency' },
+  approval_dependency: { label: 'Approval dependency' },
+  compatible: { label: 'Compatible' },
+};
 
 export const PRIORITY_META: Record<1 | 2 | 3, { code: string; title: string; subtitle: string }> = {
   1: { code: 'Priority 1', title: 'Priority 1', subtitle: 'changes price or deadline' },
@@ -45,6 +65,11 @@ export function initAskQuestions(questions: ReviewQuestion[]): AskQuestionState[
       itemIds: q.itemIds,
       selected: canSelect,
       ...(q.fromConflict ? { fromConflict: true } : {}),
+      ...(q.classification ? { classification: q.classification } : {}),
+      ...(q.evidenceQuotes && q.evidenceQuotes.length > 0
+        ? { evidenceQuotes: q.evidenceQuotes }
+        : {}),
+      ...(q.reason ? { reason: q.reason } : {}),
     };
   });
 }
@@ -77,11 +102,15 @@ export function isQuestionResolved(question: AskQuestionState, items: ReviewItem
 export function getQuestionContext(question: AskQuestionState, items: ReviewItem[]): {
   topicName: string;
   quote: string | null;
+  evidenceQuotes: string[];
 } {
   const topicName = DISPLAY_TOPIC_NAMES[question.topic] ?? question.topic;
-  let quote: string | null = null;
+  const evidenceQuotes = (question.evidenceQuotes ?? [])
+    .map((q) => q.trim())
+    .filter((q) => q.length > 0);
+  let quote: string | null = evidenceQuotes[0] ?? null;
 
-  if (question.itemIds.length > 0) {
+  if (!quote && question.itemIds.length > 0) {
     const linked = items.find(
       (item) => question.itemIds.includes(item.id) && item.quote && item.quote.trim().length > 0
     );
@@ -99,7 +128,11 @@ export function getQuestionContext(question: AskQuestionState, items: ReviewItem
     if (topicItem?.quote) quote = topicItem.quote.trim();
   }
 
-  return { topicName, quote };
+  return {
+    topicName,
+    quote,
+    evidenceQuotes: evidenceQuotes.length > 0 ? evidenceQuotes : quote ? [quote] : [],
+  };
 }
 
 /**

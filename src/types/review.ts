@@ -69,6 +69,14 @@ export type ConflictKind = 'scope' | 'value' | 'exclusion';
 
 export type ConflictStatus = 'open' | 'resolved' | 'dismissed';
 
+export type UncertaintyClassification =
+  | 'actual_conflict'
+  | 'missing_decision'
+  | 'scope_uncertainty'
+  | 'dependency'
+  | 'approval_dependency'
+  | 'compatible';
+
 export interface ConflictSide {
   sourceId: string;
   start: number;
@@ -104,6 +112,7 @@ export interface ReviewItem {
   history?: ItemHistoryEntry[];
   conflictId?: string;
   resolvedByUser?: boolean;
+  classification?: UncertaintyClassification;
 }
 
 export interface ReviewQuestion {
@@ -113,6 +122,9 @@ export interface ReviewQuestion {
   topic: DecisionTopic;
   itemIds: string[];
   fromConflict?: boolean;
+  classification?: UncertaintyClassification;
+  evidenceQuotes?: string[];
+  reason?: string;
 }
 
 export interface ReviewResult {
