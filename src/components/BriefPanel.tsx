@@ -482,7 +482,7 @@ export const BriefPanel = memo(function BriefPanel({
       {/* Document-style Brief Surface */}
       <article
         aria-label="Project brief document"
-        className="card-raised rounded-[20px] p-5 sm:p-6 space-y-6"
+        className="card-raised rounded-[20px] p-5 sm:p-6"
       >
         {/* 1. Editable Title field */}
         <div className="space-y-1.5 pb-4 border-b border-line">
@@ -518,21 +518,8 @@ export const BriefPanel = memo(function BriefPanel({
           />
         </div>
 
-        {/* 2. Verbatim Original request quote block */}
-        <section aria-labelledby="brief-original-request-heading" className="space-y-2">
-          <h3
-            id="brief-original-request-heading"
-            className="text-[13px] leading-[18px] font-medium text-ink-2"
-          >
-            Original request
-          </h3>
-          <blockquote className="pl-4 border-l-2 border-line-strong text-[14px] leading-[22px] text-ink whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-            {requestText}
-          </blockquote>
-        </section>
-
-        {/* 3. Thirteen structured fields derived strictly from Confirmed items */}
-        <div className="divide-y divide-line border-t border-line">
+        {/* 2. Thirteen structured fields derived strictly from Confirmed items */}
+        <div className="divide-y divide-line">
           {fields.map((field) => (
             <BriefFieldRow
               key={field.key}
@@ -545,7 +532,7 @@ export const BriefPanel = memo(function BriefPanel({
           ))}
         </div>
 
-        {/* 4. To be confirmed summary with priorities */}
+        {/* 3. To be confirmed summary with priorities */}
         <section
           aria-labelledby="brief-tbc-summary-heading"
           className="pt-4 border-t border-line space-y-3"
