@@ -402,6 +402,207 @@ runTest('23. Negative case: unverified hallucinated evidence quote is stripped f
   );
 });
 
+// ---------------------------------------------------------------------------
+// FitFuel Fitness Studio Regression Suite (all 11 checklist items)
+// ---------------------------------------------------------------------------
+
+const FITFUEL_BRIEF = [
+  'We need a modern website for FitFuel Fitness Studio to generate membership inquiries and accept online membership payments.',
+  'Required pages: Home, About, Programs, Trainers, Pricing, Contact.',
+  'We are still deciding between Razorpay or Cashfree for online payments.',
+  'Our New Year promo campaign starts on 15 January 2027, while the website needs to be completed by 20 January 2027.',
+  'Hosting cost and ownership are not confirmed yet.',
+  'Trainer biographies are still being collected and will be shared later by our team.',
+  'Trainer dashboard and WhatsApp reminders are not confirmed yet.',
+  'Maybe add a calorie calculator later as a future enhancement.',
+  'YouTube Shorts were also mentioned as potential additional scope.',
+  'We expect unlimited revisions and everything completed within the agreed deadline.',
+].join(' ');
+
+runTest('24. FitFuel partial review satisfies all 11 reasoning checklist items', () => {
+  const result = buildPartialReview(FITFUEL_BRIEF);
+  const qTexts = result.questions.map((q) => q.text);
+
+  // 1. No generic project main goal question.
+  assert.ok(
+    !qTexts.some((t) => /main result should this project deliver|main goal|primary goal/i.test(t)),
+    `Unexpected generic goal question: ${JSON.stringify(qTexts)}`
+  );
+
+  // 2. No generic required pages question.
+  assert.ok(
+    !qTexts.some((t) => /which specific pages or screens|what pages are required/i.test(t)),
+    `Unexpected generic pages question: ${JSON.stringify(qTexts)}`
+  );
+
+  // 3. No question asking whether a deadline is a separately priced deliverable.
+  assert.ok(
+    !qTexts.some((t) => /deadline.*priced separately|completed within the agreed deadline.*separate/i.test(t)),
+    `Unexpected deadline-as-deliverable question: ${JSON.stringify(qTexts)}`
+  );
+
+  // 4. No duplicate online payment questions (only 1 payment gateway decision question, no "do you need online payments?").
+  const paymentQs = result.questions.filter((q) => /razorpay|cashfree|payment/i.test(q.text));
+  assert.equal(paymentQs.length, 1, `Expected exactly 1 payment question, got: ${JSON.stringify(paymentQs.map((q) => q.text))}`);
+  assert.match(paymentQs[0].text, /Razorpay/i);
+  assert.match(paymentQs[0].text, /Cashfree/i);
+
+  // 5. Campaign on 15 Jan 2027 vs completion on 20 Jan 2027 -> actual conflict.
+  const timelineConflict = (result.conflicts ?? []).find((c) => c.topic === 'timeline');
+  assert.ok(timelineConflict, `Expected actual timeline conflict for 15 Jan campaign vs 20 Jan completion, got: ${JSON.stringify(result.conflicts)}`);
+  assert.match(timelineConflict!.reason, /campaign|before/i);
+
+  // 6. Hosting cost and ownership identified as unresolved.
+  const hostingQ = result.questions.find(
+    (q) => q.topic === 'hosting' && /own|manage|cost|third[-\s]?party/i.test(q.text)
+  );
+  assert.ok(hostingQ, `Expected hosting cost/ownership question, got: ${JSON.stringify(qTexts)}`);
+
+  // 7. Trainer biographies identified as a dependency.
+  const bioQ = result.questions.find(
+    (q) =>
+      q.classification === 'dependency' &&
+      ((q.evidenceQuotes ?? []).some((eq) => /biograph/i.test(eq)) || /biograph/i.test(q.text))
+  );
+  assert.ok(bioQ, `Expected dependency question for trainer biographies, got: ${JSON.stringify(result.questions)}`);
+
+  // 8. Trainer dashboard and WhatsApp reminders identified as unconfirmed scope.
+  const scopeQ = result.questions.find(
+    (q) =>
+      q.classification === 'scope_uncertainty' &&
+      ((q.evidenceQuotes ?? []).some((eq) => /trainer dashboard|whatsapp reminders/i.test(eq)) ||
+        /trainer dashboard|whatsapp reminders/i.test(q.text))
+  );
+  assert.ok(scopeQ, `Expected scope_uncertainty question for trainer dashboard / WhatsApp reminders, got: ${JSON.stringify(result.questions)}`);
+
+  // 9. Calorie calculator identified as a future possibility.
+  const futureQ = result.questions.find(
+    (q) =>
+      q.classification === 'scope_uncertainty' &&
+      /future|later/i.test(`${q.text} ${q.reason ?? ''}`) &&
+      /calorie calculator/i.test(`${q.text} ${(q.evidenceQuotes ?? []).join(' ')}`)
+  );
+  assert.ok(futureQ, `Expected future possibility question for calorie calculator, got: ${JSON.stringify(result.questions)}`);
+
+  // 10. YouTube Shorts identified as potential additional scope.
+  const shortsQ = result.questions.find(
+    (q) =>
+      q.classification === 'scope_uncertainty' &&
+      /additional/i.test(`${q.text} ${q.reason ?? ''}`) &&
+      /youtube shorts/i.test(`${q.text} ${(q.evidenceQuotes ?? []).join(' ')}`)
+  );
+  assert.ok(shortsQ, `Expected additional scope question for YouTube Shorts, got: ${JSON.stringify(result.questions)}`);
+
+  // 11. Unlimited revisions identified as a delivery risk.
+  const revQ = result.questions.find(
+    (q) =>
+      q.classification === 'scope_uncertainty' &&
+      /revision/i.test(q.text) &&
+      /delivery|deadline|threaten|schedule/i.test(`${q.text} ${q.reason ?? ''}`)
+  );
+  assert.ok(revQ, `Expected revision-limit delivery risk question, got: ${JSON.stringify(result.questions)}`);
+});
+
+runTest('25. FitFuel postProcessReview drops buggy model duplicates, boilerplate, and deadline-as-scope', () => {
+  const reviewed = postProcessReview(FITFUEL_BRIEF, {
+    items: [
+      {
+        status: 'confirmed',
+        category: 'Goal',
+        label: 'Lead generation goal',
+        quote: 'generate membership inquiries',
+        reason: 'Explicitly stated goal.',
+        topic: 'goal',
+      },
+      {
+        status: 'confirmed',
+        category: 'Scope',
+        label: 'Required pages',
+        quote: 'Home, About, Programs, Trainers, Pricing, Contact',
+        reason: 'Pages listed explicitly.',
+        topic: 'pages',
+      },
+    ],
+    topics: [],
+    questions: [
+      // Buggy duplicate payment questions across DIFFERENT topics
+      {
+        text: 'Do you need online payments on the website?',
+        priority: 1,
+        topic: 'features',
+      },
+      {
+        text: 'Which payment gateway should we integrate: Razorpay or Cashfree?',
+        priority: 1,
+        topic: 'budget',
+        evidenceQuotes: ['deciding between Razorpay or Cashfree'],
+      },
+      {
+        text: 'Between Razorpay and Cashfree, which payment gateway do you prefer?',
+        priority: 1,
+        topic: 'features',
+        evidenceQuotes: ['deciding between Razorpay or Cashfree'],
+      },
+      // Buggy generic goal & pages boilerplate
+      {
+        text: 'What main result should this project deliver once it is live?',
+        priority: 1,
+        topic: 'goal',
+      },
+      {
+        text: 'Which specific pages or screens should be included in scope?',
+        priority: 1,
+        topic: 'pages',
+      },
+      // Buggy deadline treated as separately priced deliverable
+      {
+        text: 'Should “completed within the agreed deadline” be included in the agreed scope and priced separately?',
+        priority: 1,
+        topic: 'timeline',
+        classification: 'scope_uncertainty',
+      },
+    ],
+    conflicts: [
+      // Buggy model pairing of unlimited revisions + deadline
+      {
+        kind: 'scope',
+        topic: 'timeline',
+        quoteA: 'unlimited revisions',
+        quoteB: 'completed within the agreed deadline',
+        reason: 'Unlimited revisions conflict with deadline.',
+      },
+    ],
+  });
+
+  // Payment questions collapse to 1 gateway choice question.
+  const paymentQs = reviewed.questions.filter((q) => /razorpay|cashfree|payment/i.test(q.text));
+  assert.equal(paymentQs.length, 1, `Expected 1 payment question after dedupe, got: ${JSON.stringify(paymentQs.map((q) => q.text))}`);
+  assert.match(paymentQs[0].text, /Razorpay/i);
+
+  // Generic goal and pages boilerplate dropped.
+  assert.ok(!reviewed.questions.some((q) => /main result should this project deliver/i.test(q.text)));
+  assert.ok(!reviewed.questions.some((q) => /which specific pages or screens/i.test(q.text)));
+
+  // Deadline is NEVER asked to be priced separately.
+  assert.ok(!reviewed.questions.some((q) => /completed within the agreed deadline.*priced separately/i.test(q.text)));
+  assert.ok(!reviewed.questions.some((q) => /should “completed within the agreed deadline”/i.test(q.text)));
+
+  // Only the genuine timeline conflict (15 Jan campaign vs 20 Jan completion) survives.
+  assert.equal((reviewed.conflicts ?? []).length, 1);
+  assert.equal(reviewed.conflicts![0].topic, 'timeline');
+  assert.ok(!/unlimited revisions/i.test(`${reviewed.conflicts![0].a.quote} ${reviewed.conflicts![0].b.quote}`));
+
+  // Revision limit delivery-risk question is present exactly once.
+  const revQs = reviewed.questions.filter((q) => /revision/i.test(q.text));
+  assert.equal(revQs.length, 1, `Expected exactly 1 revision question, got ${revQs.length}`);
+});
+
+runTest('26. Campaign starting AFTER completion date is compatible (0 conflicts)', () => {
+  const text = 'The website must be completed by 15 January 2027. Our promo campaign starts on 20 January 2027.';
+  const conflicts = detectConflictRules(text);
+  assert.equal(conflicts.length, 0, `Completion before campaign should be compatible, got: ${JSON.stringify(conflicts)}`);
+});
+
 const failed = results.filter((r) => !r.passed);
 console.log(`\nSummary: ${results.length - failed.length}/${results.length} tests passed.`);
 if (failed.length > 0) {

@@ -20,6 +20,8 @@ import {
   detectConflictRules,
   detectReplyConflicts,
   extractUncertaintySignals,
+  isConstraintOnlyQuote,
+  isRevisionLimitPhrase,
   itemOverlapsConflict,
   locateQuoteInSource,
   materializeConflicts,
@@ -606,6 +608,7 @@ export function buildPartialReview(requestText: string, partialReason?: string):
   for (const topic of DECISION_TOPICS) {
     const hasTopicQuestion = questions.some((q) => q.topic === topic);
     if (hasTopicQuestion) continue;
+    if (shouldSkipBoilerplateTopicQuestion(topic, requestText, items)) continue;
     const related = items.filter(
       (i) =>
         i.topic === topic &&
@@ -629,7 +632,7 @@ export function buildPartialReview(requestText: string, partialReason?: string):
     }
   }
 
-  const dedupedQuestions = dedupeQuestions(questions);
+  const dedupedQuestions = dedupeQuestions(questions, requestText, items);
   const finalized = finalizeConflicts(requestText, items, dedupedQuestions, []);
 
   return {
@@ -694,25 +697,245 @@ function questionSimilarity(a: string, b: string): number {
   return shared / Math.max(1, Math.min(tokA.size, tokB.size));
 }
 
-function dedupeQuestions(questions: ReviewQuestion[]): ReviewQuestion[] {
+const VISUAL_STYLE_VAGUE_TERMS = new Set([
+  'modern',
+  'clean',
+  'professional',
+  'minimal',
+  'premium',
+  'nice',
+  'fresh',
+  'sleek',
+]);
+
+function isStyleOnlyVagueItem(item: ReviewItem): boolean {
+  const q = (item.quote ?? '').trim().toLowerCase().replace(/[.,;!?]+$/g, '');
+  return VISUAL_STYLE_VAGUE_TERMS.has(q);
+}
+
+const EXPLICIT_GOAL_PATTERN =
+  /\b(?:(?:main\s+|primary\s+)?(?:goal|objective|purpose|aim)\s+(?:is|of)|designed\s+to|built\s+to|help(?:s|ing)?\s+(?:us|customers|users|visitors|members|clients|patients|students)\b|to\s+(?:generate|increase|grow|boost|drive|convert|attract|capture|sell|showcase|promote|accept|book|collect|automate|streamline|replace|redesign|display|allow))\b/i;
+
+const CONCRETE_PAGE_NAME_PATTERN =
+  /\b(?:home|about|contact|services?|programs?|trainers?|pricing|plans?|faq|blog|menu|gallery|portfolio|shop|store|products?|checkout|cart|testimonials?|team|careers?|privacy|terms|dashboard|login|sign\s*up|register|booking|schedule|classes|courses?|events?|locations?|membership)\b/gi;
+
+const EXPLICIT_PAYMENT_PATTERN =
+  /\b(?:online\s+payments?|payment\s+gateway|accept\s+payments?|pay\s+online|collect\s+payments?|membership\s+payments?|checkout|razorpay|cashfree|stripe|paypal|phonepe|paytm|upi)\b/i;
+
+const PAYMENT_NEGATION_BEFORE_PATTERN =
+  /\b(?:no|without|exclude|excluding|skip|don['’]?t\s+(?:want|need|include)|not\s+sure\s+(?:if|whether)\s+(?:we\s+)?need|whether\s+(?:we\s+)?need)\s+(?:an?\s+)?$/i;
+
+function hasExplicitGoalInText(requestText: string, items: ReviewItem[]): boolean {
+  if (items.some((i) => i.topic === 'goal' && i.status === 'confirmed')) return true;
+  return EXPLICIT_GOAL_PATTERN.test(requestText);
+}
+
+function hasExplicitPagesInText(requestText: string, items: ReviewItem[]): boolean {
+  if (items.some((i) => i.topic === 'pages' && i.status === 'confirmed')) return true;
+  // Require at least 2 distinct concrete page names so a single stray word like "blog" or "contact" isn't treated as a full sitemap.
+  const matches = new Set<string>();
+  CONCRETE_PAGE_NAME_PATTERN.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = CONCRETE_PAGE_NAME_PATTERN.exec(requestText)) !== null) {
+    matches.add(m[0].toLowerCase().replace(/s$/, ''));
+  }
+  return matches.size >= 2;
+}
+
+function hasExplicitPaymentsInText(requestText: string, items: ReviewItem[] = []): boolean {
+  if (
+    items.some(
+      (i) =>
+        i.status === 'confirmed' &&
+        /\b(?:online\s+payments?|payment\s+gateway|accept\s+payments?|pay\s+online|checkout|razorpay|cashfree|stripe|paypal)\b/i.test(
+          `${i.label} ${i.quote ?? ''}`
+        )
+    )
+  ) {
+    return true;
+  }
+  const match = EXPLICIT_PAYMENT_PATTERN.exec(requestText);
+  if (!match) return false;
+  const before = requestText.slice(Math.max(0, match.index - 32), match.index);
+  if (PAYMENT_NEGATION_BEFORE_PATTERN.test(before)) return false;
+  return true;
+}
+
+function isConstraintPricedAsDeliverableQuestion(text: string): boolean {
+  const asksSeparatePricing =
+    /\b(?:priced?\s+separately|separate(?:ly)?\s+(?:priced?|deliverable|fee|cost|charge)|additional\s+deliverable|included\s+in\s+(?:the\s+)?(?:agreed\s+)?scope\s+and\s+priced|bill(?:ed)?\s+separately|extra\s+deliverable)\b/i.test(
+      text
+    );
+  if (!asksSeparatePricing) return false;
+  if (isConstraintOnlyQuote(text)) return true;
+  const quotedSegments = text.match(/["“]([^"”]{3,120})["”]/g) ?? [];
+  return quotedSegments.some((seg) => isConstraintOnlyQuote(seg.slice(1, -1)));
+}
+
+function getQuestionDecisionKey(q: Pick<ReviewQuestion, 'text' | 'topic' | 'evidenceQuotes' | 'fromConflict'>): string | null {
+  const combined = `${q.text} ${(q.evidenceQuotes ?? []).join(' ')}`.toLowerCase();
+  const qText = q.text.toLowerCase();
+
+  // Separate payment method/gateway selection from whether online payments are required at all.
+  if (
+    /\b(?:razorpay|cashfree|stripe|paypal|phonepe|paytm|upi|square|ccavenue|payu|payment\s+(?:gateway|provider|method|processor))\b/i.test(
+      qText
+    ) &&
+    /\b(?:which|choose|between|or|vs\.?|decide|prefer|select|integrate|provider|method|gateway|use)\b/i.test(
+      qText
+    ) &&
+    !/\b(?:do\s+you\s+need\s+online\s+payments?|should\s+(?:we|the\s+site)\s+(?:include|support|accept)\s+online\s+payments?|are\s+online\s+payments?\s+(?:required|needed))\b/i.test(
+      qText
+    )
+  ) {
+    return 'payment_method';
+  }
+  if (
+    /\b(?:online\s+payments?|accept\s+payments?|pay\s+online|collect\s+payments?|payment\s+feature|payment\s+option|payments?\s+at\s+launch|need\s+(?:online\s+)?payments?|require\s+(?:online\s+)?payments?)\b/i.test(
+      qText
+    ) ||
+    (q.topic === 'features' && /\bpayment\b/i.test(qText) && !/\b(?:gateway|provider|method)\b/i.test(qText))
+  ) {
+    return 'payment_requirement';
+  }
+  if (/\b(?:revision|revisions|tweaks?|edit\s+rounds?|unlimited\s+revisions?)\b/i.test(combined)) {
+    return 'revision_limit';
+  }
+  if (
+    /\b(?:hosting|domain)\b/i.test(qText) &&
+    /\b(?:cost|fee|pay|own|owner|ownership|manage|account|arrange|who|include|exclude|third[-\s]?party)\b/i.test(qText)
+  ) {
+    return 'hosting_ownership_cost';
+  }
+  if (q.fromConflict && q.topic === 'timeline') {
+    return 'timeline_conflict';
+  }
+  if (/\b(?:remaining|allocat)\b/i.test(qText) && q.topic === 'budget') {
+    return 'budget_allocation';
+  }
+  if (
+    /\b(?:shopify|wordpress|webflow|wix|squarespace|platform)\b/i.test(qText) &&
+    /\b(?:which|between|or|vs\.?|choose|decide)\b/i.test(qText)
+  ) {
+    return 'platform_choice';
+  }
+  if (
+    /\b(?:main\s+result|main\s+goal|primary\s+goal|project\s+goal|goal\s+of\s+the\s+project|main\s+objective|primary\s+objective)\b/i.test(
+      qText
+    )
+  ) {
+    return 'project_goal';
+  }
+  if (
+    /\b(?:which\s+(?:specific\s+)?pages|what\s+pages|pages\s+or\s+screens|how\s+many\s+pages|page\s+list)\b/i.test(
+      qText
+    )
+  ) {
+    return 'required_pages';
+  }
+  return null;
+}
+
+function shouldSkipBoilerplateTopicQuestion(
+  topic: DecisionTopic,
+  requestText: string,
+  items: ReviewItem[]
+): boolean {
+  const topicItems = items.filter((i) => i.topic === topic);
+  const hasMissing = topicItems.some((i) => i.status === 'missing');
+  const hasConfirmed = topicItems.some((i) => i.status === 'confirmed');
+  const unresolved = topicItems.filter(
+    (i) => i.status !== 'confirmed' && i.classification !== 'compatible'
+  );
+
+  // Never emit generic goal boilerplate when a goal is already stated or only visual style adjectives are vague.
+  if (topic === 'goal') {
+    if (hasExplicitGoalInText(requestText, items)) return true;
+    if (unresolved.length > 0 && unresolved.every((i) => i.status === 'unclear' && isStyleOnlyVagueItem(i))) {
+      return true;
+    }
+  }
+
+  // Never emit generic pages boilerplate when concrete pages are already explicitly listed.
+  if (topic === 'pages' && hasExplicitPagesInText(requestText, items) && !hasMissing) {
+    return true;
+  }
+
+  // Never emit generic missing-topic boilerplate for any topic that already has a confirmed core answer and is not missing.
+  if (hasConfirmed && !hasMissing) {
+    return true;
+  }
+
+  return false;
+}
+
+function dedupeQuestions(
+  questions: ReviewQuestion[],
+  requestText = '',
+  items: ReviewItem[] = []
+): ReviewQuestion[] {
   const result: ReviewQuestion[] = [];
-  // Prefer conflict questions first, then lower priority number, then evidence-backed questions.
+  const paymentsAlreadyStated = requestText ? hasExplicitPaymentsInText(requestText, items) : false;
+  const hasPaymentMethodChoice = questions.some((q) => getQuestionDecisionKey(q) === 'payment_method');
+
+  // Prefer conflict questions first, then lower priority number, then payment_method over generic payment_requirement, then evidence-backed questions.
   const ranked = [...questions].sort((a, b) => {
     const aConflict = a.fromConflict ? 0 : 1;
     const bConflict = b.fromConflict ? 0 : 1;
     if (aConflict !== bConflict) return aConflict - bConflict;
     if (a.priority !== b.priority) return a.priority - b.priority;
+    const aKey = getQuestionDecisionKey(a);
+    const bKey = getQuestionDecisionKey(b);
+    if (aKey === 'payment_method' && bKey === 'payment_requirement') return -1;
+    if (bKey === 'payment_method' && aKey === 'payment_requirement') return 1;
     const aEvidence = a.evidenceQuotes?.length ?? 0;
     const bEvidence = b.evidenceQuotes?.length ?? 0;
-    return bEvidence - aEvidence;
+    if (aEvidence !== bEvidence) return bEvidence - aEvidence;
+    return b.text.length - a.text.length;
   });
 
   for (const candidate of ranked) {
+    // Drop questions that treat deadlines, budget limits, or quality expectations as separately priced deliverables.
+    if (!candidate.fromConflict && isConstraintPricedAsDeliverableQuestion(candidate.text)) {
+      continue;
+    }
+
+    const candKey = getQuestionDecisionKey(candidate);
+
+    // Separate payment method selection from payment requirement: never ask if online payments are needed when already stated or when a gateway choice question exists.
+    if (
+      !candidate.fromConflict &&
+      candKey === 'payment_requirement' &&
+      (hasPaymentMethodChoice || paymentsAlreadyStated)
+    ) {
+      continue;
+    }
+
+    // Never ask generic boilerplate questions when the brief already explicitly answers them.
+    if (!candidate.fromConflict && candKey === 'project_goal' && requestText && hasExplicitGoalInText(requestText, items)) {
+      continue;
+    }
+    if (!candidate.fromConflict && candKey === 'required_pages' && requestText && hasExplicitPagesInText(requestText, items)) {
+      continue;
+    }
+
     const normText = candidate.text.toLowerCase().replace(/\s+/g, ' ').trim();
     const isDuplicate = result.some((existing) => {
       if (existing.fromConflict && candidate.fromConflict) return false;
       const existingNorm = existing.text.toLowerCase().replace(/\s+/g, ' ').trim();
       if (existingNorm === normText) return true;
+
+      // Cross-topic semantic decision-key deduplication: one question per decision.
+      const existingKey = getQuestionDecisionKey(existing);
+      if (candKey && existingKey && candKey === existingKey && !candidate.fromConflict) {
+        return true;
+      }
+
+      // Cross-topic high lexical overlap deduplication.
+      if (!candidate.fromConflict && questionSimilarity(existing.text, candidate.text) >= 0.78) {
+        return true;
+      }
+
       if (existing.topic === candidate.topic) {
         if (questionSimilarity(existing.text, candidate.text) >= 0.72) {
           return true;
@@ -764,8 +987,32 @@ function finalizeConflicts(
     reason: string,
     suggestedQuestion?: string
   ) => {
-    const alreadyCovered = [...questions, ...reclassifiedQuestions].some(
-      (q) =>
+    // Pick the actionable/uncertain quote so pure constraints (deadlines, budget limits, quality expectations) are never framed as separately priced items.
+    const isRevPair = isRevisionLimitPhrase(quoteA) || isRevisionLimitPhrase(quoteB);
+    const aIsConstraint = isConstraintOnlyQuote(quoteA);
+    const bIsConstraint = isConstraintOnlyQuote(quoteB);
+    const actionableQuote = !bIsConstraint ? quoteB : !aIsConstraint ? quoteA : null;
+
+    let text = suggestedQuestion;
+    if (!text) {
+      if (isRevPair) {
+        text = 'How many revision rounds should be included so open-ended changes do not threaten the agreed delivery date?';
+      } else if (classification === 'scope_uncertainty') {
+        if (!actionableQuote) return;
+        text = `Should \u201C${actionableQuote}\u201D be included in the agreed scope, or left out for now?`;
+      } else if (classification === 'approval_dependency') {
+        text = `What turnaround time should we plan for the approval step mentioned (\u201C${quoteA}\u201D)?`;
+      } else if (classification === 'dependency') {
+        text = `When do you expect to share the materials mentioned (\u201C${quoteA}\u201D)?`;
+      } else {
+        text = `What is your decision regarding \u201C${quoteA}\u201D and \u201C${quoteB}\u201D?`;
+      }
+    }
+
+    const candKey = getQuestionDecisionKey({ text, topic, evidenceQuotes: [quoteA, quoteB] });
+    const alreadyCovered = [...questions, ...reclassifiedQuestions].some((q) => {
+      if (candKey && getQuestionDecisionKey(q) === candKey) return true;
+      return (
         q.topic === topic &&
         (q.classification === classification ||
           q.evidenceQuotes?.some(
@@ -773,22 +1020,15 @@ function finalizeConflicts(
               eq.toLowerCase() === quoteA.toLowerCase() ||
               eq.toLowerCase() === quoteB.toLowerCase()
           ))
-    );
+      );
+    });
     if (alreadyCovered) return;
-    const text =
-      suggestedQuestion ||
-      (classification === 'scope_uncertainty'
-        ? `Should \u201C${quoteB}\u201D be included in the agreed scope and priced separately?`
-        : classification === 'approval_dependency'
-          ? `What turnaround time should we plan for the approval step mentioned (\u201C${quoteA}\u201D)?`
-          : classification === 'dependency'
-            ? `When do you expect to share the materials mentioned (\u201C${quoteA}\u201D)?`
-            : `What is your decision regarding \u201C${quoteA}\u201D and \u201C${quoteB}\u201D?`);
+
     reclassifiedQuestions.push({
       id: `q-reclass-${++rSeq}`,
       text,
       priority: classification === 'dependency' || classification === 'approval_dependency' ? 2 : 1,
-      topic,
+      topic: isRevPair ? 'definition of done' : topic,
       itemIds: [],
       classification,
       evidenceQuotes: [quoteA, quoteB],
@@ -875,7 +1115,7 @@ function finalizeConflicts(
   if (conflicts.length === 0) {
     return {
       items,
-      questions: dedupeQuestions([...questions, ...reclassifiedQuestions]),
+      questions: dedupeQuestions([...questions, ...reclassifiedQuestions], requestText, items),
       conflicts: [],
     };
   }
@@ -922,7 +1162,7 @@ function finalizeConflicts(
 
   return {
     items: nextItems,
-    questions: dedupeQuestions([...conflictQuestions, ...questions, ...reclassifiedQuestions]),
+    questions: dedupeQuestions([...conflictQuestions, ...questions, ...reclassifiedQuestions], requestText, nextItems),
     conflicts,
   };
 }
@@ -1134,6 +1374,15 @@ export function postProcessReview(requestText: string, payload: ModelReviewPaylo
     // Never emit a question specifically asking about compatible requirements.
     if (classification === 'compatible') continue;
 
+    // Never treat deadlines, budget limits, or quality expectations as separately priced deliverables.
+    if (isConstraintPricedAsDeliverableQuestion(text)) continue;
+
+    const prelimKey = getQuestionDecisionKey({ text, topic, evidenceQuotes: rawQ.evidenceQuotes });
+    // Skip generic boilerplate questions whose answers are already explicitly provided in the brief.
+    if (prelimKey === 'project_goal' && hasExplicitGoalInText(requestText, items)) continue;
+    if (prelimKey === 'required_pages' && hasExplicitPagesInText(requestText, items)) continue;
+    if (prelimKey === 'payment_requirement' && hasExplicitPaymentsInText(requestText, items)) continue;
+
     const priority: 1 | 2 | 3 =
       rawQ.priority === 1 || rawQ.priority === 2 || rawQ.priority === 3
         ? rawQ.priority
@@ -1221,14 +1470,25 @@ export function postProcessReview(requestText: string, payload: ModelReviewPaylo
     if (overlappingItem && !overlappingItem.classification) {
       overlappingItem.classification = signal.classification;
     }
-    const alreadyCovered = questions.some(
-      (q) =>
+    const signalKey = getQuestionDecisionKey({
+      text: signal.question,
+      topic: signal.topic,
+      evidenceQuotes: [signal.quote],
+    });
+    const alreadyCovered = questions.some((q) => {
+      if (signalKey && getQuestionDecisionKey(q) === signalKey) return true;
+      if (
+        q.evidenceQuotes?.some(
+          (eq) => eq.toLowerCase() === signal.quote.toLowerCase()
+        )
+      ) {
+        return true;
+      }
+      return (
         q.topic === signal.topic &&
-        (questionSimilarity(q.text, signal.question) >= 0.5 ||
-          q.evidenceQuotes?.some(
-            (eq) => eq.toLowerCase() === signal.quote.toLowerCase()
-          ))
-    );
+        questionSimilarity(q.text, signal.question) >= 0.5
+      );
+    });
     if (!alreadyCovered) {
       questions.push({
         id: makeId('q-sig', qSeq++),
@@ -1243,10 +1503,11 @@ export function postProcessReview(requestText: string, payload: ModelReviewPaylo
     }
   }
 
-  // Guarantee a question for genuinely uncovered missing/unclear topics (skip pure compatible items).
+  // Guarantee a question for genuinely uncovered missing/unclear topics (skip pure compatible items and already-answered boilerplate).
   const topicsWithQuestions = new Set<DecisionTopic>(questions.map((q) => q.topic));
   for (const topic of DECISION_TOPICS) {
     if (topicsWithQuestions.has(topic)) continue;
+    if (shouldSkipBoilerplateTopicQuestion(topic, requestText, items)) continue;
     const unresolved = items.filter(
       (i) =>
         i.topic === topic &&
@@ -1270,7 +1531,7 @@ export function postProcessReview(requestText: string, payload: ModelReviewPaylo
     }
   }
 
-  const dedupedQuestions = dedupeQuestions(questions);
+  const dedupedQuestions = dedupeQuestions(questions, requestText, items);
   const finalized = finalizeConflicts(requestText, items, dedupedQuestions, payload.conflicts);
 
   return {

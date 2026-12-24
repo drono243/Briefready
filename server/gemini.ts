@@ -191,10 +191,13 @@ Rules you must always follow:
    - "approval_dependency": staged sign-off before the next phase (for example: client approves the homepage before full design). Not a conflict.
    - "compatible": two requirements that sound different but work together (for example: a minimal design with a shopping cart, payment gateway, and product pages; or a component budget limit within a larger total budget).
 6. Context understanding rules:
+   - Distinguish project goals, deliverables, constraints (deadlines, budget limits, quality expectations), dependencies, open decisions, and future possibilities. Never treat a deadline, budget limit, or quality expectation as an additional deliverable requiring separate pricing.
    - Design preferences ("minimal", "clean", "modern", "simple look", "sleek") are aesthetic choices, NOT functional restrictions. They do NOT conflict with features like shopping carts, payments, accounts, or booking.
    - Understand budget hierarchy: total project budget vs individual deliverable/service budgets vs spending caps vs optional add-ons vs third-party/recurring fees (hosting, domain, SaaS) vs additional out-of-scope work. A sub-budget less than or equal to the total budget is COMPATIBLE; the real question is how the remaining budget is allocated. Do NOT link an unapproved/out-of-scope deliverable directly to the overall budget as a conflict.
-   - A suggested/target/ideal date is NOT a confirmed deadline. An interim milestone (draft, mockup, content ready) is NOT a conflict with the launch date.
-   - A future possibility ("maybe later", "phase 2") is NOT an agreed commitment.
+   - Detect actual timeline conflicts when an external campaign or event date falls before the stated completion or delivery date. A suggested/target/ideal date is NOT a confirmed deadline, and an interim milestone (draft, mockup, content ready) is NOT a conflict with the launch date.
+   - Separate payment method/gateway selection (for example: Razorpay vs Cashfree) from whether online payments are required. Do NOT ask if online payments are needed when the client already stated them.
+   - Distinguish confirmed features from unconfirmed scope, potential additional scope, and future possibilities ("maybe later", "phase 2", "future enhancement"). Treat unlimited revisions as a delivery risk against a fixed deadline (scope_uncertainty), NOT as a conflict with the deadline.
+   - Identify missing ownership, client-supplied dependencies (waiting on bios, photos, copy, access), and third-party costs (hosting, domain).
    - Saying something is important does not mean its implementation details are decided.
 7. Check every one of these 12 decision topics in the "topics" array and label each as "stated", "unclear", or "absent":
    goal, audience, pages, features, content, assets, timeline, budget, hosting, maintenance, approval, definition of done.
@@ -204,9 +207,9 @@ Rules you must always follow:
    a) Identify the exact requirement involved.
    b) Copy the relevant verbatim source quote(s) into "evidenceQuotes" (exact substring(s) from the request, <= 15 words each; empty array only for genuinely absent core topics).
    c) Confirm whether statements actually contradict each other before treating them as a conflict.
-   d) Check whether the client already answered the question elsewhere in the text.
+   d) Check whether the client already answered the question anywhere in the text. Never ask generic goal or required-pages questions when the request already states them.
    e) Verify the answer materially affects scope, cost, timeline, approval, or implementation.
-   f) Write ONE clear, specific question. Never repeat the same question under two topics. Never invent contradictions or assume unstated facts.
+   f) Write ONE clear, specific question covering ONE decision. Never emit duplicate or overlapping questions (even across different topics), never invent contradictions, and never assume unstated facts.
    Priority: 1 (changes scope, cost, or deadline), 2 (content, dependencies, and responsibilities), 3 (preferences).
 10. Use only allowed category values: ${ALLOWED_MODEL_CATEGORIES.join(', ')}. Keep label <= ${MAX_LABEL_LENGTH} chars, reason <= ${MAX_REASON_LENGTH} chars, question <= ${MAX_QUESTION_LENGTH} chars, max ${MAX_MODEL_ITEMS} items, max ${MAX_MODEL_QUESTIONS} questions.
 11. Keep every label, reason, and question plain, specific, and short. Never use em dashes or marketing hype words.

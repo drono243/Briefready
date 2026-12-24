@@ -56,6 +56,9 @@ export interface BudgetMention {
 export interface DateMention {
   key: string;
   role: 'milestone' | 'tentative' | 'final';
+  kind: 'campaign' | 'completion' | 'general';
+  dayOrdinal: number | null;
+  year: number | null;
   isRangePart: boolean;
   span: LocatedConflictSpan;
 }
@@ -189,18 +192,39 @@ function getClauseBounds(text: string, start: number, end: number): { start: num
 
 function getSentenceWindows(text: string): Array<{ start: number; end: number; clause: string }> {
   const windows: Array<{ start: number; end: number; clause: string }> = [];
-  const regex = /[^.!?\n;]+/g;
+  const sentenceRegex = /[^.!?\n;—–]+/g;
   let m: RegExpExecArray | null;
-  while ((m = regex.exec(text)) !== null) {
+  while ((m = sentenceRegex.exec(text)) !== null) {
     const raw = m[0];
-    const trimmed = raw.trim();
-    if (trimmed.length < 3) continue;
-    const rel = raw.indexOf(trimmed);
-    windows.push({
-      start: m.index + rel,
-      end: m.index + rel + trimmed.length,
-      clause: trimmed,
-    });
+    if (raw.trim().length < 3) continue;
+    // Split compound sentences only at strong discourse boundaries so lists and currency commas stay intact.
+    const splitBoundary =
+      /,\s+(?=(?:however|but|also|meanwhile|whereas|plus|and\s+(?:we\s+|they\s+|the\s+client\s+|who\s+|hosting\b|domain\b|trainer\b|content\b|copy\b|photos?\b|images?\b|bios?\b|biograph|revisions?\b|unlimited\b))|while\s+)/gi;
+    let lastIndex = 0;
+    let sm: RegExpExecArray | null;
+    while ((sm = splitBoundary.exec(raw)) !== null) {
+      const part = raw.slice(lastIndex, sm.index);
+      const trimmed = part.trim();
+      if (trimmed.length >= 3) {
+        const rel = part.indexOf(trimmed);
+        windows.push({
+          start: m.index + lastIndex + rel,
+          end: m.index + lastIndex + rel + trimmed.length,
+          clause: trimmed,
+        });
+      }
+      lastIndex = sm.index + sm[0].length;
+    }
+    const tail = raw.slice(lastIndex);
+    const tailTrimmed = tail.trim();
+    if (tailTrimmed.length >= 3) {
+      const rel = tail.indexOf(tailTrimmed);
+      windows.push({
+        start: m.index + lastIndex + rel,
+        end: m.index + lastIndex + rel + tailTrimmed.length,
+        clause: tailTrimmed,
+      });
+    }
   }
   return windows;
 }
@@ -712,34 +736,82 @@ const MONTH_MAP: Record<string, number> = {
 };
 
 const DATE_VALUE_PATTERN =
-  /\b(?:(?:live|launch(?:ing)?|ready|delivered|delivery|done|deadline|due|target)\s+(?:by|on|before)\s+)?(?:(\d{1,2})(?:st|nd|rd|th)?\s+(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)(?:\s*,?\s*(\d{4}))?|(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s*,?\s*(\d{4}))?|(\d{4})-(\d{2})-(\d{2}))\b/gi;
+  /\b(?:(?:live|launch(?:ing)?|ready|delivered|delivery|done|deadline|due|target|complet(?:e|ed|ion)|finish(?:ed)?|campaign|event|opening|starts?|begins?)\s+(?:by|on|before|for|from)?\s+)?(?:(\d{1,2})(?:st|nd|rd|th)?\s+(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)(?:\s*,?\s*(\d{4}))?|(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s*,?\s*(\d{4}))?|(\d{4})-(\d{2})-(\d{2}))\b/gi;
 
 // Day-of-month commitments when paired with launch/delivery/deadline verbs (e.g. "launch on 10th ... launch on 20th").
 const ORDINAL_COMMITMENT_PATTERN =
-  /\b(?:live|launch(?:ing)?|ready|deliver(?:ed|y)?|done|deadline|due|go\s+live|changed\s+to|moved\s+to|shifted\s+to)\s+(?:by|on|before|to)?\s*(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\b/gi;
+  /\b(?:live|launch(?:ing)?|ready|deliver(?:ed|y)?|done|deadline|due|go\s+live|changed\s+to|moved\s+to|shifted\s+to|complet(?:e|ed|ion)|finish(?:ed)?)\s+(?:by|on|before|to)?\s*(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\b/gi;
+
+const EVENT_OR_CAMPAIGN_DATE_PATTERN =
+  /\b(?:campaign|promo(?:tion)?|event|grand\s+opening|opening|ads?\s+(?:go\s+live|start|begin|run)|marketing\s+(?:starts?|begins?|launches?|campaign))\b/i;
+
+const COMPLETION_DATE_PATTERN =
+  /\b(?:complet(?:e|ed|ion)|finish(?:ed)?|deliver(?:ed|y)?|ready\s+(?:by|on)|handover|hand[-\s]?off|done\s+(?:by|on))\b/i;
 
 const MILESTONE_DATE_PATTERN =
-  /\b(?:draft|mockup|wireframe|prototype|first\s+version|v1|review|approval|approve|sign[-\s]?off|kickoff|kick[-\s]?off|start|begin|content\s+ready|photos?\s+by|images?\s+by|assets?\s+by|copy\s+by|deposit|milestone|phase\s*1|beta|staging|demo|testing|qa|soft\s+launch|feedback)\b/i;
+  /\b(?:draft|mockup|wireframe|prototype|first\s+version|v1|review|approval|approve|sign[-\s]?off|kickoff|kick[-\s]?off|content\s+ready|photos?\s+by|images?\s+by|assets?\s+by|copy\s+by|deposit|milestone|phase\s*1|beta|staging|demo|testing|qa|soft\s+launch|feedback)\b/i;
 
 const TENTATIVE_DATE_PATTERN =
   /\b(?:ideally|hopefully|prefer(?:red|ably)?|maybe|might|could|tentative(?:ly)?|rough(?:ly)?|approx(?:imate(?:ly)?)?|aim(?:ing)?\s+for|around|if\s+possible|suggest(?:ed)?|would\s+be\s+nice|flexible|not\s+fixed|target)\b/i;
 
 const FINAL_DATE_PATTERN =
-  /\b(?:deadline|hard\s+deadline|final|fixed\s+(?:date|delivery|deadline)|must|launch|go\s+live|live\s+(?:on|by)|deliver(?:ed|y)?|due\s+(?:on|by)|changed\s+to|moved\s+to|shifted\s+to|pushed\s+to)\b/i;
+  /\b(?:deadline|hard\s+deadline|final|fixed\s+(?:date|delivery|deadline)|must|launch|go\s+live|live\s+(?:on|by)|deliver(?:ed|y)?|due\s+(?:on|by)|changed\s+to|moved\s+to|shifted\s+to|pushed\s+to|complet(?:e|ed|ion)|finish(?:ed)?|ready\s+(?:by|on)|campaign|event|promo(?:tion)?|opening|ship(?:ping|ped)?)\b/i;
 
-function classifyDateRole(clause: string): DateMention['role'] {
-  if (MILESTONE_DATE_PATTERN.test(clause)) return 'milestone';
-  if (TENTATIVE_DATE_PATTERN.test(clause)) return 'tentative';
-  if (FINAL_DATE_PATTERN.test(clause)) return 'final';
+function getLocalDateClause(text: string, start: number, end: number): string {
+  const bounds = getClauseBounds(text, start, end);
+  // Split at commas and coordinating transitions ("and", "but", "while") so
+  // "campaign starts on 15 January, but website completed by 20 January" keeps distinct roles/kinds.
+  const relStart = start - bounds.start;
+  const relEnd = end - bounds.start;
+  const clauseText = text.slice(bounds.start, bounds.end);
+  const splitRegex = /(?:,\s+|\s+(?:but|while|whereas|and|yet)\s+)/gi;
+  let segStart = 0;
+  let sm: RegExpExecArray | null;
+  while ((sm = splitRegex.exec(clauseText)) !== null) {
+    const segEnd = sm.index;
+    if (relStart >= segStart && relEnd <= segEnd) {
+      return clauseText.slice(segStart, segEnd).trim();
+    }
+    segStart = sm.index + sm[0].length;
+  }
+  return clauseText.slice(segStart).trim();
+}
+
+function classifyDateRole(localClause: string): DateMention['role'] {
+  if (MILESTONE_DATE_PATTERN.test(localClause) && !EVENT_OR_CAMPAIGN_DATE_PATTERN.test(localClause)) {
+    return 'milestone';
+  }
+  if (TENTATIVE_DATE_PATTERN.test(localClause)) return 'tentative';
+  if (EVENT_OR_CAMPAIGN_DATE_PATTERN.test(localClause)) return 'final';
+  if (FINAL_DATE_PATTERN.test(localClause)) return 'final';
   return 'tentative';
+}
+
+function classifyDateKind(localClause: string): DateMention['kind'] {
+  if (EVENT_OR_CAMPAIGN_DATE_PATTERN.test(localClause)) return 'campaign';
+  if (COMPLETION_DATE_PATTERN.test(localClause)) return 'completion';
+  return 'general';
 }
 
 export function analyzeDateMentions(text: string): DateMention[] {
   const dates: DateMention[] = [];
 
-  const pushDate = (key: string, start: number, end: number) => {
-    const bounds = getClauseBounds(text, start, end);
-    const role = classifyDateRole(bounds.clause);
+  const pushDate = (
+    key: string,
+    start: number,
+    end: number,
+    dayOrdinal: number | null,
+    year: number | null
+  ) => {
+    const localClause = getLocalDateClause(text, start, end);
+    const fullClause = getClauseBounds(text, start, end).clause;
+    // Inherit event/completion cues from the enclosing window when the local slice is just the bare date.
+    const roleSource =
+      localClause.split(/\s+/).length <= 3 && !FINAL_DATE_PATTERN.test(localClause)
+        ? fullClause
+        : localClause;
+    const role = classifyDateRole(roleSource);
+    const kind = classifyDateKind(roleSource);
     const before = text.slice(Math.max(0, start - 14), start);
     const isRangePart = BUDGET_RANGE_BEFORE_PATTERN.test(before);
     const span = capSpanWords(text, start, end, CONFLICT_MAX_QUOTE_WORDS);
@@ -752,28 +824,43 @@ export function analyzeDateMentions(text: string): DateMention[] {
         prev.isRangePart = true;
       }
     }
-    dates.push({ key, role, isRangePart, span });
+    dates.push({ key, role, kind, dayOrdinal, year, isRangePart, span });
   };
 
   DATE_VALUE_PATTERN.lastIndex = 0;
   let dm: RegExpExecArray | null;
   while ((dm = DATE_VALUE_PATTERN.exec(text)) !== null) {
     let key = '';
+    let dayOrdinal: number | null = null;
+    let yearNum: number | null = null;
     if (dm[1] && dm[2]) {
       const day = Number.parseInt(dm[1], 10);
       const month = MONTH_MAP[dm[2].toLowerCase()];
       const year = dm[3] ?? '';
-      if (day >= 1 && day <= 31 && month) key = `${year}-${month}-${day}`;
+      if (day >= 1 && day <= 31 && month) {
+        key = `${year}-${month}-${day}`;
+        dayOrdinal = month * 100 + day;
+        yearNum = year ? Number.parseInt(year, 10) : null;
+      }
     } else if (dm[4] && dm[5]) {
       const month = MONTH_MAP[dm[4].toLowerCase()];
       const day = Number.parseInt(dm[5], 10);
       const year = dm[6] ?? '';
-      if (day >= 1 && day <= 31 && month) key = `${year}-${month}-${day}`;
+      if (day >= 1 && day <= 31 && month) {
+        key = `${year}-${month}-${day}`;
+        dayOrdinal = month * 100 + day;
+        yearNum = year ? Number.parseInt(year, 10) : null;
+      }
     } else if (dm[7] && dm[8] && dm[9]) {
-      key = `${dm[7]}-${Number.parseInt(dm[8], 10)}-${Number.parseInt(dm[9], 10)}`;
+      const y = Number.parseInt(dm[7], 10);
+      const m = Number.parseInt(dm[8], 10);
+      const d = Number.parseInt(dm[9], 10);
+      key = `${dm[7]}-${m}-${d}`;
+      dayOrdinal = m * 100 + d;
+      yearNum = y;
     }
     if (!key) continue;
-    pushDate(key, dm.index, dm.index + dm[0].length);
+    pushDate(key, dm.index, dm.index + dm[0].length, dayOrdinal, yearNum);
   }
 
   ORDINAL_COMMITMENT_PATTERN.lastIndex = 0;
@@ -784,10 +871,18 @@ export function analyzeDateMentions(text: string): DateMention[] {
     // Skip ordinals that are already part of a full date match like "launch on 10th January"
     const alreadyCovered = dates.some((d) => overlaps(d.span.start, d.span.end, om!.index, om!.index + om![0].length));
     if (alreadyCovered) continue;
-    pushDate(`day-${day}`, om.index, om.index + om[0].length);
+    pushDate(`day-${day}`, om.index, om.index + om[0].length, day, null);
   }
 
   return dates;
+}
+
+function compareDateOrder(a: DateMention, b: DateMention): number | null {
+  if (a.dayOrdinal === null || b.dayOrdinal === null) return null;
+  if (a.year !== null && b.year !== null && a.year !== b.year) {
+    return a.year - b.year;
+  }
+  return a.dayOrdinal - b.dayOrdinal;
 }
 
 function compareDatePair(a: DateMention, b: DateMention): PairRelationAssessment {
@@ -802,6 +897,27 @@ function compareDatePair(a: DateMention, b: DateMention): PairRelationAssessment
       classification: 'compatible',
       reason: 'One date is an interim milestone and the other is a separate target or launch date.',
     };
+  }
+  // Campaign/event date vs completion/delivery date: conflict only if campaign begins before completion.
+  if (
+    (a.kind === 'campaign' && b.kind === 'completion') ||
+    (a.kind === 'completion' && b.kind === 'campaign')
+  ) {
+    const campaign = a.kind === 'campaign' ? a : b;
+    const completion = a.kind === 'completion' ? a : b;
+    const cmp = compareDateOrder(campaign, completion);
+    if (cmp !== null && cmp < 0) {
+      return {
+        classification: 'actual_conflict',
+        reason: 'The campaign or event date falls before the stated completion date, so work would not be ready in time.',
+      };
+    }
+    if (cmp !== null && cmp >= 0) {
+      return {
+        classification: 'compatible',
+        reason: 'The completion date is on or before the campaign or event date.',
+      };
+    }
   }
   if (a.role === 'tentative' && b.role === 'tentative') {
     return {
@@ -992,20 +1108,57 @@ function getContentStems(phrase: string): string[] {
 const EXCLUSION_PATTERN =
   /\b(no|without|exclude|excluding|skip|don['’]?t\s+(?:want|need|include))\s+([a-z0-9][a-z0-9\s-]{1,40}?)(?=[.,;!\n]|(?:\s+(?:and|but|or|just|only|please|for|to|we|customers|users|if|when)\b)|$)/gi;
 
+const FUTURE_POSSIBILITY_CUE_PATTERN =
+  /\b(?:future(?:\s+(?:phase|version|release|enhancement|feature|idea|update|roadmap|addition))?|later\s+(?:phase|version|release|on|date)|phase\s*[2-9]|v[2-9]\b|next\s+(?:phase|version|release)|down\s+the\s+road|someday|eventually|roadmap|after\s+launch|post[-\s]?launch|in\s+the\s+future|maybe\s+(?:later|in\s+(?:the\s+)?future|phase\s*[2-9]))\b/i;
+
+const ADDITIONAL_SCOPE_CUE_PATTERN =
+  /\b(?:outside\s+(?:the\s+)?original|not\s+in\s+(?:the\s+)?original|not\s+discussed|additional\s+(?:request|scope|deliverable|feature|item|content)|potential(?:ly)?\s+add(?:itional)?|extra\s+(?:request|deliverable|feature|scope|content)|add[-\s]?on|bonus\s+(?:feature|item|deliverable)|also\s+asked\s+(?:about|for)|mentioned\s+separately)\b/i;
+
 const SCOPE_UNCERTAINTY_CUE_PATTERN =
-  /\b(?:outside\s+(?:the\s+)?original|not\s+in\s+(?:the\s+)?original|not\s+discussed|additional\s+request|might\s+(?:also\s+)?(?:want|need|add)|maybe\s+(?:add|include)|optional(?:ly)?|later\s+phase|future\s+phase|not\s+yet\s+approved|if\s+time\s+permits|nice\s+to\s+have|unlimited\s+revisions?|endless\s+(?:revisions?|tweaks?|changes?))\b/i;
+  /\b(?:outside\s+(?:the\s+)?original|not\s+in\s+(?:the\s+)?original|not\s+discussed|additional\s+(?:request|scope|deliverable|feature|item|content)|potential(?:ly)?\s+add(?:itional)?|extra\s+(?:request|deliverable|feature|scope|content)|add[-\s]?on|bonus\s+(?:feature|item|deliverable)|might\s+(?:also\s+)?(?:want|need|add)|maybe\s+(?:add|include|later)|considering\s+(?:adding|including)?|thinking\s+about|exploring|possibly|if\s+budget\s+allows|if\s+possible|could\s+also|would\s+like\s+to\s+also|asked\s+about|proposed\b|tentative(?:ly)?\s+(?:feature|scope|request|addition)|pending\s+approval|optional(?:ly)?|later\s+phase|future(?:\s+(?:phase|version|release|enhancement|feature|idea|update|roadmap|addition))?|phase\s*[2-9]|v[2-9]\b|down\s+the\s+road|someday|after\s+launch|post[-\s]?launch|in\s+the\s+future|not\s+yet\s+approved|not\s+(?:yet\s+)?finalized|not\s+(?:yet\s+)?agreed|if\s+time\s+permits|nice\s+to\s+have|unlimited\s+revisions?|endless\s+(?:revisions?|tweaks?|changes?)|no\s+limit\s+on\s+revisions?)\b/i;
+
+const COST_OR_OWNERSHIP_CUE_PATTERN =
+  /\b(?:cost|price|fee|hosting|domain|server|ssl|third[-\s]?party|owner(?:ship)?|who\s+(?:owns?|pays?|manages?|handles?|will\s+(?:own|pay|manage|handle|cover|purchase|buy))|account\s+(?:owner|ownership|holder)|not\s+(?:yet\s+)?arranged|hasn['’]?t\s+been\s+arranged)\b/i;
 
 const MISSING_DECISION_CUE_PATTERN =
-  /\b(?:undecided|not\s+decided|haven['’]?t\s+decided|still\s+deciding|deciding\s+between|choosing\s+between|tbd|to\s+be\s+decided|to\s+be\s+confirmed|tbc|not\s+(?:yet\s+)?confirmed|not\s+sure\s+(?:whether|if|which|who|what)|still\s+figuring\s+out|comparing\s+\w+\s+(?:and|vs\.?|or))\b/i;
+  /\b(?:undecided|not\s+decided|haven['’]?t\s+decided|still\s+deciding|deciding\s+between|choosing\s+between|tbd|to\s+be\s+decided|to\s+be\s+confirmed|tbc|not\s+(?:yet\s+)?confirmed|not\s+sure\s+(?:whether|if|which|who|what)|not\s+clear\s+(?:who|which|whether|if|what)|still\s+figuring\s+out|comparing\s+\w+\s+(?:and|vs\.?|or)|not\s+(?:yet\s+)?arranged|hasn['’]?t\s+been\s+arranged|who\s+(?:owns?|pays?|manages?|handles?|will\s+(?:own|pay|manage|handle|cover|purchase|buy))|ownership\s+(?:is\s+)?(?:unclear|unconfirmed|not\s+(?:confirmed|decided|agreed|clear)|tbd))\b/i;
+
+const PAYMENT_PROVIDER_CHOICE_PATTERN =
+  /\b(?:razorpay|cashfree|stripe|paypal|phonepe|paytm|upi|square|ccavenue|payu|instamojo|mollie|adyen)\b/i;
 
 const OR_CHOICE_PATTERN =
-  /\b(?:either\s+)?([A-Z][a-zA-Z0-9.+_-]{1,20}|shopify|wordpress|webflow|wix|squarespace|razorpay|cashfree|stripe|paypal|vercel|netlify|aws|react|nextjs|next\.js)\s+(?:or|vs\.?|versus)\s+([A-Z][a-zA-Z0-9.+_-]{1,20}|shopify|wordpress|webflow|wix|squarespace|razorpay|cashfree|stripe|paypal|vercel|netlify|aws|react|nextjs|next\.js)\b/i;
+  /\b(?:either\s+)?([A-Z][a-zA-Z0-9.+_-]{1,20}|shopify|wordpress|webflow|wix|squarespace|razorpay|cashfree|stripe|paypal|phonepe|paytm|upi|vercel|netlify|aws|react|nextjs|next\.js)\s+(?:or|vs\.?|versus)\s+([A-Z][a-zA-Z0-9.+_-]{1,20}|shopify|wordpress|webflow|wix|squarespace|razorpay|cashfree|stripe|paypal|phonepe|paytm|upi|vercel|netlify|aws|react|nextjs|next\.js)\b/i;
 
 const DEPENDENCY_CUE_PATTERN =
-  /\b(?:will\s+(?:be\s+)?(?:provided|shared|sent|supplied|delivered)\s*(?:later|soon|next\s+week|separately|by\s+(?:us|me|the\s+client))?|we['’]?ll\s+(?:send|share|provide|supply)|i['’]?ll\s+(?:send|share|provide|supply)|pending\s+from\s+(?:our|client|their)\s+side|waiting\s+(?:for|on)\s+(?:the\s+)?(?:client|content|copy|photos?|images?|assets?|logo|access|credentials)|to\s+be\s+(?:provided|supplied|shared)\s+(?:later|by\s+client))\b/i;
+  /\b(?:will\s+(?:be\s+)?(?:provided|shared|sent|supplied|delivered)(?:\s+(?:later|soon|next\s+week|separately|shortly|once\b|by\s+(?:us|me|the\s+client|our\s+team|their\s+team)))?|we['’]?ll\s+(?:send|share|provide|supply)|i['’]?ll\s+(?:send|share|provide|supply)|to\s+be\s+(?:provided|supplied|shared|sent)(?:\s+(?:later|by\s+(?:the\s+)?client|separately))?|pending\s+(?:from|on)\s+(?:our|the\s+client|client|their)\s*(?:side|team)?|waiting\s+(?:for|on)\s+(?:the\s+)?(?:client|content|copy|photos?|images?|bios?|biograph(?:y|ies)|assets?|logo|access|credentials|materials?|videos?)|awaiting\s+(?:the\s+)?(?:client|content|copy|photos?|images?|bios?|biograph(?:y|ies)|assets?|logo|access|credentials|materials?|videos?)|still\s+(?:collecting|gathering|preparing|finalizing|writing)\b|not\s+yet\s+ready|haven['’]?t\s+(?:sent|shared|provided|supplied)|hasn['’]?t\s+(?:sent|shared|provided|supplied)|to\s+follow\b|depends?\s+on\s+(?:the\s+)?(?:client|our|their|receiving|getting))\b/i;
 
 const APPROVAL_DEPENDENCY_CUE_PATTERN =
   /\b(?:approv(?:e|al|ed)\s+[^.!?\n;]{1,50}\s+before\s+|sign[-\s]?off\s+[^.!?\n;]{1,50}\s+before\s+|before\s+(?:proceeding|moving\s+(?:forward|on)|building|starting|the\s+full\s+design|full\s+design|development)|only\s+(?:proceed|continue|start)\s+(?:after|once)\s+(?:approval|approved|sign[-\s]?off)|once\s+[^.!?\n;]{1,35}\s+(?:is\s+)?approved)\b/i;
+
+const CONSTRAINT_ONLY_PATTERN =
+  /\b(?:completed?\s+(?:within|by|before|on)|finished?\s+(?:within|by|before|on)|delivered?\s+(?:within|by|before|on)|within\s+(?:the\s+)?(?:agreed\s+)?(?:deadline|timeline|schedule|budget|limit|cap)|agreed\s+deadline|fixed\s+(?:deadline|delivery|date|timeline|budget)|hard\s+deadline|target\s+(?:date|launch|deadline)|launch\s+(?:date|deadline)|budget\s+(?:limit|cap)|spending\s+(?:limit|cap)|quality\s+(?:expectation|standard)|high\s+quality|fast\s+loading|mobile[-\s]?friendly|responsive\s+design)\b/i;
+
+const REVISION_LIMIT_PATTERN =
+  /\b(?:unlimited\s+revisions?|endless\s+(?:revisions?|tweaks?|changes?)|no\s+limit\s+on\s+revisions?|unlimited\s+(?:edits?|rounds?|changes?))\b/i;
+
+export function isRevisionLimitPhrase(text: string): boolean {
+  return REVISION_LIMIT_PATTERN.test(text);
+}
+
+/**
+ * Returns true when a quote expresses only a project constraint (deadline,
+ * budget limit, or quality expectation) and must never be framed as an
+ * additional or separately priced deliverable.
+ */
+export function isConstraintOnlyQuote(quote: string): boolean {
+  const cleaned = quote.trim();
+  if (!cleaned) return false;
+  if (isRevisionLimitPhrase(cleaned)) return false;
+  if (ADDITIONAL_SCOPE_CUE_PATTERN.test(cleaned) || FUTURE_POSSIBILITY_CUE_PATTERN.test(cleaned)) {
+    return false;
+  }
+  return CONSTRAINT_ONLY_PATTERN.test(cleaned);
+}
 
 function findPositiveMatchForStems(
   text: string,
@@ -1078,9 +1231,9 @@ function inferClauseTopic(clause: string): DecisionTopic {
   if (/\b(?:approv|sign[-\s]?off)\b/.test(lower)) return 'approval';
   if (/\b(?:host|hosting|domain|server|ssl|cloud|vercel|netlify|aws)\b/.test(lower)) return 'hosting';
   if (/\b(?:budget|cost|price|fee|rupee|inr|usd|\$|₹|€|£)\b/.test(lower)) return 'budget';
-  if (/\b(?:launch|deadline|delivery|deliver|revision|timeline|date)\b/.test(lower)) return 'timeline';
-  if (/\b(?:photo|image|logo|video|brand|asset|illustration)\b/.test(lower)) return 'assets';
-  if (/\b(?:copy|text|content|article|blog\s+post)\b/.test(lower)) return 'content';
+  if (/\b(?:launch|deadline|delivery|deliver|revision|timeline|date|campaign)\b/.test(lower)) return 'timeline';
+  if (/\b(?:photo|image|logo|video|shorts?|reel|brand|asset|illustration)\b/.test(lower)) return 'assets';
+  if (/\b(?:copy|text|content|article|blog\s+post|bio|bios|biograph(?:y|ies)|profile)\b/.test(lower)) return 'content';
   if (/\b(?:maint|maintenance|support\s+plan|backup)\b/.test(lower)) return 'maintenance';
   if (/\b(?:page|screen|sitemap)\b/.test(lower)) return 'pages';
   return 'features';
@@ -1148,11 +1301,27 @@ export function classifyStatement(
   if (!trimmed) return null;
   if (APPROVAL_DEPENDENCY_CUE_PATTERN.test(trimmed)) return 'approval_dependency';
   if (DEPENDENCY_CUE_PATTERN.test(trimmed)) return 'dependency';
-  if (SCOPE_UNCERTAINTY_CUE_PATTERN.test(trimmed)) return 'scope_uncertainty';
-  if (MISSING_DECISION_CUE_PATTERN.test(trimmed)) return 'missing_decision';
-  if (OR_CHOICE_PATTERN.test(trimmed) && /\b(?:or|vs\.?|versus|not\s+sure|decide|between|either|which|maybe|tbd|option)\b/i.test(trimmed)) {
+  // Check explicit revision limits, future possibilities, and additional scope first.
+  if (isRevisionLimitPhrase(trimmed)) return 'scope_uncertainty';
+  if (FUTURE_POSSIBILITY_CUE_PATTERN.test(trimmed)) return 'scope_uncertainty';
+  if (ADDITIONAL_SCOPE_CUE_PATTERN.test(trimmed)) return 'scope_uncertainty';
+  // Cost, hosting, domain, ownership, and explicit A-vs-B choices are missing decisions.
+  if (COST_OR_OWNERSHIP_CUE_PATTERN.test(trimmed) && MISSING_DECISION_CUE_PATTERN.test(trimmed)) {
     return 'missing_decision';
   }
+  if (OR_CHOICE_PATTERN.test(trimmed) && /\b(?:or|vs\.?|versus|not\s+sure|decide|between|either|which|maybe|tbd|option|choose|prefer)\b/i.test(trimmed)) {
+    return 'missing_decision';
+  }
+  if (SCOPE_UNCERTAINTY_CUE_PATTERN.test(trimmed)) return 'scope_uncertainty';
+  // Feature/deliverable clauses marked "not confirmed yet" represent unconfirmed scope rather than a provider decision.
+  if (
+    /\bnot\s+(?:yet\s+)?confirmed\b/i.test(trimmed) &&
+    !COST_OR_OWNERSHIP_CUE_PATTERN.test(trimmed) &&
+    /\b(?:dashboard|reminders?|whatsapp|sms|email|portal|booking|calendar|calculator|chat|analytics|integration|automation|feature|module|app|video|shorts?|reels?)\b/i.test(trimmed)
+  ) {
+    return 'scope_uncertainty';
+  }
+  if (MISSING_DECISION_CUE_PATTERN.test(trimmed)) return 'missing_decision';
   return null;
 }
 
@@ -1174,6 +1343,7 @@ export function extractUncertaintySignals(text: string): UncertaintySignal[] {
     if (!quoteSpan) continue;
     const lower = w.clause.toLowerCase();
     const topic = inferClauseTopic(w.clause);
+    const shortQuote = shortenQuoteToWords(quoteSpan.matchedText, 8);
 
     if (classification === 'approval_dependency') {
       signals.push({
@@ -1195,44 +1365,70 @@ export function extractUncertaintySignals(text: string): UncertaintySignal[] {
         end: quoteSpan.end,
         priority: 2,
         reason: 'Client-supplied input arrives later as a schedule dependency, not a conflict.',
-        question: `When do you expect to share the items mentioned ("${shortenQuoteToWords(quoteSpan.matchedText, 6)}") so we can plan delivery dates?`,
+        question: `When do you expect to share the items mentioned ("${shortQuote}") so we can plan delivery dates around this dependency?`,
       });
     } else if (classification === 'scope_uncertainty') {
-      const isUnlimitedRevisions = /\bunlimited\s+revisions?|endless\s+(?:revisions?|tweaks?|changes?)\b/i.test(lower);
+      // Never frame a pure constraint (deadline, budget limit, quality expectation) as a separately priced deliverable.
+      if (isConstraintOnlyQuote(w.clause) && !isRevisionLimitPhrase(w.clause)) {
+        continue;
+      }
+      const isUnlimitedRevisions = isRevisionLimitPhrase(lower);
+      const isFuture = FUTURE_POSSIBILITY_CUE_PATTERN.test(w.clause);
+      const isAdditional = ADDITIONAL_SCOPE_CUE_PATTERN.test(w.clause);
       signals.push({
         classification,
         topic: isUnlimitedRevisions ? 'definition of done' : topic,
         quote: quoteSpan.matchedText,
         start: quoteSpan.start,
         end: quoteSpan.end,
-        priority: 1,
+        priority: isFuture ? 3 : 1,
         reason: isUnlimitedRevisions
-          ? 'Open-ended revision requests create scope and schedule uncertainty rather than a hard contradiction.'
-          : 'It is unclear whether this extra or unapproved request belongs in the agreed scope.',
+          ? 'Open-ended revisions create a delivery risk against a fixed deadline rather than a hard contradiction.'
+          : isFuture
+            ? 'This is mentioned as a future possibility, not confirmed scope for the initial release.'
+            : isAdditional
+              ? 'This appears to be potential additional scope outside the core request.'
+              : 'It is unclear whether this requested feature or item is confirmed inside the agreed scope.',
         question: isUnlimitedRevisions
-          ? 'How many revision rounds should be included before additional changes affect the price or delivery date?'
-          : `Should "${shortenQuoteToWords(quoteSpan.matchedText, 7)}" be included in the agreed scope and priced separately, or left out?`,
+          ? 'How many revision rounds should be included so open-ended changes do not threaten the agreed delivery date?'
+          : isFuture
+            ? `Should "${shortQuote}" stay out of the initial build as a future phase, or be quoted separately now?`
+            : isAdditional
+              ? `Should "${shortQuote}" be treated as additional scope (quoted separately), or left out of this project?`
+              : `Should "${shortQuote}" be included in the agreed initial scope, or left out for now?`,
       });
     } else if (classification === 'missing_decision') {
       const orMatch = OR_CHOICE_PATTERN.exec(w.clause);
-      const isCostUnconfirmed = /\b(?:cost|price|fee|hosting|domain)\b/i.test(lower);
+      const isPaymentChoice = orMatch ? PAYMENT_PROVIDER_CHOICE_PATTERN.test(`${orMatch[1]} ${orMatch[2]}`) : false;
+      const isHostingOwnershipOrCost =
+        topic === 'hosting' &&
+        /\b(?:cost|price|fee|pay|third[-\s]?party|own|owner|ownership|manage|account|arrange|who)\b/i.test(lower);
+      const isCostUnconfirmed = /\b(?:cost|price|fee|hosting|domain|third[-\s]?party)\b/i.test(lower);
       signals.push({
         classification,
-        topic,
+        topic: isPaymentChoice ? 'features' : topic,
         quote: quoteSpan.matchedText,
         start: quoteSpan.start,
         end: quoteSpan.end,
-        priority: topic === 'budget' || topic === 'hosting' || topic === 'features' ? 1 : 2,
-        reason: orMatch
-          ? `A choice between ${orMatch[1]} and ${orMatch[2]} has not been made yet.`
-          : isCostUnconfirmed
-            ? 'This cost has not been confirmed yet.'
-            : 'This choice is still undecided in the request.',
-        question: orMatch
-          ? `Have you decided between ${orMatch[1]} and ${orMatch[2]}, or should we compare both options before quoting?`
-          : isCostUnconfirmed
-            ? `Should "${shortenQuoteToWords(quoteSpan.matchedText, 7)}" be included in our quote or paid directly by you?`
-            : `What is your final decision on "${shortenQuoteToWords(quoteSpan.matchedText, 7)}"?`,
+        priority: topic === 'budget' || topic === 'hosting' || topic === 'features' || isPaymentChoice ? 1 : 2,
+        reason: isPaymentChoice
+          ? `Online payments require choosing between ${orMatch![1]} and ${orMatch![2]}.`
+          : orMatch
+            ? `A choice between ${orMatch[1]} and ${orMatch[2]} has not been made yet.`
+            : isHostingOwnershipOrCost
+              ? 'Hosting or domain ownership and third-party costs have not been resolved yet.'
+              : isCostUnconfirmed
+                ? 'This third-party cost has not been confirmed yet.'
+                : 'This choice is still undecided in the request.',
+        question: isPaymentChoice
+          ? `Which payment gateway should be integrated (${orMatch![1]} or ${orMatch![2]})?`
+          : orMatch
+            ? `Have you decided between ${orMatch[1]} and ${orMatch[2]}, or should we compare both options before quoting?`
+            : isHostingOwnershipOrCost
+              ? 'Who will own and manage the hosting and domain account, and should third-party costs be excluded from our quote?'
+              : isCostUnconfirmed
+                ? `Should "${shortQuote}" be included in our quote or paid directly by you?`
+                : `What is your final decision on "${shortQuote}"?`,
       });
     }
   }
@@ -1337,12 +1533,35 @@ export function classifyPairRelation(
   }
 
   // 4. Scope uncertainty / optional out-of-scope additions / unlimited revisions.
+  if (isRevisionLimitPhrase(quoteA) || isRevisionLimitPhrase(quoteB)) {
+    return {
+      classification: 'scope_uncertainty',
+      reason: 'Unlimited revisions create a delivery risk against a fixed deadline rather than a direct contradiction.',
+      suggestedQuestion:
+        'How many revision rounds should be included so open-ended changes do not threaten the agreed delivery date?',
+    };
+  }
   const aIsScopeUncertain = SCOPE_UNCERTAINTY_CUE_PATTERN.test(quoteA);
   const bIsScopeUncertain = SCOPE_UNCERTAINTY_CUE_PATTERN.test(quoteB);
   if (aIsScopeUncertain || bIsScopeUncertain) {
+    const actionable =
+      aIsScopeUncertain && !isConstraintOnlyQuote(quoteA)
+        ? quoteA
+        : bIsScopeUncertain && !isConstraintOnlyQuote(quoteB)
+          ? quoteB
+          : !isConstraintOnlyQuote(quoteA)
+            ? quoteA
+            : !isConstraintOnlyQuote(quoteB)
+              ? quoteB
+              : null;
     return {
       classification: 'scope_uncertainty',
       reason: 'This flags an optional, unapproved, or open-ended ask rather than a direct contradiction.',
+      ...(actionable
+        ? {
+            suggestedQuestion: `Should \u201C${shortenQuoteToWords(actionable, 8)}\u201D be included in the agreed scope, or left out for now?`,
+          }
+        : {}),
     };
   }
 
@@ -1394,10 +1613,12 @@ export function classifyPairRelation(
   }
 
   // 8. Guard against model labeling "unlimited revisions + fixed date" as a hard conflict.
-  if (/\brevisions?\b/i.test(combinedText) && /\b(?:unlimited|endless|open[-\s]?ended)\b/i.test(combinedText)) {
+  if (isRevisionLimitPhrase(combinedText) || (/\brevisions?\b/i.test(combinedText) && /\b(?:unlimited|endless|open[-\s]?ended)\b/i.test(combinedText))) {
     return {
       classification: 'scope_uncertainty',
-      reason: 'Unlimited revisions against a fixed date creates scope uncertainty rather than a direct contradiction.',
+      reason: 'Unlimited revisions against a fixed date creates delivery risk and scope uncertainty rather than a direct contradiction.',
+      suggestedQuestion:
+        'How many revision rounds should be included so open-ended changes do not threaten the agreed delivery date?',
     };
   }
 
