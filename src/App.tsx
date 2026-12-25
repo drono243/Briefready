@@ -86,6 +86,7 @@ import { Header } from './components/Header.tsx';
 import { IntakeView } from './components/IntakeView.tsx';
 import { LoadingScreen } from './components/LoadingScreen.tsx';
 import type { PaperScrollTarget } from './components/AnnotatedPaper.tsx';
+import { Analytics } from '@vercel/analytics/react';
 
 const ACTIVE_PROJECT_FLAG_KEY = 'briefready_has_active_project_v1';
 const LEGACY_MIGRATION_LOCAL_FLAG = 'briefready_legacy_migrated_flag_v1';
@@ -2779,6 +2780,7 @@ export default function App() {
           </Suspense>
         )}
       </div>
+      <Analytics />
     </div>
   );
 }
