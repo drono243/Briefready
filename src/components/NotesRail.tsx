@@ -1,6 +1,7 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   DecisionTopic,
+  EvidenceLabel,
   FollowupProposal,
   ItemStatus,
   LastScopeCheckState,
@@ -11,13 +12,21 @@ import type {
   ReviewSource,
   ScopeCheckItem,
 } from '../types/review.ts';
+import { EVIDENCE_LABELS } from '../types/review.ts';
+import {
+  getEffectiveEvidenceLabel,
+  getSourceDisplayName,
+  isRejectedItem,
+  shouldStyleEvidenceAsQuote,
+  summarizeEvidenceLabels,
+} from '../lib/evidenceVerify.ts';
 import type { BriefFieldKey, BriefOverrides, ChecklistItem } from '../lib/briefBuilder.ts';
 import {
   isQuestionResolved,
   type AskQuestionState,
   type MessageFormat,
 } from '../lib/askBuilder.ts';
-import { getJumpLabel, getSourceLabel } from '../lib/followup.ts';
+import { getJumpLabel } from '../lib/followup.ts';
 import { getItemScopeBadge, getLatestScopeVersion } from '../lib/scopeBuilder.ts';
 import {
   filterNoteItems,
@@ -33,6 +42,7 @@ import {
 } from '../lib/topics.ts';
 import { BriefPanel } from './BriefPanel.tsx';
 import { AskPanel } from './AskPanel.tsx';
+import { EvidenceBadge } from './EvidenceBadge.tsx';
 import { MoreIcon, ProofMarkIcon } from './ProofMarks.tsx';
 import { NoteMenuPortal } from './NoteMenuPortal.tsx';
 
@@ -59,6 +69,7 @@ interface NotesRailProps {
   railTab: RailTab;
   onRailTabChange: (tab: RailTab) => void;
   filter: NotesFilter;
+  onSelectFilter?: (filter: NotesFilter) => void;
   onClearFilter: () => void;
   activeItemId: string | null;
   hoveredItemId: string | null;
@@ -67,6 +78,7 @@ interface NotesRailProps {
   onJumpToRequest: (itemId: string) => void;
   onChangeStatus: (itemId: string, nextStatus: ItemStatus) => void;
   onUpdateLabel: (itemId: string, nextLabel: string) => void;
+  onVerifyItem?: (itemId: string, action: 'confirm' | 'reject' | 'restore') => void;
   onRemoveItem: (itemId: string) => void;
   removedItemLabel: string | null;
   onUndoRemove: () => void;
@@ -125,6 +137,9 @@ interface NoteRowProps {
   onSelectNote: (itemId: string) => void;
   onToggleMenu: (itemId: string) => void;
   onJumpToRequest: (itemId: string) => void;
+  onJumpToEvidence?: (sourceId: string, start: number, end: number) => void;
+  onStartEdit: (item: ReviewItem) => void;
+  onVerifyItem?: (itemId: string, action: 'confirm' | 'reject' | 'restore') => void;
   onCommitEdit: (itemId: string, nextLabel: string) => void;
   onCancelEdit: () => void;
   registerMenuTrigger: (itemId: string, el: HTMLButtonElement | null) => void;
@@ -143,6 +158,9 @@ const NoteRow = memo(function NoteRow({
   onSelectNote,
   onToggleMenu,
   onJumpToRequest,
+  onJumpToEvidence,
+  onStartEdit,
+  onVerifyItem,
   onCommitEdit,
   onCancelEdit,
   registerMenuTrigger,
@@ -153,17 +171,27 @@ const NoteRow = memo(function NoteRow({
 
   useEffect(() => {
     if (isEditing) {
-      setEditingDraft(label);
+      setEditingDraft(item.statement ?? label);
       requestAnimationFrame(() => editInputRef.current?.focus());
     }
-  }, [isEditing, label]);
+  }, [isEditing, item.statement, label]);
 
+  const evidenceLabel = getEffectiveEvidenceLabel(item);
+  const allowQuoteStyling = shouldStyleEvidenceAsQuote(item);
+  const isAssumption = evidenceLabel === 'assumption' || item.evidenceType === 'assumption';
+  const isRejected = isRejectedItem(item);
+  const evidenceSpans = item.evidence ?? [];
+  const hasFoundSpan = evidenceSpans.some(
+    (s) => s.found === true && typeof s.start === 'number' && typeof s.end === 'number'
+  );
   const hasAnchor =
+    !isRejected &&
+    allowQuoteStyling &&
     item.status !== 'missing' &&
     item.quote !== null &&
     item.start !== null &&
     item.end !== null;
-  const isUserEdited = Boolean(item.edited || item.origin === 'user');
+  const isUserEdited = Boolean(item.editedByUser || item.edited || item.origin === 'user');
 
   return (
     <li
@@ -261,25 +289,124 @@ const NoteRow = memo(function NoteRow({
             )}
           </div>
 
-          {item.quote && item.status !== 'missing' && (
-            <blockquote className="pl-3 border-l border-line-strong text-[14px] leading-[21px] text-ink-2">
-              &ldquo;{item.quote}&rdquo;
-            </blockquote>
+          <div className="flex flex-wrap items-center gap-2">
+            <EvidenceBadge label={evidenceLabel} compact />
+            {item.verifiedByUser && (
+              <span className="text-[12px] leading-[16px] font-medium text-confirmed">
+                Verified by user
+              </span>
+            )}
+            {item.editedByUser && (
+              <span className="text-[12px] leading-[16px] font-medium text-ink-2">
+                Edited by user
+              </span>
+            )}
+            {isRejected && (
+              <span className="text-[12px] leading-[16px] font-medium text-conflict">
+                Excluded from brief &amp; exports
+              </span>
+            )}
+          </div>
+
+          {isAssumption && (
+            <p className="text-[12px] leading-[17px] font-medium text-missing">
+              Not stated by client
+            </p>
           )}
 
-          {item.status !== 'confirmed' && (
+          {evidenceSpans.length > 0 ? (
+            <div className="space-y-2">
+              {evidenceSpans.map((span, idx) => {
+                const spanSourceName = getSourceDisplayName(span.sourceId, sources);
+                const canJumpSpan =
+                  span.found === true &&
+                  typeof span.start === 'number' &&
+                  typeof span.end === 'number';
+                const quoteThisSpan = allowQuoteStyling && span.found === true;
+                return (
+                  <div
+                    key={`${item.id}-ev-${span.sourceId}-${idx}`}
+                    className={
+                      quoteThisSpan
+                        ? 'pl-3 border-l border-line-strong space-y-1'
+                        : 'rounded-[10px] border border-line bg-surface-sunk px-3 py-2 space-y-1'
+                    }
+                  >
+                    <p className="text-[13px] leading-[19px] text-ink-2">
+                      {quoteThisSpan ? (
+                        <>&ldquo;{span.exactText}&rdquo;</>
+                      ) : (
+                        <span>{span.exactText}</span>
+                      )}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] leading-[16px] text-ink-3">
+                      <span>Source: {spanSourceName}</span>
+                      {span.found === false && (
+                        <span className="text-conflict font-medium">
+                          Not found in source
+                        </span>
+                      )}
+                      {canJumpSpan && onJumpToEvidence && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onJumpToEvidence(span.sourceId, span.start!, span.end!);
+                          }}
+                          className="text-ink-2 underline underline-offset-4 hover:text-ink cursor-pointer"
+                        >
+                          View in source
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            item.quote &&
+            item.status !== 'missing' && (
+              <div
+                className={
+                  allowQuoteStyling
+                    ? 'pl-3 border-l border-line-strong space-y-1'
+                    : 'rounded-[10px] border border-line bg-surface-sunk px-3 py-2 space-y-1'
+                }
+              >
+                <p className="text-[14px] leading-[21px] text-ink-2">
+                  {allowQuoteStyling ? (
+                    <>&ldquo;{item.quote}&rdquo;</>
+                  ) : (
+                    <span>{item.quote}</span>
+                  )}
+                </p>
+                <p className="text-[12px] leading-[16px] text-ink-3">
+                  Source: {getSourceDisplayName(item.sourceId, sources)}
+                </p>
+              </div>
+            )
+          )}
+
+          {item.evidenceReason && (
+            <p className="text-[13px] leading-[19px] text-ink-2">
+              {item.evidenceReason}
+            </p>
+          )}
+
+          {!item.evidenceReason && item.status !== 'confirmed' && (
             <p className="text-[13px] leading-[19px] text-ink-2">
               {WHY_IT_MATTERS[item.topic]}
             </p>
           )}
 
           {(hasAnchor ||
-            isUserEdited ||
+            (!hasFoundSpan && false) ||
             scopeBadge !== null ||
             Boolean(item.resolvedByUser) ||
-            (item.sourceId && item.sourceId !== 'request')) && (
-            <div className="flex flex-wrap items-center gap-3 pt-0.5">
-              {hasAnchor && (
+            (isUserEdited && !item.editedByUser) ||
+            Boolean(onVerifyItem)) && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pt-1">
+              {hasAnchor && !hasFoundSpan && (
                 <button
                   type="button"
                   onClick={(e) => {
@@ -288,9 +415,65 @@ const NoteRow = memo(function NoteRow({
                   }}
                   className="text-[13px] leading-[18px] text-ink-2 underline underline-offset-4 hover:text-ink cursor-pointer"
                 >
-                  {getJumpLabel(item.sourceId, sources)}
+                  {getJumpLabel(item.sourceId, sources) || 'View in source'}
                 </button>
               )}
+
+              {onVerifyItem && !isEditing && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {isRejected ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onVerifyItem(item.id, 'restore');
+                      }}
+                      className="min-h-[30px] px-2.5 rounded-full border border-line-strong bg-surface-raised text-[12px] font-medium text-ink hover:bg-surface-sunk cursor-pointer transition-colors duration-150"
+                    >
+                      Restore
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onVerifyItem(item.id, 'confirm');
+                        }}
+                        aria-pressed={Boolean(item.verifiedByUser)}
+                        className={`min-h-[30px] px-2.5 rounded-full border text-[12px] font-medium cursor-pointer transition-colors duration-150 ${
+                          item.verifiedByUser
+                            ? 'border-confirmed-border bg-confirmed-bg text-confirmed'
+                            : 'border-line-strong bg-transparent text-ink-2 hover:text-ink hover:bg-surface-sunk'
+                        }`}
+                      >
+                        {item.verifiedByUser ? 'Confirmed' : 'Confirm'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onStartEdit(item);
+                        }}
+                        className="min-h-[30px] px-2.5 rounded-full border border-line-strong bg-transparent text-[12px] font-medium text-ink-2 hover:text-ink hover:bg-surface-sunk cursor-pointer transition-colors duration-150"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onVerifyItem(item.id, 'reject');
+                        }}
+                        className="min-h-[30px] px-2.5 rounded-full border border-line-strong bg-transparent text-[12px] font-medium text-ink-2 hover:text-conflict hover:border-conflict-border hover:bg-conflict-bg cursor-pointer transition-colors duration-150"
+                      >
+                        Reject
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+
               {scopeBadge === 'in-scope' && latestScopeVersionNumber !== null && (
                 <span className="text-[12px] leading-[18px] font-medium text-confirmed tabular-nums">
                   In scope v{latestScopeVersionNumber}
@@ -301,18 +484,13 @@ const NoteRow = memo(function NoteRow({
                   Changed since lock
                 </span>
               )}
-              {item.sourceId && item.sourceId !== 'request' && (
-                <span className="text-[13px] leading-[18px] text-ink-3">
-                  From {getSourceLabel(item.sourceId, sources)}
-                </span>
-              )}
               {item.resolvedByUser && (
-                <span className="text-[13px] leading-[18px] text-ink-3">
+                <span className="text-[12px] leading-[18px] text-ink-3">
                   Resolved by you
                 </span>
               )}
-              {isUserEdited && (
-                <span className="text-[13px] leading-[18px] text-ink-3">
+              {isUserEdited && !item.editedByUser && (
+                <span className="text-[12px] leading-[18px] text-ink-3">
                   Edited by you
                 </span>
               )}
@@ -339,6 +517,7 @@ export const NotesRail = memo(function NotesRail({
   railTab,
   onRailTabChange,
   filter,
+  onSelectFilter,
   onClearFilter,
   activeItemId,
   hoveredItemId,
@@ -347,6 +526,7 @@ export const NotesRail = memo(function NotesRail({
   onJumpToRequest,
   onChangeStatus,
   onUpdateLabel,
+  onVerifyItem,
   onRemoveItem,
   removedItemLabel,
   onUndoRemove,
@@ -401,6 +581,7 @@ export const NotesRail = memo(function NotesRail({
   }, []);
 
   const filteredItems = useMemo(() => filterNoteItems(items, filter), [items, filter]);
+  const evidenceCounts = useMemo(() => summarizeEvidenceLabels(items), [items]);
 
   const groups = useMemo(() => {
     const settleFirst: ReviewItem[] = [];
@@ -611,6 +792,66 @@ export const NotesRail = memo(function NotesRail({
             )}
           </div>
 
+          {onSelectFilter && (
+            <div
+              role="group"
+              aria-label="Filter notes by evidence label"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {(
+                [
+                  'direct_quote',
+                  'paraphrase',
+                  'assumption',
+                  'uncertain',
+                  'unsupported',
+                  'unverified',
+                ] as EvidenceLabel[]
+              )
+                .filter((lbl) => evidenceCounts[lbl] > 0 || (filter.kind === 'evidence' && filter.label === lbl))
+                .map((lbl) => {
+                  const active = filter.kind === 'evidence' && filter.label === lbl;
+                  return (
+                    <button
+                      key={lbl}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() =>
+                        onSelectFilter(active ? { kind: 'all' } : { kind: 'evidence', label: lbl })
+                      }
+                      className={`min-h-[30px] px-2.5 rounded-full border text-[12px] leading-[16px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors duration-150 ${
+                        active
+                          ? 'bg-primary-fill text-primary-text border-primary-fill'
+                          : 'bg-surface-raised text-ink-2 border-line hover:border-line-strong hover:text-ink'
+                      }`}
+                    >
+                      <span>{EVIDENCE_LABELS[lbl]}</span>
+                      <span className="tabular-nums opacity-75">{evidenceCounts[lbl]}</span>
+                    </button>
+                  );
+                })}
+              {evidenceCounts.rejected > 0 && (
+                <button
+                  type="button"
+                  aria-pressed={filter.kind === 'rejected'}
+                  onClick={() =>
+                    onSelectFilter(
+                      filter.kind === 'rejected' ? { kind: 'all' } : { kind: 'rejected' }
+                    )
+                  }
+                  className={`min-h-[30px] px-2.5 rounded-full border text-[12px] leading-[16px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors duration-150 ${
+                    filter.kind === 'rejected'
+                      ? 'bg-conflict-bg text-conflict border-conflict-border'
+                      : 'bg-surface-raised text-ink-3 border-dashed border-line-strong hover:text-ink'
+                  }`}
+                >
+                  <span>Rejected</span>
+                  <span className="tabular-nums">{evidenceCounts.rejected}</span>
+                </button>
+              )}
+            </div>
+          )}
+
           {pendingFollowup && (
             <Suspense fallback={null}>
               <SuggestedChangesCard
@@ -799,6 +1040,9 @@ export const NotesRail = memo(function NotesRail({
                         onSelectNote={onSelectNote}
                         onToggleMenu={handleToggleMenu}
                         onJumpToRequest={onJumpToRequest}
+                        onJumpToEvidence={onJumpToProposalQuote}
+                        onStartEdit={startEditing}
+                        onVerifyItem={onVerifyItem}
                         onCommitEdit={commitEdit}
                         onCancelEdit={cancelEdit}
                         registerMenuTrigger={registerMenuTrigger}

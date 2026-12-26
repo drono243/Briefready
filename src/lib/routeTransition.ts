@@ -8,6 +8,8 @@ export type AppRoute =
   | 'contact'
   | 'privacy'
   | 'terms'
+  | 'signup'
+  | 'login'
   | 'not-found';
 
 export const ROUTE_PATHS: Record<Exclude<AppRoute, 'not-found'>, string> = {
@@ -18,6 +20,8 @@ export const ROUTE_PATHS: Record<Exclude<AppRoute, 'not-found'>, string> = {
   contact: '/contact',
   privacy: '/privacy',
   terms: '/terms',
+  signup: '/signup',
+  login: '/login',
 };
 
 const ROUTE_META: Record<AppRoute, { title: string; description: string }> = {
@@ -56,6 +60,16 @@ const ROUTE_META: Record<AppRoute, { title: string; description: string }> = {
     description:
       'Terms of use, AI output limitations, verification responsibilities, and acceptable use for BriefReady.',
   },
+  signup: {
+    title: 'Create your account | BriefReady',
+    description:
+      'Create an optional local browser account in BriefReady. No cloud account and no server calls.',
+  },
+  login: {
+    title: 'Log in | BriefReady',
+    description:
+      'Log in to your optional local browser account in BriefReady.',
+  },
   'not-found': {
     title: 'Page not found - BriefReady',
     description: 'The page you requested could not be found on BriefReady.',
@@ -79,6 +93,10 @@ export function getRouteFromPathname(pathname: string): AppRoute {
       return 'privacy';
     case '/terms':
       return 'terms';
+    case '/signup':
+      return 'signup';
+    case '/login':
+      return 'login';
     default:
       return 'not-found';
   }
@@ -232,3 +250,72 @@ export function runCircularRouteTransition(options: {
     return false;
   }
 }
+
+export function runAuthMorphTransition(options: {
+  sourceEl?: HTMLElement | null;
+  targetSelector?: string;
+  onUpdate: () => void;
+  onDone?: () => void;
+}): boolean {
+  const { sourceEl, targetSelector = '[data-auth-frame="true"]', onUpdate, onDone } = options;
+
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    onUpdate();
+    onDone?.();
+    return false;
+  }
+
+  const reduced =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const doc = document as DocumentWithVT;
+
+  if (reduced || typeof doc.startViewTransition !== 'function') {
+    onUpdate();
+    onDone?.();
+    return false;
+  }
+
+  const root = document.documentElement;
+  root.dataset.vtAuth = 'morph';
+  if (sourceEl) {
+    sourceEl.style.viewTransitionName = 'auth-morph';
+  }
+
+  let morphedEl: HTMLElement | null = sourceEl ?? null;
+  const cleanup = () => {
+    delete root.dataset.vtAuth;
+    if (morphedEl) {
+      morphedEl.style.viewTransitionName = '';
+      morphedEl = null;
+    }
+    const targetEl = document.querySelector<HTMLElement>(targetSelector);
+    if (targetEl) {
+      targetEl.style.viewTransitionName = '';
+    }
+    onDone?.();
+  };
+
+  try {
+    const transition = doc.startViewTransition(() => {
+      if (sourceEl) {
+        sourceEl.style.viewTransitionName = '';
+      }
+      flushSync(() => {
+        onUpdate();
+      });
+      const nextTarget = document.querySelector<HTMLElement>(targetSelector);
+      if (nextTarget) {
+        nextTarget.style.viewTransitionName = 'auth-morph';
+        morphedEl = nextTarget;
+      }
+    });
+    transition.finished.then(cleanup, cleanup);
+    return true;
+  } catch {
+    onUpdate();
+    cleanup();
+    return false;
+  }
+}
+

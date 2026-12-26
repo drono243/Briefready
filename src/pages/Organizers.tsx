@@ -81,7 +81,7 @@ const SECTION_LINKS: SectionLink[] = [
   { id: 'org-changed', label: 'What changed' },
   { id: 'org-trust', label: 'Trust & safety' },
   { id: 'org-speed', label: 'Speed' },
-  { id: 'org-nologin', label: 'No login' },
+  { id: 'org-nologin', label: 'Optional accounts' },
   { id: 'org-next', label: 'Coming next' },
   { id: 'org-improving', label: 'Keep improving' },
   { id: 'org-limits', label: 'Honest limits' },
@@ -238,7 +238,7 @@ const TECH_CHOICES: Array<{
     Icon: Database,
     layer: 'Storage',
     choice: 'Browser IndexedDB (no server database)',
-    reason: 'Multi-project records and versioned review histories stay locally in the browser with JSON export/import and no sign-up wall.',
+    reason: 'Multi-project records and versioned review histories stay locally in the browser with JSON export/import. Optional accounts are local-only with no sign-up wall.',
   },
   {
     Icon: Eye,
@@ -307,8 +307,8 @@ const CHANGES_ALONG_THE_WAY: Array<{
 const COMING_NEXT: Array<{ Icon: LucideIcon; title: string; detail: string }> = [
   {
     Icon: UserX,
-    title: 'Optional sign-up and login',
-    detail: 'Sign in with email or phone OTP only if you want synced history.',
+    title: 'Cloud accounts with sync across devices',
+    detail: 'Optional server-backed accounts to sync projects and history across devices (today accounts are local-only in this browser).',
   },
   {
     Icon: LayoutDashboard,
@@ -998,7 +998,7 @@ export default function Organizers({
                   <SectionHeading
                     kicker="05 · Verified in code"
                     title="Working today"
-                    description="Every feature below is confirmed in this codebase and works without login."
+                    description="Every feature below is confirmed in this codebase and works without an account."
                   />
                   <StatusChip status="confirmed" label="Working" size="md" />
                 </div>
@@ -1214,10 +1214,10 @@ export default function Organizers({
             {/* 9. Speed: Built to Stay Fast */}
             <OrganizersSpeedSection />
 
-            {/* 10. Why there is no login */}
+            {/* 10. Optional local accounts */}
             <section id="org-nologin" className="scroll-mt-[100px] space-y-5">
               <Reveal>
-                <SectionHeading kicker="10 · Access" title="Why there is no login" />
+                <SectionHeading kicker="10 · Access" title="Why accounts are optional and local only" />
               </Reveal>
               <Reveal>
                 <div className="card-surface rounded-xl p-6 flex items-start gap-4">
@@ -1225,10 +1225,11 @@ export default function Organizers({
                     <UserX size={18} strokeWidth={1.75} aria-hidden="true" />
                   </span>
                   <p className="text-[16px] leading-[26px] text-ink-2">
-                    The Round 2 brief asks that a judge can open the link and use the core product
-                    without help, and that every link opens without sign-in. So we left accounts out
-                    and kept projects, review history, and drafts locally in the browser (IndexedDB).
-                    Optional login, cloud sync, and cross-device history remain future possibilities.
+                    Anyone, including judges, can open BriefReady and use every feature without
+                    signing in. If you choose to create an account on /signup, it is stored only in
+                    this browser (IndexedDB), your password is hashed on your device with
+                    PBKDF2-SHA256, and nothing about accounts is sent to the server. There is no
+                    password reset, no email verification, and no cloud account yet.
                   </p>
                 </div>
               </Reveal>

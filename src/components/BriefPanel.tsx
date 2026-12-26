@@ -13,6 +13,7 @@ import {
   type BriefOverrides,
   type ChecklistItem,
 } from '../lib/briefBuilder.ts';
+import { EvidenceBadge } from './EvidenceBadge.tsx';
 import { CheckSmallIcon, CopyIcon, DownloadIcon, PlusIcon, TrashIcon } from './ProofMarks.tsx';
 
 interface BriefPanelProps {
@@ -125,19 +126,21 @@ const BriefFieldRow = memo(function BriefFieldRow({
       />
 
       {!isOverridden && field.hasConfirmed && field.supportingQuoteRefs.length > 0 && (
-        <div className="space-y-1">
-          {field.supportingQuoteRefs.map((ref) => (
-            <p
-              key={`${ref.sourceId}-${ref.quote}`}
-              className="text-[13px] leading-[19px] text-ink-3"
+        <div className="space-y-1.5">
+          {field.supportingQuoteRefs.map((ref, idx) => (
+            <div
+              key={`${ref.sourceId}-${ref.quote}-${idx}`}
+              className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] leading-[19px] text-ink-3"
             >
-              &ldquo;{ref.quote}&rdquo;
-              {ref.sourceId !== 'request' && (
-                <span className="ml-1.5 text-[12px] text-ink-3">
-                  ({getSourceLabel(ref.sourceId, sources)})
-                </span>
-              )}
-            </p>
+              {ref.evidenceLabel && <EvidenceBadge label={ref.evidenceLabel} compact />}
+              <span>
+                {ref.allowQuotes === false ? ref.quote : <>&ldquo;{ref.quote}&rdquo;</>}
+              </span>
+              <span className="text-[12px] text-ink-3">
+                ({getSourceLabel(ref.sourceId, sources)}
+                {ref.verifiedByUser ? ', Verified by user' : ''})
+              </span>
+            </div>
           ))}
         </div>
       )}
@@ -156,19 +159,23 @@ const BriefFieldRow = memo(function BriefFieldRow({
       )}
 
       {!isOverridden && !field.hasConfirmed && !field.hasConflict && field.unclearQuoteRefs.length > 0 && (
-        <div className="space-y-1">
-          {field.unclearQuoteRefs.map((ref) => (
-            <p
-              key={`${ref.sourceId}-${ref.quote}`}
-              className="text-[13px] leading-[19px] text-ink-2"
+        <div className="space-y-1.5">
+          {field.unclearQuoteRefs.map((ref, idx) => (
+            <div
+              key={`${ref.sourceId}-${ref.quote}-${idx}`}
+              className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] leading-[19px] text-ink-2"
             >
-              Client said: &ldquo;{ref.quote}&rdquo;, which needs clarifying
-              {ref.sourceId !== 'request' && (
-                <span className="ml-1.5 text-[12px] text-ink-3">
-                  ({getSourceLabel(ref.sourceId, sources)})
-                </span>
-              )}
-            </p>
+              {ref.evidenceLabel && <EvidenceBadge label={ref.evidenceLabel} compact />}
+              <span>
+                {ref.allowQuotes === false
+                  ? `${ref.quote}, needs clarifying`
+                  : <>Client said: &ldquo;{ref.quote}&rdquo;, which needs clarifying</>}
+              </span>
+              <span className="text-[12px] text-ink-3">
+                ({getSourceLabel(ref.sourceId, sources)}
+                {ref.verifiedByUser ? ', Verified by user' : ''})
+              </span>
+            </div>
           ))}
         </div>
       )}
@@ -327,6 +334,7 @@ export const BriefPanel = memo(function BriefPanel({
       fields,
       overrides,
       tbcSummary,
+      sources,
     });
 
   const buildPlainText = () =>
@@ -336,6 +344,7 @@ export const BriefPanel = memo(function BriefPanel({
       fields,
       overrides,
       tbcSummary,
+      sources,
     });
 
   const handleDownloadMd = () => {

@@ -13,7 +13,11 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "lint:security": "eslint public/theme-init.js scripts/security-check.mjs eslint.config.mjs && node scripts/security-check.mjs"
+    "lint:security": "eslint public/theme-init.js scripts/security-check.mjs eslint.config.mjs && node scripts/security-check.mjs",
+    "test": "npx tsx tests/auth.test.ts && npx tsx tests/evidence-verification.test.ts && npx tsx tests/requirement-reasoning.test.ts && npx tsx tests/smoke.test.ts",
+    "test:smoke": "npx tsx tests/smoke.test.ts",
+    "verify:prod": "node scripts/verify-prod.mjs",
+    "test:e2e": "npx playwright test"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

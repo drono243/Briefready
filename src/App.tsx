@@ -32,15 +32,19 @@ import { buildConflictQuestionText } from './lib/conflicts.ts';
 import {
   getRouteFromPathname,
   ROUTE_PATHS,
+  runAuthMorphTransition,
   runCircularRouteTransition,
   syncDocumentMeta,
   type AppRoute,
 } from './lib/routeTransition.ts';
+import type { ResolvedAccount } from './lib/auth.ts';
+import { trackEvent } from './lib/analytics.ts';
 import {
   buildHttpErrorMessage,
   formatApiErrorMessage,
   parseJsonResponse,
 } from './lib/apiError.ts';
+import { verifyRequirementEvidence } from './lib/evidenceVerify.ts';
 import { getItemSourceId, getReplySources, getReviewSources } from './lib/followup.ts';
 import {
   createNextScopeVersion,
@@ -143,7 +147,20 @@ const About = lazy(() => import('./pages/About.tsx'));
 const Contact = lazy(() => import('./pages/Contact.tsx'));
 const Privacy = lazy(() => import('./pages/Privacy.tsx'));
 const Terms = lazy(() => import('./pages/Terms.tsx'));
+const Auth = lazy(() => import('./pages/Auth.tsx'));
 const NotFound = lazy(() => import('./pages/NotFound.tsx'));
+
+const AUTH_SESSION_STORAGE_KEY = 'briefready_auth_session_v1';
+const AUTH_CHANNEL_NAME = 'briefready_auth_channel';
+
+type AuthModule = typeof import('./lib/auth.ts');
+let authModulePromise: Promise<AuthModule> | null = null;
+const loadAuthModule = (): Promise<AuthModule> => {
+  if (!authModulePromise) {
+    authModulePromise = import('./lib/auth.ts');
+  }
+  return authModulePromise;
+};
 
 type ViewMode = 'intake' | 'loading' | 'workspace';
 
@@ -222,8 +239,11 @@ export default function App() {
     typeof window !== 'undefined' ? getRouteFromPathname(window.location.pathname) : 'tool'
   );
   const organizersBtnRef = useRef<HTMLButtonElement>(null);
+  const authBtnRef = useRef<HTMLAnchorElement>(null);
+  const returnRouteRef = useRef<Exclude<AppRoute, 'not-found' | 'signup' | 'login'>>('tool');
   const routeTransitioningRef = useRef(false);
   const savedToolScrollYRef = useRef(0);
+  const [account, setAccount] = useState<ResolvedAccount | null>(null);
   const [view, setView] = useState<ViewMode>(() =>
     shouldHydrateOnBootRef.current ? 'loading' : 'intake'
   );
@@ -502,6 +522,56 @@ export default function App() {
     media.addEventListener('change', handleSystemChange);
     return () => media.removeEventListener('change', handleSystemChange);
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Lazily resolve optional local browser account session and keep tabs synced.
+  useEffect(() => {
+    let active = true;
+    const syncAccount = () => {
+      let hasRawSession = false;
+      try {
+        hasRawSession = Boolean(window.localStorage.getItem(AUTH_SESSION_STORAGE_KEY));
+      } catch {
+        hasRawSession = false;
+      }
+      if (!hasRawSession) {
+        if (active) setAccount(null);
+        return;
+      }
+      void loadAuthModule()
+        .then((mod) => mod.resolveCurrentAccount())
+        .then((resolved) => {
+          if (active) setAccount(resolved);
+        })
+        .catch(() => {
+          if (active) setAccount(null);
+        });
+    };
+
+    syncAccount();
+
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === AUTH_SESSION_STORAGE_KEY || e.key === null) {
+        syncAccount();
+      }
+    };
+    window.addEventListener('storage', onStorage);
+
+    let channel: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        channel = new BroadcastChannel(AUTH_CHANNEL_NAME);
+        channel.onmessage = () => syncAccount();
+      } catch {
+        channel = null;
+      }
+    }
+
+    return () => {
+      active = false;
+      window.removeEventListener('storage', onStorage);
+      channel?.close();
+    };
   }, []);
 
   useEffect(() => {
@@ -1563,13 +1633,99 @@ export default function App() {
     if (viewingReadOnlyReviewRef.current) return;
     setReview((prev) => {
       if (!prev) return prev;
-      const updated = prev.items.map((item) =>
-        item.id === itemId ? { ...item, label: nextLabel, edited: true } : item
-      );
+      const sources = getReviewSources(prev);
+      const updated = prev.items.map((item) => {
+        if (item.id !== itemId) return item;
+        const verified = verifyRequirementEvidence({
+          statement: nextLabel,
+          evidenceType: item.evidenceType ?? (item.status === 'missing' ? 'assumption' : 'paraphrase'),
+          evidence:
+            item.evidence && item.evidence.length > 0
+              ? item.evidence.map((e) => ({ sourceId: e.sourceId, exactText: e.exactText }))
+              : item.quote
+                ? [{ sourceId: item.sourceId || 'request', exactText: item.quote }]
+                : [],
+          confidence: item.confidence ?? 'medium',
+          reason: item.evidenceReason ?? item.reason,
+          sources,
+          hasConflict: item.hasConflict,
+        });
+        return {
+          ...item,
+          label: nextLabel,
+          statement: nextLabel,
+          edited: true,
+          editedByUser: true,
+          evidenceType: verified.evidenceType,
+          evidenceLabel: verified.evidenceLabel,
+          evidence: verified.evidence,
+          confidence: verified.confidence,
+          evidenceReason: verified.evidenceReason,
+          quote:
+            verified.primaryMatch && verified.allowQuotationStyle
+              ? verified.primaryMatch.matchedText
+              : verified.evidenceLabel === 'assumption' && !verified.primaryMatch
+                ? null
+                : item.quote,
+          start:
+            verified.primaryMatch && verified.allowQuotationStyle
+              ? verified.primaryMatch.start
+              : verified.evidenceLabel === 'unsupported' ||
+                  (verified.evidenceLabel === 'assumption' && !verified.primaryMatch)
+                ? null
+                : item.start,
+          end:
+            verified.primaryMatch && verified.allowQuotationStyle
+              ? verified.primaryMatch.end
+              : verified.evidenceLabel === 'unsupported' ||
+                  (verified.evidenceLabel === 'assumption' && !verified.primaryMatch)
+                ? null
+                : item.end,
+        };
+      });
       setChecklist((prevList) => syncChecklistWithItems(prevList, updated));
       return { ...prev, items: updated };
     });
   }, []);
+
+  const handleVerifyItem = useCallback(
+    (itemId: string, action: 'confirm' | 'reject' | 'restore') => {
+      if (viewingReadOnlyReviewRef.current) return;
+      const current = reviewRef.current;
+      if (!current) return;
+      const updated = current.items.map((item) => {
+        if (item.id !== itemId) return item;
+        if (action === 'confirm') {
+          // Confirming records Verified by user while KEEPING the evidence label intact.
+          return {
+            ...item,
+            verifiedByUser: true,
+            verificationState: 'confirmed' as const,
+          };
+        }
+        if (action === 'reject') {
+          return {
+            ...item,
+            verificationState: 'rejected' as const,
+          };
+        }
+        return {
+          ...item,
+          verificationState: undefined,
+        };
+      });
+      setReview({ ...current, items: updated });
+      setChecklist((prevList) => syncChecklistWithItems(prevList, updated));
+      if (action === 'confirm') {
+        setAnnouncement('Verified by user. Evidence label kept.');
+      } else if (action === 'reject') {
+        setAnnouncement('Item rejected and excluded from brief and exports.');
+      } else {
+        setAnnouncement('Item restored.');
+      }
+    },
+    []
+  );
 
   const handleRemoveItem = useCallback((itemId: string) => {
     if (viewingReadOnlyReviewRef.current) return;
@@ -1742,6 +1898,7 @@ export default function App() {
       const latest = getLatestScopeVersion(nextScope);
       if (latest) {
         setAnnouncement(`Scope v${latest.version} locked.`);
+        trackEvent('scope_locked', { version: latest.version });
       }
     },
     []
@@ -2112,6 +2269,8 @@ export default function App() {
         contact: 'contact-heading',
         privacy: 'privacy-heading',
         terms: 'terms-heading',
+        signup: 'auth-heading',
+        login: 'auth-heading',
         'not-found': 'not-found-heading',
       };
       const targetId = idMap[targetRoute];
@@ -2145,7 +2304,24 @@ export default function App() {
         savedToolScrollYRef.current = window.scrollY;
       }
 
-      const useCircular = route === 'organizers' || nextRoute === 'organizers';
+      const isEnteringAuth =
+        (nextRoute === 'signup' || nextRoute === 'login') &&
+        route !== 'signup' &&
+        route !== 'login';
+      const isLeavingAuth =
+        (route === 'signup' || route === 'login') &&
+        nextRoute !== 'signup' &&
+        nextRoute !== 'login';
+
+      if (isEnteringAuth && route !== 'not-found') {
+        returnRouteRef.current = route;
+      }
+
+      const useCircular =
+        !isEnteringAuth &&
+        !isLeavingAuth &&
+        (route === 'organizers' || nextRoute === 'organizers');
+      const useAuthMorph = isEnteringAuth || isLeavingAuth;
       const direction = nextRoute === 'organizers' ? 'open' : 'close';
       const applyRoute = () => {
         if (shouldPush && nextRoute !== 'not-found') {
@@ -2172,6 +2348,19 @@ export default function App() {
         requestAnimationFrame(() => focusHeadingForRoute(nextRoute));
       };
 
+      if (useAuthMorph) {
+        routeTransitioningRef.current = true;
+        const started = runAuthMorphTransition({
+          sourceEl: isEnteringAuth ? (options?.sourceEl ?? authBtnRef.current) : null,
+          onUpdate: applyRoute,
+          onDone: finishFocus,
+        });
+        if (!started) {
+          routeTransitioningRef.current = false;
+        }
+        return;
+      }
+
       if (!useCircular) {
         applyRoute();
         finishFocus();
@@ -2193,6 +2382,38 @@ export default function App() {
     },
     [route, focusHeadingForRoute]
   );
+
+  const handleSignOut = useCallback(() => {
+    void loadAuthModule().then((mod) => {
+      mod.signOut();
+      setAccount(null);
+    });
+  }, []);
+
+  const handleSwitchAuthMode = useCallback((nextMode: 'signup' | 'login') => {
+    const targetPath = ROUTE_PATHS[nextMode];
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({ route: nextMode }, '', targetPath);
+    }
+    setRoute(nextMode);
+    syncDocumentMeta(nextMode);
+  }, []);
+
+  const handleAuthSuccess = useCallback(
+    (resolved: ResolvedAccount) => {
+      setAccount(resolved);
+      trackEvent(
+        resolved.isDemo ? 'demo_login' : route === 'signup' ? 'auth_signup' : 'auth_login'
+      );
+      const destination = returnRouteRef.current || 'tool';
+      navigateRoute(destination, { push: true });
+    },
+    [navigateRoute, route]
+  );
+
+  const handleContinueWithoutAccount = useCallback(() => {
+    navigateRoute('tool', { push: true });
+  }, [navigateRoute]);
 
   // Sync with browser Back / Forward buttons.
   useEffect(() => {
@@ -2557,6 +2778,9 @@ export default function App() {
           onToggleOrganizers={handleToggleOrganizers}
           onNavigateHomeFromOrganizers={handleNavigateHomeFromOrganizers}
           organizersBtnRef={organizersBtnRef}
+          account={account}
+          onSignOut={handleSignOut}
+          authBtnRef={authBtnRef}
         />
 
         {route !== 'tool' ? (
@@ -2618,6 +2842,15 @@ export default function App() {
                 onOpenHowItDecides={handleOpenHowItDecides}
                 theme={theme}
                 onToggleTheme={handleToggleTheme}
+              />
+            ) : route === 'signup' || route === 'login' ? (
+              <Auth
+                mode={route}
+                theme={theme}
+                onSwitchMode={handleSwitchAuthMode}
+                onAuthSuccess={handleAuthSuccess}
+                onNavigate={handleNavigatePage}
+                onContinueWithoutAccount={handleContinueWithoutAccount}
               />
             ) : (
               <NotFound
@@ -2692,6 +2925,7 @@ export default function App() {
                   onJumpToRequest={handleJumpToRequest}
                   onChangeStatus={handleChangeStatus}
                   onUpdateLabel={handleUpdateLabel}
+                  onVerifyItem={handleVerifyItem}
                   onRemoveItem={handleRemoveItem}
                   removedUndo={removedUndo}
                   onUndoRemove={handleUndoRemove}

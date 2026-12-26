@@ -161,9 +161,10 @@ export default function About({
       <InfoSection id="team" title="Built by Team Iflixeditor">
         <p>
           BriefReady is built and maintained by <strong className="font-medium text-ink">{SITE_CONFIG.teamName}</strong>.
-          It is designed to be lightweight and direct: no accounts are required, uploaded files are
-          parsed locally in your browser, and your projects, review history, and drafts remain in
-          your own browser storage without automatic cloud sync.
+          It is designed to be lightweight and direct: accounts are optional and stored only in this
+          browser (passwords are hashed on your device and never sent to the server), uploaded files
+          are parsed locally in your browser, and your projects, review history, and drafts remain
+          in your own browser storage without automatic cloud sync.
         </p>
         <p>
           If you are reviewing BriefReady for a hackathon, technical notes and Round 1 research

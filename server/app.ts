@@ -8,6 +8,7 @@ import {
   MIN_REQUEST_LENGTH,
 } from '../src/types/review.ts';
 import {
+  FeedbackRequestBodySchema,
   FollowupRequestBodySchema,
   ReviewRequestBodySchema,
   ScopeCheckRequestBodySchema,
@@ -25,9 +26,11 @@ import {
 } from './gemini.ts';
 import {
   acquireReviewLimit,
+  checkFeedbackRateLimit,
   checkHealthRateLimit,
   hashClientIp,
 } from './rateLimit.ts';
+import { getTelemetryCspOrigins, reportServerError } from './monitoring.ts';
 
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 
@@ -36,6 +39,7 @@ warnIfGeminiKeyMissing();
 
 // Strict Content-Security-Policy applied in production only so the AI Studio preview iframe works.
 // Note: script-src contains NO 'unsafe-inline'. React inline style attributes require style-src-attr 'unsafe-inline'.
+const TELEMETRY_CONNECT_ORIGINS = getTelemetryCspOrigins();
 const PRODUCTION_CSP = [
   "default-src 'self'",
   "script-src 'self' 'wasm-unsafe-eval'",
@@ -43,7 +47,7 @@ const PRODUCTION_CSP = [
   "style-src-attr 'unsafe-inline'",
   "font-src 'self' https://fonts.gstatic.com",
   "img-src 'self' data:",
-  "connect-src 'self'",
+  ["connect-src 'self'", ...TELEMETRY_CONNECT_ORIGINS].join(' '),
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'none'",
@@ -228,8 +232,8 @@ app.use('/api', (req: ApiRequest, res: Response, next: NextFunction) => {
   next();
 });
 
-// Enforce JSON Content-Type strictly on POST /api/review, /api/followup, and /api/scope-check before body parsing.
-for (const apiPath of ['/api/review', '/api/followup', '/api/scope-check'] as const) {
+// Enforce JSON Content-Type strictly on mutating POST routes before body parsing.
+for (const apiPath of ['/api/review', '/api/followup', '/api/scope-check', '/api/feedback'] as const) {
   app.use(apiPath, (req: ApiRequest, res: Response, next: NextFunction) => {
     if (req.method === 'POST') {
       const contentType = req.headers['content-type'] ?? '';
@@ -315,6 +319,7 @@ app.use(
       return;
     }
 
+    const errorClass = err.name || 'InternalError';
     logApiEvent({
       requestId,
       route: req.path,
@@ -322,8 +327,9 @@ app.use(
       durationMs,
       inputLength: 0,
       ipHash,
-      errorClass: err.name || 'InternalError',
+      errorClass,
     });
+    reportServerError({ requestId, route: req.path, errorClass, status: 500 });
     res.status(500).json({
       error: 'Could not process this request right now. Please try again.',
       code: 'SERVER_ERROR',
@@ -578,6 +584,7 @@ app.post('/api/review', async (req: ApiRequest, res: Response) => {
       ipHash,
       errorClass,
     });
+    reportServerError({ requestId, route: '/api/review', errorClass, status: 500 });
     if (!res.headersSent) {
       res.status(500).json({
         error: 'Could not review this request right now. Please try again.',
@@ -776,6 +783,7 @@ app.post('/api/followup', async (req: ApiRequest, res: Response) => {
       ipHash,
       errorClass,
     });
+    reportServerError({ requestId, route: '/api/followup', errorClass, status: 500 });
     if (!res.headersSent) {
       res.status(500).json({
         error: 'Could not compare this reply right now. Please try again.',
@@ -945,6 +953,7 @@ app.post('/api/scope-check', async (req: ApiRequest, res: Response) => {
       ipHash,
       errorClass,
     });
+    reportServerError({ requestId, route: '/api/scope-check', errorClass, status: 500 });
     if (!res.headersSent) {
       res.status(500).json({
         error: 'Could not check this message against the locked scope right now. Please try again.',
@@ -955,6 +964,115 @@ app.post('/api/scope-check', async (req: ApiRequest, res: Response) => {
   } finally {
     release();
   }
+});
+
+app.post('/api/feedback', async (req: ApiRequest, res: Response) => {
+  const requestId = req.requestId ?? crypto.randomUUID();
+  const startMs = req.startTimeMs ?? Date.now();
+  const ip = getClientIp(req);
+  const ipHash = hashClientIp(ip);
+
+  const parsed = FeedbackRequestBodySchema.safeParse(req.body);
+  if (!parsed.success) {
+    logApiEvent({
+      requestId,
+      route: '/api/feedback',
+      status: 400,
+      durationMs: Date.now() - startMs,
+      inputLength: 0,
+      ipHash,
+      errorClass: 'SchemaValidationError',
+    });
+    res.status(400).json({
+      error: 'Please enter between 10 and 1,000 characters of feedback.',
+      code: 'INVALID_BODY',
+      requestId,
+    });
+    return;
+  }
+
+  const rate = checkFeedbackRateLimit(ip);
+  if (!rate.allowed) {
+    res.setHeader('Retry-After', String(rate.retryAfterSeconds));
+    logApiEvent({
+      requestId,
+      route: '/api/feedback',
+      status: 429,
+      durationMs: Date.now() - startMs,
+      inputLength: parsed.data.message.length,
+      ipHash,
+      errorClass: 'RateLimitError',
+    });
+    res.status(429).json({
+      error: `Too many feedback submissions. Please try again in ${rate.retryAfterSeconds} seconds.`,
+      code: rate.code,
+      retryAfterSeconds: rate.retryAfterSeconds,
+      requestId,
+    });
+    return;
+  }
+
+  const message = sanitizePlainText(parsed.data.message).trim();
+  if (message.length < 10) {
+    res.status(400).json({
+      error: 'Please enter at least 10 characters of feedback.',
+      code: 'TOO_SHORT',
+      requestId,
+    });
+    return;
+  }
+
+  const role = parsed.data.role ? sanitizePlainText(parsed.data.role).trim().slice(0, 60) : undefined;
+  const route = parsed.data.route ? sanitizePlainText(parsed.data.route).trim().slice(0, 64) : undefined;
+  const feedbackRecord = {
+    event: 'user_feedback',
+    id: requestId,
+    at: new Date().toISOString(),
+    category: parsed.data.category,
+    rating: parsed.data.rating ?? null,
+    role: role || null,
+    route: route || null,
+    messageLength: message.length,
+    ipHash,
+  };
+
+  let delivery: 'webhook' | 'log' = 'log';
+  const rawWebhook = process.env.FEEDBACK_WEBHOOK_URL?.trim();
+  if (rawWebhook) {
+    try {
+      const webhookUrl = new URL(rawWebhook);
+      if (webhookUrl.protocol === 'https:') {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 4000);
+        try {
+          const hookRes = await fetch(webhookUrl.toString(), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...feedbackRecord, message }),
+            signal: controller.signal,
+          });
+          if (hookRes.ok) {
+            delivery = 'webhook';
+          }
+        } finally {
+          clearTimeout(timeout);
+        }
+      }
+    } catch {
+      delivery = 'log';
+    }
+  }
+
+  console.log(JSON.stringify(feedbackRecord));
+  logApiEvent({
+    requestId,
+    route: '/api/feedback',
+    status: 200,
+    durationMs: Date.now() - startMs,
+    inputLength: message.length,
+    ipHash,
+  });
+  res.json({ ok: true, id: requestId, delivery });
 });
 
 // Return JSON 404 for any unknown /api route (unused upload/QA routes removed).
@@ -989,6 +1107,7 @@ app.use((err: unknown, req: ApiRequest, res: Response, _next: NextFunction) => {
     ipHash: hashClientIp(getClientIp(req)),
     errorClass,
   });
+  reportServerError({ requestId, route: req.path, errorClass, status: 500 });
   if (!res.headersSent) {
     res.status(500).json({
       error: 'Something went wrong. Please try again.',

@@ -23,52 +23,13 @@ import {
   UploadIcon,
 } from './ProofMarks.tsx';
 
+import { SwapText } from './TextSwap.tsx';
+
 function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
     return false;
   }
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
-function SwapText({ text }: { text: string }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const [shown, setShown] = useState(text);
-  const first = useRef(true);
-
-  useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    if (text === shown) return;
-    if (prefersReducedMotion()) {
-      setShown(text);
-      return;
-    }
-    const el = ref.current;
-    if (!el) {
-      setShown(text);
-      return;
-    }
-    el.classList.add('is-exit');
-    const t = window.setTimeout(() => {
-      setShown(text);
-      el.classList.remove('is-exit');
-      el.classList.add('is-enter-start');
-      void el.offsetHeight;
-      el.classList.remove('is-enter-start');
-    }, 150);
-    return () => {
-      window.clearTimeout(t);
-      el.classList.remove('is-exit', 'is-enter-start');
-    };
-  }, [text, shown]);
-
-  return (
-    <span ref={ref} className="t-text-swap">
-      {shown}
-    </span>
-  );
 }
 
 type ModalState = 'closed' | 'open' | 'closing';

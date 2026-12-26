@@ -96,6 +96,37 @@ export interface ReviewConflict {
   previousItemStatuses?: Record<string, ItemStatus>;
 }
 
+export type EvidenceType = 'direct_quote' | 'paraphrase' | 'assumption';
+
+export type EvidenceConfidence = 'high' | 'medium' | 'low';
+
+export type EvidenceLabel =
+  | 'direct_quote'
+  | 'paraphrase'
+  | 'assumption'
+  | 'uncertain'
+  | 'unsupported'
+  | 'unverified';
+
+export const EVIDENCE_LABELS: Record<EvidenceLabel, string> = {
+  direct_quote: 'Direct quote',
+  paraphrase: 'Paraphrase',
+  assumption: 'Assumption',
+  uncertain: 'Uncertain',
+  unsupported: 'Unsupported',
+  unverified: 'Unverified',
+};
+
+export interface EvidenceSpan {
+  sourceId: string;
+  exactText: string;
+  start?: number;
+  end?: number;
+  found?: boolean;
+}
+
+export type UserVerificationState = 'confirmed' | 'rejected';
+
 export interface ReviewItem {
   id: string;
   status: ItemStatus;
@@ -113,6 +144,16 @@ export interface ReviewItem {
   conflictId?: string;
   resolvedByUser?: boolean;
   classification?: UncertaintyClassification;
+  statement?: string;
+  evidenceType?: EvidenceType;
+  evidenceLabel?: EvidenceLabel;
+  evidence?: EvidenceSpan[];
+  confidence?: EvidenceConfidence;
+  evidenceReason?: string;
+  verificationState?: UserVerificationState;
+  verifiedByUser?: boolean;
+  editedByUser?: boolean;
+  hasConflict?: boolean;
 }
 
 export interface ReviewQuestion {

@@ -62,7 +62,7 @@ export default function Privacy({
     >
       <InfoCallout title="Key summary">
         <ul className="list-disc pl-5 space-y-1">
-          <li>No account is required and BriefReady has no server-side user database.</li>
+          <li>No account is required, and BriefReady has no server-side user database. Optional accounts live strictly in this browser, passwords are hashed on your device, and nothing about accounts is sent to our server.</li>
           <li>PDF, DOCX, TXT, and MD files are read locally in your browser; the file itself is never uploaded to our server.</li>
           <li>When you run a review, follow-up comparison, or scope check, the submitted text is sent through our server to Google&apos;s Gemini API.</li>
           <li>Your projects and review history are stored locally in your browser (IndexedDB), do not sync across devices, and can be exported as JSON backups.</li>
@@ -84,7 +84,7 @@ export default function Privacy({
       </InfoSection>
 
       <InfoSection id="information-submitted" title="2. What information you submit">
-        <p>BriefReady does not require registration, names, passwords, or billing details. You only provide text when you choose to run a feature:</p>
+        <p>BriefReady works fully without an account. If you choose to create an optional local account, your email and a PBKDF2-SHA256 password hash stay strictly in your browser (never sent to our server). When you run a feature, only the text below is sent:</p>
         <ul className="list-disc pl-5 space-y-1.5">
           <li>
             <strong className="font-medium text-ink">Project request reviews:</strong> Pasted text or
@@ -184,6 +184,14 @@ export default function Privacy({
             on first visit or repeating legacy migration.
           </li>
           <li>
+            <code className="font-mono text-[13px] text-ink">briefready_auth_db</code> (IndexedDB)
+            and <code className="font-mono text-[13px] text-ink">briefready_auth_session_v1</code> /{' '}
+            <code className="font-mono text-[13px] text-ink">briefready_auth_lockout_v1</code>{' '}
+            (localStorage) &mdash; Optional local-only account records (email, random salt, and
+            PBKDF2-SHA256 hash; never plaintext passwords), a 30-day session marker, and failed-login
+            lockout counters. None of this data is sent to our server.
+          </li>
+          <li>
             <code className="font-mono text-[13px] text-ink">briefready_theme_v1</code> (localStorage)
             &mdash; Your light or dark theme preference.
           </li>
@@ -250,7 +258,7 @@ export default function Privacy({
           </li>
           <li>
             <strong className="font-medium text-ink">BriefReady server:</strong> We do not maintain a
-            database of user submissions, so there is no stored account or project record to delete.
+            database of user accounts or submissions, so there is no stored server record to delete.
             Technical server logs and hosting logs are retained only according to hosting platform
             defaults.
           </li>
@@ -334,8 +342,9 @@ export default function Privacy({
           However, no web application can guarantee absolute security. BriefReady does{' '}
           <strong className="font-medium text-ink">not</strong> offer end-to-end encryption for text
           sent to the review API (because our server and the Gemini API must read the text to analyze
-          it). In addition, browser local storage can be accessed by anyone using the same browser
-          profile or device, and in-memory rate limits reset on server restart.
+          it). Optional local accounts protect nothing against someone with direct access to your
+          browser profile or device; they have no email verification, no password reset, and no
+          cloud sync. In-memory rate limits reset on server restart.
         </p>
       </InfoSection>
 

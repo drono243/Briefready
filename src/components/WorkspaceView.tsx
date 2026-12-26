@@ -76,6 +76,7 @@ interface WorkspaceViewProps {
   onJumpToRequest: (itemId: string) => void;
   onChangeStatus: (itemId: string, nextStatus: ItemStatus) => void;
   onUpdateLabel: (itemId: string, nextLabel: string) => void;
+  onVerifyItem?: (itemId: string, action: 'confirm' | 'reject' | 'restore') => void;
   onRemoveItem: (itemId: string) => void;
   removedUndo: RemovedItemUndo | null;
   onUndoRemove: () => void;
@@ -177,6 +178,7 @@ const WorkspaceView = memo(function WorkspaceView({
   onJumpToRequest,
   onChangeStatus,
   onUpdateLabel,
+  onVerifyItem,
   onRemoveItem,
   removedUndo,
   onUndoRemove,
@@ -296,6 +298,13 @@ const WorkspaceView = memo(function WorkspaceView({
   const handleClearFilter = useCallback(() => {
     onChangeFilter(() => ({ kind: 'all' }));
   }, [onChangeFilter]);
+
+  const handleSelectFilter = useCallback(
+    (next: NotesFilter) => {
+      onChangeFilter(() => next);
+    },
+    [onChangeFilter]
+  );
 
   const handleSelectConflictFromPaper = useCallback(
     (conflictId: string) => {
@@ -456,6 +465,7 @@ const WorkspaceView = memo(function WorkspaceView({
                     railTab={railTab}
                     onRailTabChange={onRailTabChange}
                     filter={filter}
+                    onSelectFilter={handleSelectFilter}
                     onClearFilter={handleClearFilter}
                     activeItemId={activeItemId}
                     hoveredItemId={hoveredItemId}
@@ -464,6 +474,7 @@ const WorkspaceView = memo(function WorkspaceView({
                     onJumpToRequest={onJumpToRequest}
                     onChangeStatus={onChangeStatus}
                     onUpdateLabel={onUpdateLabel}
+                    onVerifyItem={onVerifyItem}
                     onRemoveItem={onRemoveItem}
                     removedItemLabel={removedUndo ? humanizeNoteLabel(removedUndo.item) : null}
                     onUndoRemove={onUndoRemove}

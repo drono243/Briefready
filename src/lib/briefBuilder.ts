@@ -1,9 +1,18 @@
 import {
   DECISION_TOPICS,
+  EVIDENCE_LABELS,
   type DecisionTopic,
+  type EvidenceLabel,
   type ReviewConflict,
   type ReviewItem,
+  type ReviewSource,
 } from '../types/review.ts';
+import {
+  getEffectiveEvidenceLabel,
+  getSourceDisplayName,
+  isRejectedItem,
+  shouldStyleEvidenceAsQuote,
+} from './evidenceVerify.ts';
 import { getConfirmedItems } from './workspaceState.ts';
 import { DISPLAY_TOPIC_NAMES, humanizeNoteLabel, isBlockerTopic } from './topics.ts';
 
@@ -51,6 +60,9 @@ export type BriefOverrides = Partial<Record<BriefFieldKey, string>>;
 export interface BriefQuoteRef {
   quote: string;
   sourceId: string;
+  evidenceLabel?: EvidenceLabel;
+  verifiedByUser?: boolean;
+  allowQuotes?: boolean;
 }
 
 export interface BriefFieldModel {
@@ -127,8 +139,9 @@ export function buildBriefFields(
   items: ReviewItem[],
   conflicts?: ReviewConflict[]
 ): BriefFieldModel[] {
-  const confirmed = getConfirmedItems(items);
-  const unclear = items.filter((item) => item.status === 'unclear');
+  const activeItems = items.filter((item) => !isRejectedItem(item));
+  const confirmed = getConfirmedItems(activeItems);
+  const unclear = activeItems.filter((item) => item.status === 'unclear');
   const openConflicts = (conflicts ?? []).filter((c) => c.status === 'open');
 
   return BRIEF_FIELDS.map((def) => {
@@ -168,13 +181,33 @@ export function buildBriefFields(
       const out: BriefQuoteRef[] = [];
       for (const item of sourceItems) {
         const trimmed = (item.quote ?? '').trim();
-        if (!trimmed) continue;
-        const key = trimmed.toLowerCase();
+        const evidenceLabel = getEffectiveEvidenceLabel(item);
+        const allowQuotes = shouldStyleEvidenceAsQuote(item);
+        if (!trimmed) {
+          if (evidenceLabel === 'assumption') {
+            const key = `assumption:${item.label.toLowerCase()}`;
+            if (!seen.has(key)) {
+              seen.add(key);
+              out.push({
+                quote: 'Not stated by client',
+                sourceId: item.sourceId && item.sourceId.trim() ? item.sourceId : 'request',
+                evidenceLabel,
+                verifiedByUser: item.verifiedByUser,
+                allowQuotes: false,
+              });
+            }
+          }
+          continue;
+        }
+        const key = `${evidenceLabel}:${trimmed.toLowerCase()}`;
         if (!seen.has(key)) {
           seen.add(key);
           out.push({
             quote: trimmed,
             sourceId: item.sourceId && item.sourceId.trim() ? item.sourceId : 'request',
+            evidenceLabel,
+            verifiedByUser: item.verifiedByUser,
+            allowQuotes,
           });
         }
       }
@@ -185,9 +218,14 @@ export function buildBriefFields(
     const supportingQuotes = supportingQuoteRefs.map((r) => r.quote);
 
     const unclearQuoteRefs = !hasConfirmed && !hasConflict ? uniqueQuoteRefs(fieldUnclear) : [];
-    const unclearLines = unclearQuoteRefs.map(
-      (r) => `Client said: \u201C${r.quote}\u201D, which needs clarifying`
-    );
+    const unclearLines = unclearQuoteRefs.map((r) => {
+      const labelTag = r.evidenceLabel ? `[${EVIDENCE_LABELS[r.evidenceLabel]}] ` : '';
+      const userTag = r.verifiedByUser ? ' (Verified by user)' : '';
+      if (r.allowQuotes === false) {
+        return `${labelTag}${r.quote}${userTag}, needs clarifying`;
+      }
+      return `${labelTag}Client said: \u201C${r.quote}\u201D${userTag}, which needs clarifying`;
+    });
 
     return {
       key: def.key,
@@ -219,7 +257,7 @@ export function buildToBeConfirmedSummary(
   const result: ToBeConfirmedTopic[] = [];
 
   for (const topic of DECISION_TOPICS) {
-    const related = items.filter((item) => item.topic === topic);
+    const related = items.filter((item) => item.topic === topic && !isRejectedItem(item));
     const hasConflict = openConflictTopics.has(topic);
     const hasUnclear = related.some((item) => item.status === 'unclear');
     const hasConfirmed = related.some((item) => item.status === 'confirmed');
@@ -306,12 +344,21 @@ export function syncChecklistWithItems(
   return next;
 }
 
+function formatSupportingRefLine(ref: BriefQuoteRef, sources?: ReviewSource[]): string {
+  const labelText = ref.evidenceLabel ? EVIDENCE_LABELS[ref.evidenceLabel] : 'Unverified';
+  const sourceName = getSourceDisplayName(ref.sourceId, sources);
+  const userTag = ref.verifiedByUser ? ' | Verified by user' : '';
+  const body = ref.allowQuotes === false ? ref.quote : `\u201C${ref.quote}\u201D`;
+  return `[${labelText}] ${body} (Source: ${sourceName}${userTag})`;
+}
+
 export function formatBriefMarkdown(params: {
   title: string;
   requestText: string;
   fields: BriefFieldModel[];
   overrides: BriefOverrides;
   tbcSummary: ToBeConfirmedTopic[];
+  sources?: ReviewSource[];
 }): string {
   const heading = params.title.trim() || DEFAULT_BRIEF_TITLE;
   const quotedRequest = params.requestText
@@ -331,12 +378,20 @@ export function formatBriefMarkdown(params: {
 
     const lines: string[] = [`## ${field.label}\n\n${displayValue}`];
 
-    if (!isOverridden && field.hasConfirmed && field.supportingQuotes.length > 0) {
-      lines.push(field.supportingQuotes.map((q) => `Quote: \u201C${q}\u201D`).join('\n'));
+    if (!isOverridden && field.hasConfirmed && field.supportingQuoteRefs.length > 0) {
+      lines.push(
+        field.supportingQuoteRefs
+          .map((ref) => formatSupportingRefLine(ref, params.sources))
+          .join('\n')
+      );
     } else if (!isOverridden && field.hasConflict && field.conflictLines && field.conflictLines.length > 0) {
       lines.push(field.conflictLines.join('\n'));
-    } else if (!isOverridden && !field.hasConfirmed && field.unclearLines.length > 0) {
-      lines.push(field.unclearLines.join('\n'));
+    } else if (!isOverridden && !field.hasConfirmed && field.unclearQuoteRefs.length > 0) {
+      lines.push(
+        field.unclearQuoteRefs
+          .map((ref) => `${formatSupportingRefLine(ref, params.sources)}, needs clarifying`)
+          .join('\n')
+      );
     }
 
     parts.push(lines.join('\n\n'));
@@ -367,6 +422,7 @@ export function formatBriefPlainText(params: {
   fields: BriefFieldModel[];
   overrides: BriefOverrides;
   tbcSummary: ToBeConfirmedTopic[];
+  sources?: ReviewSource[];
 }): string {
   const heading = params.title.trim() || DEFAULT_BRIEF_TITLE;
   const parts: string[] = [heading, `Original request\n${params.requestText}`];
@@ -377,14 +433,16 @@ export function formatBriefPlainText(params: {
     const displayValue = rawValue || 'To be confirmed';
 
     const lines: string[] = [field.label, displayValue];
-    if (!isOverridden && field.hasConfirmed && field.supportingQuotes.length > 0) {
-      for (const q of field.supportingQuotes) {
-        lines.push(`Quote: \u201C${q}\u201D`);
+    if (!isOverridden && field.hasConfirmed && field.supportingQuoteRefs.length > 0) {
+      for (const ref of field.supportingQuoteRefs) {
+        lines.push(formatSupportingRefLine(ref, params.sources));
       }
     } else if (!isOverridden && field.hasConflict && field.conflictLines && field.conflictLines.length > 0) {
       lines.push(...field.conflictLines);
-    } else if (!isOverridden && !field.hasConfirmed && field.unclearLines.length > 0) {
-      lines.push(...field.unclearLines);
+    } else if (!isOverridden && !field.hasConfirmed && field.unclearQuoteRefs.length > 0) {
+      for (const ref of field.unclearQuoteRefs) {
+        lines.push(`${formatSupportingRefLine(ref, params.sources)}, needs clarifying`);
+      }
     }
 
     parts.push(lines.join('\n'));

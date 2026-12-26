@@ -12,7 +12,9 @@ import {
   type ScopeCheckResponse,
   type ScopeCheckVerdict,
   type UncertaintyClassification,
+  type ReviewSource,
 } from '../src/types/review.ts';
+import { verifyRequirementEvidence } from '../src/lib/evidenceVerify.ts';
 import {
   CONFLICT_MAX_QUOTE_WORDS,
   buildConflictQuestionText,
@@ -38,13 +40,21 @@ export interface LocatedSpan {
 
 export interface ModelReviewPayload {
   items?: Array<{
+    id?: string;
     status?: string;
     category?: string;
     label?: string;
+    statement?: string;
     quote?: string | null;
     reason?: string;
     topic?: string;
     classification?: string;
+    evidenceType?: string;
+    evidence?: Array<{
+      sourceId?: string;
+      exactText?: string;
+    }>;
+    confidence?: string;
   }>;
   topics?: Array<{
     topic?: string;
@@ -641,10 +651,15 @@ export function buildPartialReview(requestText: string, partialReason?: string):
 
   const dedupedQuestions = dedupeQuestions(questions, requestText, items);
   const finalized = finalizeConflicts(requestText, items, dedupedQuestions, []);
+  const verifiedItems = applyEvidenceVerificationToItems(
+    finalized.items,
+    finalized.conflicts,
+    requestText
+  );
 
   return {
     requestText,
-    items: sortItems(finalized.items),
+    items: sortItems(verifiedItems),
     questions: finalized.questions.sort((a, b) => a.priority - b.priority),
     conflicts: finalized.conflicts,
     partial: true,
@@ -661,6 +676,114 @@ function sortItems(items: ReviewItem[]): ReviewItem[] {
     const bPos = b.start ?? Number.MAX_SAFE_INTEGER;
     if (aPos !== bPos) return aPos - bPos;
     return a.label.localeCompare(b.label);
+  });
+}
+
+function applyEvidenceVerificationToItems(
+  items: ReviewItem[],
+  conflicts: ReviewConflict[],
+  requestText: string
+): ReviewItem[] {
+  const sources: ReviewSource[] = [
+    {
+      id: 'request',
+      kind: 'request',
+      label: 'Original request',
+      text: requestText,
+      addedAt: 0,
+    },
+  ];
+  const conflictById = new Map(conflicts.map((c) => [c.id, c]));
+
+  return items.map((item) => {
+    const linkedConflict = item.conflictId ? conflictById.get(item.conflictId) : undefined;
+    const hasConflict = Boolean(item.hasConflict || (linkedConflict && linkedConflict.status === 'open'));
+    const statement = (item.statement ?? item.label ?? '').trim();
+
+    // Build candidate evidence spans from explicit evidence array, conflict sides, or legacy quote.
+    let candidateEvidence = item.evidence ? item.evidence.map((e) => ({ sourceId: e.sourceId, exactText: e.exactText })) : [];
+    if (candidateEvidence.length === 0 && item.quote && item.quote.trim()) {
+      candidateEvidence = [{ sourceId: item.sourceId || 'request', exactText: item.quote }];
+    }
+    if (linkedConflict && linkedConflict.status === 'open') {
+      const addSpan = (sourceId: string, exactText: string) => {
+        if (!exactText.trim()) return;
+        const already = candidateEvidence.some(
+          (e) => e.sourceId === sourceId && e.exactText.toLowerCase() === exactText.toLowerCase()
+        );
+        if (!already) candidateEvidence.push({ sourceId, exactText });
+      };
+      addSpan(linkedConflict.a.sourceId || 'request', linkedConflict.a.quote);
+      addSpan(linkedConflict.b.sourceId || 'request', linkedConflict.b.quote);
+    }
+
+    const inferredType =
+      item.evidenceType ??
+      (item.status === 'missing'
+        ? 'assumption'
+        : candidateEvidence.length > 0 && item.origin === 'rule'
+          ? 'direct_quote'
+          : candidateEvidence.length > 0
+            ? 'paraphrase'
+            : 'assumption');
+
+    const inferredConfidence =
+      item.confidence ??
+      (hasConflict
+        ? 'low'
+        : item.status === 'confirmed'
+          ? 'high'
+          : item.status === 'missing'
+            ? 'medium'
+            : 'medium');
+
+    const inferredReason =
+      item.evidenceReason ??
+      (inferredType === 'assumption' && item.status === 'missing'
+        ? 'Not stated by client.'
+        : item.reason);
+
+    const verified = verifyRequirementEvidence({
+      statement,
+      evidenceType: inferredType,
+      evidence: candidateEvidence,
+      confidence: inferredConfidence,
+      reason: inferredReason,
+      sources,
+      hasConflict,
+    });
+
+    // Update quote/start/end from code-verified primary match when allowed.
+    // Never keep fabricated offsets or treat unfound text as a verified quote.
+    let nextQuote = item.quote;
+    let nextStart = item.start;
+    let nextEnd = item.end;
+    if (verified.primaryMatch && verified.allowQuotationStyle) {
+      nextQuote = verified.primaryMatch.matchedText;
+      nextStart = verified.primaryMatch.start;
+      nextEnd = verified.primaryMatch.end;
+    } else if (verified.evidenceLabel === 'unsupported') {
+      nextStart = null;
+      nextEnd = null;
+    } else if (verified.evidenceLabel === 'assumption' && !verified.primaryMatch) {
+      nextQuote = null;
+      nextStart = null;
+      nextEnd = null;
+    }
+
+    return {
+      ...item,
+      statement: statement || item.label,
+      quote: nextQuote,
+      start: nextStart,
+      end: nextEnd,
+      evidenceType: verified.evidenceType,
+      evidenceLabel: verified.evidenceLabel,
+      evidence: verified.evidence,
+      confidence: verified.confidence,
+      evidenceReason: verified.evidenceReason,
+      hasConflict,
+    };
   });
 }
 
@@ -1400,6 +1523,27 @@ export function postProcessReview(requestText: string, payload: ModelReviewPaylo
     );
     if (!isDuplicate) {
       const classification = normalizeUncertaintyClassification(raw.classification);
+      const rawStatement = stripEmDash((raw.statement ?? '').trim());
+      const rawEvidenceType =
+        raw.evidenceType === 'direct_quote' ||
+        raw.evidenceType === 'paraphrase' ||
+        raw.evidenceType === 'assumption'
+          ? raw.evidenceType
+          : undefined;
+      const rawConfidence =
+        raw.confidence === 'high' ||
+        raw.confidence === 'medium' ||
+        raw.confidence === 'low'
+          ? raw.confidence
+          : undefined;
+      const rawEvidence = Array.isArray(raw.evidence)
+        ? raw.evidence
+            .filter((e) => e && typeof e.exactText === 'string' && e.exactText.trim().length > 0)
+            .map((e) => ({
+              sourceId: (e.sourceId ?? 'request').trim() || 'request',
+              exactText: e.exactText!.trim(),
+            }))
+        : undefined;
       items.push({
         id: makeId('item', seq++),
         status,
@@ -1412,6 +1556,10 @@ export function postProcessReview(requestText: string, payload: ModelReviewPaylo
         topic,
         origin: 'model',
         ...(classification ? { classification } : {}),
+        ...(rawStatement ? { statement: rawStatement } : {}),
+        ...(rawEvidenceType ? { evidenceType: rawEvidenceType } : {}),
+        ...(rawEvidence ? { evidence: rawEvidence } : {}),
+        ...(rawConfidence ? { confidence: rawConfidence } : {}),
       });
     }
   }
@@ -1670,10 +1818,15 @@ export function postProcessReview(requestText: string, payload: ModelReviewPaylo
 
   const dedupedQuestions = dedupeQuestions(questions, requestText, items);
   const finalized = finalizeConflicts(requestText, items, dedupedQuestions, payload.conflicts);
+  const verifiedItems = applyEvidenceVerificationToItems(
+    finalized.items,
+    finalized.conflicts,
+    requestText
+  );
 
   return {
     requestText,
-    items: sortItems(finalized.items),
+    items: sortItems(verifiedItems),
     questions: finalized.questions.sort((a, b) => a.priority - b.priority),
     conflicts: finalized.conflicts,
     partial: false,

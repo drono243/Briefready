@@ -103,6 +103,7 @@ export default function Terms({
           <li>Making sure you have the right to paste, upload, and process the client messages or documents you submit.</li>
           <li>Avoiding submission of sensitive regulated data (such as passwords, payment details, health records, or confidential secrets) that should not be processed by an external AI API.</li>
           <li>Keeping your own backups of important project briefs and client communications rather than relying on temporary browser local storage.</li>
+          <li>Understanding that optional accounts are stored only in this browser (no cloud sync, email verification, or password reset) and that anyone with access to your browser profile can access local data.</li>
           <li>Reviewing every message, question, and brief before sending it to a client or relying on it to quote price or timelines.</li>
         </ul>
       </InfoSection>

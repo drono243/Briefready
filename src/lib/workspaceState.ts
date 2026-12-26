@@ -1,4 +1,5 @@
 import type { ItemStatus, ReviewItem, ReviewResult } from '../types/review.ts';
+import { isRejectedItem } from './evidenceVerify.ts';
 
 import { MAX_DRAFT_AGE_MS, MAX_DRAFT_BYTES, sanitizePlainText } from './limits.ts';
 
@@ -85,6 +86,7 @@ export function computeCounts(items: ReviewItem[]): ReviewCounts {
   let unclear = 0;
   let missing = 0;
   for (const item of items) {
+    if (isRejectedItem(item)) continue;
     if (item.status === 'confirmed') confirmed++;
     else if (item.status === 'unclear') unclear++;
     else missing++;
@@ -99,9 +101,10 @@ export function computeCounts(items: ReviewItem[]): ReviewCounts {
 
 /**
  * Pure selector prepared for Step 5 (editable brief built strictly from confirmed items).
+ * Rejected items are always excluded from briefs, checklists, and exports.
  */
 export function getConfirmedItems(items: ReviewItem[]): ReviewItem[] {
-  return items.filter((item) => item.status === 'confirmed');
+  return items.filter((item) => item.status === 'confirmed' && !isRejectedItem(item));
 }
 
 export function sortReviewItems(items: ReviewItem[]): ReviewItem[] {
@@ -165,6 +168,7 @@ export interface TextSegment {
 export function buildAnnotatedSegments(requestText: string, items: ReviewItem[]): TextSegment[] {
   const anchored = items.filter(
     (item): item is ReviewItem & { start: number; end: number; status: 'confirmed' | 'unclear' } =>
+      !isRejectedItem(item) &&
       (item.status === 'confirmed' || item.status === 'unclear') &&
       item.start !== null &&
       item.end !== null &&

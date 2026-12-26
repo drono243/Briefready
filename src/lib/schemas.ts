@@ -57,6 +57,17 @@ export const ALLOWED_TOPIC_STATES = ['stated', 'unclear', 'absent'] as const;
 export const ALLOWED_ITEM_ORIGINS = ['model', 'rule', 'user'] as const;
 
 export const ALLOWED_RAIL_TABS = ['notes', 'brief', 'ask', 'scope'] as const;
+export const ALLOWED_EVIDENCE_TYPES = ['direct_quote', 'paraphrase', 'assumption'] as const;
+export const ALLOWED_EVIDENCE_CONFIDENCES = ['high', 'medium', 'low'] as const;
+export const ALLOWED_EVIDENCE_LABELS = [
+  'direct_quote',
+  'paraphrase',
+  'assumption',
+  'uncertain',
+  'unsupported',
+  'unverified',
+] as const;
+export const ALLOWED_USER_VERIFICATION_STATES = ['confirmed', 'rejected'] as const;
 
 /**
  * Strict server request schema: exact { text: string } with no extra fields.
@@ -82,6 +93,27 @@ export const ModelCategorySchema = z.enum(ALLOWED_MODEL_CATEGORIES);
 export const TopicStateSchema = z.enum(ALLOWED_TOPIC_STATES);
 export const ItemOriginSchema = z.enum(ALLOWED_ITEM_ORIGINS);
 export const RailTabSchema = z.enum(ALLOWED_RAIL_TABS);
+export const EvidenceTypeSchema = z.enum(ALLOWED_EVIDENCE_TYPES);
+export const EvidenceConfidenceSchema = z.enum(ALLOWED_EVIDENCE_CONFIDENCES);
+export const EvidenceLabelSchema = z.enum(ALLOWED_EVIDENCE_LABELS);
+export const UserVerificationStateSchema = z.enum(ALLOWED_USER_VERIFICATION_STATES);
+
+export const ModelEvidenceSpanSchema = z
+  .object({
+    sourceId: z.string().min(1).max(60),
+    exactText: z.string().min(1).max(400),
+  })
+  .strip();
+
+export const StoredEvidenceSpanSchema = z
+  .object({
+    sourceId: z.string().min(1).max(60),
+    exactText: z.string().max(600),
+    start: z.number().int().min(0).max(MAX_REQUEST_CHARS).optional(),
+    end: z.number().int().min(0).max(MAX_REQUEST_CHARS).optional(),
+    found: z.boolean().optional(),
+  })
+  .strip();
 
 export const CompactFollowupItemSchema = z
   .object({
@@ -127,19 +159,36 @@ export const ScopeCheckRequestBodySchema = z
   })
   .strict();
 
+export const ALLOWED_FEEDBACK_CATEGORIES = ['bug', 'feature', 'reasoning', 'other'] as const;
+
+export const FeedbackRequestBodySchema = z
+  .object({
+    category: z.enum(ALLOWED_FEEDBACK_CATEGORIES),
+    message: z.string().min(10).max(1000),
+    role: z.string().max(60).optional(),
+    rating: z.number().int().min(1).max(5).optional(),
+    route: z.string().max(64).optional(),
+  })
+  .strict();
+
 /**
  * Strict schema for an individual model-returned review item.
  * Drops unknown fields and never accepts offsets from the model.
  */
 export const ModelReviewItemSchema = z
   .object({
+    id: z.string().max(120).optional(),
     status: ItemStatusSchema,
     category: ModelCategorySchema,
     label: z.string().min(1).max(MAX_LABEL_LENGTH),
+    statement: z.string().max(400).optional(),
     quote: z.string().max(400).nullable().optional(),
     reason: z.string().max(MAX_REASON_LENGTH),
     topic: DecisionTopicSchema,
     classification: UncertaintyClassificationSchema.optional(),
+    evidenceType: EvidenceTypeSchema.optional(),
+    evidence: z.array(ModelEvidenceSpanSchema).max(6).optional(),
+    confidence: EvidenceConfidenceSchema.optional(),
   })
   .strip();
 
@@ -247,10 +296,25 @@ export function validateModelReviewPayload(raw: unknown): SanitizedModelPayload 
     if (items.length >= MAX_MODEL_ITEMS) break;
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
     const rec = entry as Record<string, unknown>;
+    const rawEvidence = Array.isArray(rec.evidence)
+      ? rec.evidence
+          .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object' && !Array.isArray(x)))
+          .slice(0, 6)
+          .map((x) => ({
+            sourceId: typeof x.sourceId === 'string' ? sanitizeSingleLine(x.sourceId, 60) : '',
+            exactText: typeof x.exactText === 'string' ? sanitizePlainText(x.exactText).trim().slice(0, 400) : '',
+          }))
+          .filter((x) => x.sourceId.length > 0 && x.exactText.length > 0)
+      : undefined;
     const candidate = {
+      id: typeof rec.id === 'string' ? sanitizeSingleLine(rec.id, 120) || undefined : undefined,
       status: rec.status,
       category: rec.category,
       label: typeof rec.label === 'string' ? sanitizeSingleLine(rec.label, MAX_LABEL_LENGTH) : rec.label,
+      statement:
+        typeof rec.statement === 'string'
+          ? sanitizeSingleLine(rec.statement, 400) || undefined
+          : undefined,
       quote:
         typeof rec.quote === 'string'
           ? sanitizePlainText(rec.quote).trim().slice(0, 400) || null
@@ -263,6 +327,17 @@ export function validateModelReviewPayload(raw: unknown): SanitizedModelPayload 
         typeof rec.classification === 'string' &&
         (ALLOWED_UNCERTAINTY_CLASSIFICATIONS as readonly string[]).includes(rec.classification)
           ? rec.classification
+          : undefined,
+      evidenceType:
+        typeof rec.evidenceType === 'string' &&
+        (ALLOWED_EVIDENCE_TYPES as readonly string[]).includes(rec.evidenceType)
+          ? rec.evidenceType
+          : undefined,
+      evidence: rawEvidence,
+      confidence:
+        typeof rec.confidence === 'string' &&
+        (ALLOWED_EVIDENCE_CONFIDENCES as readonly string[]).includes(rec.confidence)
+          ? rec.confidence
           : undefined,
     };
     const parsed = ModelReviewItemSchema.safeParse(candidate);
@@ -507,6 +582,16 @@ const StoredReviewItemSchema = z
     conflictId: z.string().min(1).max(120).optional(),
     resolvedByUser: z.boolean().optional(),
     classification: UncertaintyClassificationSchema.optional(),
+    statement: z.string().max(600).optional(),
+    evidenceType: EvidenceTypeSchema.optional(),
+    evidenceLabel: EvidenceLabelSchema.optional(),
+    evidence: z.array(StoredEvidenceSpanSchema).max(12).optional(),
+    confidence: EvidenceConfidenceSchema.optional(),
+    evidenceReason: z.string().max(400).optional(),
+    verificationState: UserVerificationStateSchema.optional(),
+    verifiedByUser: z.boolean().optional(),
+    editedByUser: z.boolean().optional(),
+    hasConflict: z.boolean().optional(),
   })
   .strip();
 

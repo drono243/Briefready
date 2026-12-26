@@ -1,6 +1,8 @@
-import { Bug, ExternalLink, Mail, MessageSquare, Users } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { Bug, CheckCircle2, ExternalLink, Mail, MessageSquare, Users } from 'lucide-react';
 import type { AppRoute } from '../lib/routeTransition.ts';
 import type { ThemeMode } from '../lib/theme.ts';
+import { trackEvent } from '../lib/analytics.ts';
 import {
   buildSupportMailto,
   getConfiguredSupportEmail,
@@ -30,6 +32,58 @@ export default function Contact({
   const bugMailto = buildSupportMailto('BriefReady Bug Report');
   const feedbackMailto = buildSupportMailto('BriefReady Feedback');
   const partnershipMailto = buildSupportMailto('BriefReady Partnership Inquiry');
+
+  const [category, setCategory] = useState<'bug' | 'feature' | 'reasoning' | 'other'>('reasoning');
+  const [role, setRole] = useState('');
+  const [rating, setRating] = useState<number>(4);
+  const [message, setMessage] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submittedInfo, setSubmittedInfo] = useState<{
+    id: string;
+    delivery: 'webhook' | 'log';
+  } | null>(null);
+
+  const handleFeedbackSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setSubmitError(null);
+    const trimmed = message.trim();
+    if (trimmed.length < 10) {
+      setSubmitError('Please write at least 10 characters so we can act on your feedback.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          category,
+          rating,
+          role: role.trim() || undefined,
+          message: trimmed,
+          route: '/contact',
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        id?: string;
+        delivery?: 'webhook' | 'log';
+        error?: string;
+      } | null;
+      if (!res.ok || !data?.ok || !data.id) {
+        setSubmitError(data?.error || 'Could not send feedback right now. Please try again.');
+        return;
+      }
+      setSubmittedInfo({ id: data.id, delivery: data.delivery ?? 'log' });
+      setMessage('');
+      trackEvent('feedback_submitted', { category, rating });
+    } catch {
+      setSubmitError('Network error while sending feedback. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
     <InfoPageLayout
@@ -96,9 +150,126 @@ export default function Contact({
         )}
 
         <p className="text-[13px] leading-[20px] text-ink-3">
-          We intentionally do not show a web contact form here unless a real message delivery
-          service is connected, so nothing you write is ever silently dropped.
+          For structured beta testing notes, use the quick feedback form below or open a GitHub
+          issue. Avoid pasting confidential client contracts or personal data.
         </p>
+      </InfoSection>
+
+      <InfoSection id="quick-feedback" title="Send quick feedback">
+        {submittedInfo ? (
+          <div
+            role="status"
+            className="rounded-xl border border-confirmed-border bg-confirmed-bg p-5 flex items-start gap-3"
+          >
+            <CheckCircle2 size={18} strokeWidth={1.75} aria-hidden="true" className="text-confirmed shrink-0 mt-0.5" />
+            <div className="space-y-1.5 text-[14px] leading-[20px]">
+              <p className="font-medium text-ink">Feedback received</p>
+              <p className="text-ink-2">
+                {submittedInfo.delivery === 'webhook'
+                  ? 'Your note was forwarded to the operator feedback webhook.'
+                  : 'Your note was logged on the server (set FEEDBACK_WEBHOOK_URL to forward submissions automatically).'}
+              </p>
+              <p className="text-[12px] text-ink-3 font-mono">Reference: {submittedInfo.id}</p>
+              <button
+                type="button"
+                onClick={() => setSubmittedInfo(null)}
+                className="pt-1 text-[13px] font-medium text-ink underline underline-offset-4 cursor-pointer"
+              >
+                Send another note
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form
+            onSubmit={handleFeedbackSubmit}
+            className="rounded-xl border border-line bg-surface p-5 space-y-4"
+            noValidate
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1.5">
+                <label htmlFor="fb-category" className="block text-[13px] font-medium text-ink">
+                  Topic
+                </label>
+                <select
+                  id="fb-category"
+                  value={category}
+                  onChange={(e) =>
+                    setCategory(e.target.value as 'bug' | 'feature' | 'reasoning' | 'other')
+                  }
+                  className="w-full h-[40px] px-3 rounded-lg border border-line-strong bg-bg text-[14px] text-ink"
+                >
+                  <option value="reasoning">Review accuracy</option>
+                  <option value="bug">Bug report</option>
+                  <option value="feature">Feature idea</option>
+                  <option value="other">Other</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="fb-rating" className="block text-[13px] font-medium text-ink">
+                  Rating (1-5)
+                </label>
+                <select
+                  id="fb-rating"
+                  value={rating}
+                  onChange={(e) => setRating(Number(e.target.value))}
+                  className="w-full h-[40px] px-3 rounded-lg border border-line-strong bg-bg text-[14px] text-ink"
+                >
+                  <option value={5}>5 - Very helpful</option>
+                  <option value={4}>4 - Helpful</option>
+                  <option value={3}>3 - Mixed</option>
+                  <option value={2}>2 - Needs work</option>
+                  <option value={1}>1 - Not useful</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="fb-role" className="block text-[13px] font-medium text-ink">
+                  Your role (optional)
+                </label>
+                <input
+                  id="fb-role"
+                  type="text"
+                  maxLength={60}
+                  value={role}
+                  onChange={(e) => setRole(e.target.value)}
+                  placeholder="e.g. Freelance designer"
+                  className="w-full h-[40px] px-3 rounded-lg border border-line-strong bg-bg text-[14px] text-ink"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="fb-message" className="block text-[13px] font-medium text-ink">
+                What worked or felt unclear?
+              </label>
+              <textarea
+                id="fb-message"
+                rows={4}
+                maxLength={1000}
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                placeholder="Share what you tested and what should be improved (do not paste confidential client text)."
+                className="w-full p-3 rounded-lg border border-line-strong bg-bg text-[14px] leading-[20px] text-ink resize-y"
+              />
+            </div>
+
+            {submitError && (
+              <p role="alert" className="text-[13px] text-missing">
+                {submitError}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="text-[12px] text-ink-3">{message.trim().length}/1000 characters</span>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="min-h-[40px] px-5 rounded-full bg-primary-fill text-primary-text text-[14px] font-medium cursor-pointer transition-opacity duration-150 hover:opacity-90 disabled:opacity-55"
+              >
+                {submitting ? 'Sending...' : 'Send feedback'}
+              </button>
+            </div>
+          </form>
+        )}
       </InfoSection>
 
       <InfoSection id="how-to-reach-us" title="How we can help">

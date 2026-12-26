@@ -88,7 +88,7 @@ All screenshots below were captured directly from the running BriefReady applica
   <img src="docs/screenshots/08-projects-dashboard.png" alt="My Projects dashboard displaying two independent Gemini-reviewed client projects stored locally in browser IndexedDB with search, filters, sorting dropdown, and Import backup / New Project controls" width="100%" />
 </p>
 
-*Organize independent client projects locally in browser **IndexedDB** with zero login required: search, Active/Archived/All filter, custom sort menu, versioned review histories, and JSON backup import/export.*
+*Organize independent client projects locally in browser **IndexedDB** with no sign-up wall (optional local-only accounts are available at `/signup` and `/login`): search, Active/Archived/All filter, custom sort menu, versioned review histories, and JSON backup import/export.*
 
 ---
 
@@ -122,7 +122,8 @@ Every feature below is implemented in the current repository:
 - **Browser-local document extraction:** Read `.pdf` (up to 30 pages), `.docx`, `.txt`, and `.md` files up to **5 MB** entirely in the browser using `pdfjs-dist` (module worker) and `mammoth` (dedicated `src/workers/docxExtract.worker.ts` module worker with main-thread fallback). Raw files are never uploaded; only extracted text is sent for review.
 - **Multi-project management & review history:** Organize separate client projects on the `/projects` (**My Projects**) dashboard with create, rename/edit, archive/restore, delete (with confirmation), search, filter (**Active / Archived / All**), and sort (**Recently updated / Recently created**). Each new review inside a project appends a new version (`Review #N`) without overwriting prior reviews; older reviews can be reopened in read-only mode to inspect history.
 - **Browser-local persistence & backup export/import:** Projects and versioned review histories are stored locally in your browser's **IndexedDB** (`briefready_projects_db`) and are not automatically synced to any cloud account. Single projects and their full review history can be exported as versioned JSON backups (`schemaVersion: 1`) and re-imported with Zod validation and remapped IDs. Legacy `localStorage` workspace drafts (`briefready_workspace_draft_v1`) migrate non-destructively once into IndexedDB; unsubmitted intake drafts fall back to `localStorage` (up to **400 KB**, **7 days**).
-- **Light & dark themes + supporting pages:** Semantic CSS tokens power both themes, with lazy-loaded `/projects`, `/organizers`, `/about`, `/contact`, `/privacy`, and `/terms` pages accessible from the navbar and footer.
+- **Optional local browser accounts (`/signup`, `/login`):** Create or log in to an optional local-only account stored in browser **IndexedDB** (`briefready_auth_db`) with WebCrypto **PBKDF2-SHA256** (`600,000` iterations) and a built-in demo account. There are zero server calls for auth, and every feature remains fully usable without signing in.
+- **Light & dark themes + supporting pages:** Semantic CSS tokens power both themes, with lazy-loaded `/projects`, `/organizers`, `/about`, `/contact`, `/privacy`, `/terms`, `/signup`, and `/login` pages accessible from the navbar and footer.
 
 ---
 
@@ -151,7 +152,7 @@ If Gemini is unreachable, times out after 25 seconds, or returns invalid JSON af
 
 ## Architecture
 
-BriefReady runs as a React + Vite single-page application paired with a stateless Express API deployed as a Vercel serverless function. It has **no server database** and **no user authentication**.
+BriefReady runs as a React + Vite single-page application paired with a stateless Express API deployed as a Vercel serverless function. It has **no server database** and **no server-side user authentication** (optional accounts are local-only in browser IndexedDB).
 
 ```mermaid
 flowchart TB
@@ -421,7 +422,7 @@ Checks a new client message against a locked scope version.
 Full operator details are documented in [SECURITY.md](SECURITY.md). Summary of controls verified in code:
 
 - **API key isolation:** `GEMINI_API_KEY` is read strictly on the server from `process.env`. Production source maps are disabled (`sourcemap: false`), and no secrets are sent to the browser.
-- **No accounts, no server database:** There is no login system and no server-side database persisting client requests, file names, or generated briefs.
+- **Optional local-only accounts, no server database:** There is no server-side login system or database persisting accounts, client requests, file names, or generated briefs. Optional accounts stay strictly in browser IndexedDB (`briefready_auth_db`) with WebCrypto PBKDF2-SHA256 hashing and zero auth network calls.
 - **Browser-local files, projects & backups:** Uploaded documents are parsed locally in the browser (`pdfjs-dist` runs in a dedicated worker with `isEvalSupported: false`, `enableXfa: false`, `disableFontFace: true`; DOCX archives are inspected for `word/document.xml` and a `50 MB` uncompressed cap). Projects and review histories are stored locally in browser **IndexedDB** (`briefready_projects_db`) with no automatic cloud sync, can be exported/imported as Zod-validated JSON backups (IDs are remapped on import), and unsubmitted intake drafts use `localStorage` (`<= 400 KB`, `7` days, Zod-validated on load).
 - **Prompt-injection mitigations:** Each model call wraps untrusted client text inside a random per-call delimiter (`UNTRUSTED_<24-hex>`), runs with `store: false`, no tools, and no URL access, and validates all model JSON output with strict Zod schemas.
 - **Origin, size, and rate limits:** Foreign `Origin` headers receive `403` (no wildcard CORS). JSON bodies are capped (`64 KB` on `/api/review` and `/api/scope-check`, `128 KB` on `/api/followup`). In-memory sliding windows enforce **12 req/min**, **60 req/hr**, **2 concurrent per IP**, and `DAILY_REVIEW_CAP` (default `1,500`/UTC day) per server instance.
@@ -446,9 +447,11 @@ Automated unit and end-to-end test frameworks (such as Vitest or Playwright) are
 
 End-to-end workflows (samples, file parsing, review workspace, follow-up comparison, conflict cards, scope lock, and `/organizers`) are also checked manually in the browser.
 
+Automated unit, API smoke, and production CSP/budget checks are now wired via `npm test`, `npm run verify:prod`, and `.github/workflows/ci.yml` (with a ready-to-run Playwright suite in `tests/e2e/app.spec.ts` executed in CI with Chromium).
+
 ### Structured User Feedback Log
 
-No external user-testing responses are committed in this repository yet (no feedback has been fabricated). Record real sessions below as they are completed:
+Real beta submissions can be sent via the `/contact` quick feedback form (`POST /api/feedback`) and tracked in [docs/FEEDBACK_LOG.md](docs/FEEDBACK_LOG.md). No external user-testing responses have been fabricated:
 
 | Date | Tester role | Scenario tested | What worked | Issue / confusion | Change made |
 | --- | --- | --- | --- | --- | --- |
@@ -488,7 +491,7 @@ The following improvements are **planned for Round 3** and are **not yet impleme
 
 ### Longer-term possibilities (not implemented)
 
-- Optional login / user accounts (email or phone OTP), cloud synchronization, and cross-device history
+- Cloud accounts with sync across devices and cross-device history
 - Speech-to-text for voice notes and additional regional languages (such as Gujarati)
 - Client approval links, estimate/invoice drafts, Gmail and WhatsApp imports, and reusable project templates
 
@@ -524,7 +527,7 @@ The following improvements are **planned for Round 3** and are **not yet impleme
 
 ## License and Credits
 
-- **License:** No `LICENSE` file is currently present in this repository. All rights remain with the repository author unless a license is added.
+- **License:** [MIT License](LICENSE) (`Copyright (c) 2026 Ruturaj Raju Kulkarni (iflixeditor)`).
 - **Built with:** [React](https://react.dev/), [Vite](https://vite.dev/), [Tailwind CSS](https://tailwindcss.com/), [Express](https://expressjs.com/), [Zod](https://zod.dev/), [PDF.js](https://mozilla.github.io/pdf.js/), [Mammoth](https://github.com/mwilliamson/mammoth.js), [Lucide](https://lucide.dev/), [GSAP](https://gsap.com/), [Paper Shaders](https://paper.design/), and the [Google Gemini API](https://ai.google.dev/) via `@google/genai`.
 - **Fonts:** Hanken Grotesk, Instrument Sans, and Geist Mono loaded from Google Fonts.
 - **Hosting:** Vercel.

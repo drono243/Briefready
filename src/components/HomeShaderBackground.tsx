@@ -86,9 +86,21 @@ function getShaderMaxPixelCount(): number {
 
 interface HomeShaderBackgroundProps {
   theme: ThemeMode;
+  contained?: boolean;
+  paused?: boolean;
+  staticOnReducedMotion?: boolean;
+  maxPixelCountOverride?: number;
+  onReady?: () => void;
 }
 
-function HomeShaderBackgroundInner({ theme }: HomeShaderBackgroundProps) {
+function HomeShaderBackgroundInner({
+  theme,
+  contained = false,
+  paused = false,
+  staticOnReducedMotion = false,
+  maxPixelCountOverride,
+  onReady,
+}: HomeShaderBackgroundProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [supported, setSupported] = useState(false);
   const [ready, setReady] = useState(false);
@@ -96,13 +108,14 @@ function HomeShaderBackgroundInner({ theme }: HomeShaderBackgroundProps) {
   const reducedMotion = usePrefersReducedMotion();
 
   useEffect(() => {
-    if (reducedMotion || !canUseWebGL()) return;
+    if ((reducedMotion && !staticOnReducedMotion) || !canUseWebGL()) return;
     setSupported(true);
     const raf = window.requestAnimationFrame(() => {
       setReady(true);
+      onReady?.();
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [reducedMotion]);
+  }, [reducedMotion, staticOnReducedMotion, onReady]);
 
   useEffect(() => {
     if (!supported || contextLost) return;
@@ -130,21 +143,31 @@ function HomeShaderBackgroundInner({ theme }: HomeShaderBackgroundProps) {
     []
   );
 
-  const maxPixelCount = useMemo(() => getShaderMaxPixelCount(), []);
+  const defaultMaxPixelCount = useMemo(() => getShaderMaxPixelCount(), []);
+  const maxPixelCount = maxPixelCountOverride ?? defaultMaxPixelCount;
 
   const isDark = theme === 'dark';
   const colors = isDark ? DARK_COLORS : LIGHT_COLORS;
   const colorBack = isDark ? '#000000' : '#f5f5f5';
-  const targetOpacityClass = isDark ? 'opacity-55' : 'opacity-75';
+  const targetOpacityClass = contained
+    ? 'opacity-100'
+    : isDark
+      ? 'opacity-55'
+      : 'opacity-75';
+  const effectiveSpeed = paused || reducedMotion ? 0 : 0.85;
 
-  if (reducedMotion || !supported || contextLost) {
+  if ((reducedMotion && !staticOnReducedMotion) || !supported || contextLost) {
     return null;
   }
 
   return (
     <div
       aria-hidden="true"
-      className="fixed inset-0 z-0 pointer-events-none overflow-hidden select-none"
+      className={
+        contained
+          ? 'absolute inset-0 z-0 pointer-events-none overflow-hidden select-none'
+          : 'fixed inset-0 z-0 pointer-events-none overflow-hidden select-none'
+      }
       style={{ contain: 'strict' }}
     >
       <div
@@ -159,7 +182,7 @@ function HomeShaderBackgroundInner({ theme }: HomeShaderBackgroundProps) {
             style={{ width: '100%', height: '100%', display: 'block' }}
             colors={colors}
             colorBack={colorBack}
-            speed={0.85}
+            speed={effectiveSpeed}
             scale={2.24}
             shape="wave"
             softness={0.56}

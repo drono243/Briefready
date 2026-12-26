@@ -1,9 +1,11 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
-import { ArrowLeft, Award, FolderOpen, Info } from 'lucide-react';
+import { ArrowLeft, Award, FolderOpen, Info, LogIn, LogOut, UserPlus } from 'lucide-react';
+import type { ResolvedAccount } from '../lib/auth.ts';
 import type { AppRoute } from '../lib/routeTransition.ts';
 import type { ThemeMode } from '../lib/theme.ts';
 import { isPlainLeftClick } from '../lib/siteConfig.ts';
 import { ThemeToggle } from './ThemeToggle.tsx';
+import { BrandMark } from './BrandMark.tsx';
 import { prefersReducedMotion, scrollToSectionId, scrollToTopAndFocusInput } from '../lib/scroll.ts';
 
 interface HeaderProps {
@@ -27,6 +29,9 @@ interface HeaderProps {
   onToggleOrganizers?: (sourceEl?: HTMLElement | null) => void;
   onNavigateHomeFromOrganizers?: (sourceEl?: HTMLElement | null, targetSection?: SpySectionId) => void;
   organizersBtnRef?: RefObject<HTMLButtonElement | null>;
+  account?: ResolvedAccount | null;
+  onSignOut?: () => void;
+  authBtnRef?: RefObject<HTMLAnchorElement | null>;
 }
 
 type SpySectionId =
@@ -262,15 +267,23 @@ export const Header = memo(function Header({
   onToggleOrganizers,
   onNavigateHomeFromOrganizers,
   organizersBtnRef,
+  account = null,
+  onSignOut,
+  authBtnRef,
 }: HeaderProps) {
+  const isAuthPage = activeRoute === 'signup' || activeRoute === 'login';
   const isSubpage = isOrganizersPage || activeRoute !== 'tool';
   const [rendered, setRendered] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [desktopLeft, setDesktopLeft] = useState<number>(16);
   const [activeSection, setActiveSection] = useState<SpySectionId | null>('hero-intake');
 
   const triggerDesktopRef = useRef<HTMLButtonElement>(null);
   const triggerMobileRef = useRef<HTMLButtonElement>(null);
+  const accountTriggerRef = useRef<HTMLButtonElement>(null);
+  const accountPanelRef = useRef<HTMLDivElement>(null);
+  const accountItemRefs = useRef<Array<HTMLElement | null>>([]);
   const panelRef = useRef<HTMLDivElement>(null);
   const rowRefs = useRef<Array<HTMLElement | null>>([]);
   const openScrollYRef = useRef(0);
@@ -419,6 +432,39 @@ export const Header = memo(function Header({
       if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
     };
   }, []);
+
+  // Account dropdown: Escape, outside click, and focus first item on open.
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const focusFrame = window.requestAnimationFrame(() => {
+      accountItemRefs.current[0]?.focus({ preventScroll: true });
+    });
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setAccountMenuOpen(false);
+        accountTriggerRef.current?.focus();
+      }
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (accountPanelRef.current?.contains(target)) return;
+      if (accountTriggerRef.current?.contains(target)) return;
+      setAccountMenuOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onPointerDown);
+    return () => {
+      window.cancelAnimationFrame(focusFrame);
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [accountMenuOpen]);
+
+  // Close account menu when account signs out or changes.
+  useEffect(() => {
+    if (!account) setAccountMenuOpen(false);
+  }, [account]);
 
   // Scroll spy tracking active home page section using IntersectionObserver.
   useEffect(() => {
@@ -622,48 +668,30 @@ export const Header = memo(function Header({
                   scrollToTopAndFocusInput();
                 }
               }}
-              className="text-[16px] leading-[22px] font-medium tracking-[-0.02em] text-ink whitespace-nowrap rounded-full py-1"
+              className="inline-flex items-center gap-2 text-[16px] leading-[22px] font-medium tracking-[-0.02em] text-ink whitespace-nowrap rounded-full py-1"
             >
-              BriefReady
+              <BrandMark size={22} />
+              <span>BriefReady</span>
             </a>
 
             {onNavigateRoute && (
-              <>
-                <a
-                  href="/projects"
-                  aria-current={activeRoute === 'projects' ? 'page' : undefined}
-                  onClick={(e) => {
-                    if (!isPlainLeftClick(e)) return;
-                    e.preventDefault();
-                    closeMenu(false);
-                    onNavigateRoute('projects', { sourceEl: e.currentTarget });
-                  }}
-                  className={`hidden lg:inline-flex items-center h-[36px] px-2.5 rounded-full text-[14px] whitespace-nowrap transition-colors duration-150 ${
-                    activeRoute === 'projects'
-                      ? 'text-ink font-medium'
-                      : 'text-ink-2 hover:text-ink'
-                  }`}
-                >
-                  My Projects
-                </a>
-                <a
-                  href="/about"
-                  aria-current={activeRoute === 'about' ? 'page' : undefined}
-                  onClick={(e) => {
-                    if (!isPlainLeftClick(e)) return;
-                    e.preventDefault();
-                    closeMenu(false);
-                    onNavigateRoute('about', { sourceEl: e.currentTarget });
-                  }}
-                  className={`hidden lg:inline-flex items-center h-[36px] px-2.5 rounded-full text-[14px] whitespace-nowrap transition-colors duration-150 ${
-                    activeRoute === 'about'
-                      ? 'text-ink font-medium'
-                      : 'text-ink-2 hover:text-ink'
-                  }`}
-                >
-                  About
-                </a>
-              </>
+              <a
+                href="/about"
+                aria-current={activeRoute === 'about' ? 'page' : undefined}
+                onClick={(e) => {
+                  if (!isPlainLeftClick(e)) return;
+                  e.preventDefault();
+                  closeMenu(false);
+                  onNavigateRoute('about', { sourceEl: e.currentTarget });
+                }}
+                className={`hidden lg:inline-flex items-center h-[36px] px-2.5 rounded-full text-[14px] whitespace-nowrap transition-colors duration-150 ${
+                  activeRoute === 'about'
+                    ? 'text-ink font-medium'
+                    : 'text-ink-2 hover:text-ink'
+                }`}
+              >
+                About
+              </a>
             )}
 
             <button
@@ -712,30 +740,159 @@ export const Header = memo(function Header({
             <ThemeToggle theme={theme} onToggle={onToggleTheme} />
           </div>
 
-          {onToggleOrganizers && (
-            <button
-              ref={organizersBtnRef}
-              type="button"
-              onClick={(e) => {
-                closeMenu(false);
-                onToggleOrganizers(e.currentTarget);
-              }}
-              aria-current={isOrganizersPage ? 'page' : undefined}
-              className="capsule-organizers absolute left-full top-1/2 -translate-y-1/2 ml-3 h-[40px] px-3.5 lg:px-4 rounded-full text-[14px] font-medium whitespace-nowrap inline-flex items-center gap-2 cursor-pointer"
-            >
-              {isOrganizersPage ? (
-                <>
-                  <ArrowLeft size={15} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />
-                  <span>Back to tool</span>
-                </>
-              ) : (
-                <>
-                  <Award size={15} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />
-                  <span>For organizers</span>
-                </>
-              )}
-            </button>
-          )}
+          <div className="absolute left-full top-1/2 -translate-y-1/2 ml-3 flex items-center gap-2">
+            {onToggleOrganizers && (
+              <button
+                ref={organizersBtnRef}
+                type="button"
+                onClick={(e) => {
+                  closeMenu(false);
+                  setAccountMenuOpen(false);
+                  onToggleOrganizers(e.currentTarget);
+                }}
+                aria-current={isOrganizersPage ? 'page' : undefined}
+                className="capsule-organizers h-[40px] px-3.5 lg:px-4 rounded-full text-[14px] font-medium whitespace-nowrap inline-flex items-center gap-2 cursor-pointer"
+              >
+                {isOrganizersPage ? (
+                  <>
+                    <ArrowLeft size={15} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />
+                    <span>Back to tool</span>
+                  </>
+                ) : (
+                  <>
+                    <Award size={15} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />
+                    <span>For organizers</span>
+                  </>
+                )}
+              </button>
+            )}
+
+            {onNavigateRoute && !account && !isAuthPage && (
+              <a
+                ref={authBtnRef}
+                href="/signup"
+                onClick={(e) => {
+                  if (!isPlainLeftClick(e)) return;
+                  e.preventDefault();
+                  closeMenu(false);
+                  onNavigateRoute('signup', { sourceEl: e.currentTarget });
+                }}
+                className="capsule-surface h-[40px] px-3.5 lg:px-4 rounded-full text-[14px] font-medium text-ink whitespace-nowrap inline-flex items-center cursor-pointer transition-colors duration-150 hover:border-line-strong"
+              >
+                Sign up
+              </a>
+            )}
+
+            {account && (
+              <div className="relative flex items-center gap-1.5">
+                <button
+                  ref={accountTriggerRef}
+                  type="button"
+                  aria-label={`Account menu for ${account.email}${account.isDemo ? ' (Demo)' : ''}`}
+                  aria-haspopup="menu"
+                  aria-expanded={accountMenuOpen}
+                  aria-controls={accountMenuOpen ? 'header-account-menu' : undefined}
+                  onClick={() => {
+                    closeMenu(false);
+                    setAccountMenuOpen((prev) => !prev);
+                  }}
+                  className="capsule-surface w-[40px] h-[40px] rounded-full text-[14px] font-medium text-ink inline-flex items-center justify-center cursor-pointer transition-colors duration-150 hover:border-line-strong shrink-0"
+                >
+                  <span aria-hidden="true">{account.email.charAt(0).toUpperCase()}</span>
+                </button>
+                {account.isDemo && (
+                  <span className="rounded-full border border-line-strong bg-surface-sunk px-2 py-0.5 text-[11px] leading-[14px] font-medium text-ink-2 whitespace-nowrap">
+                    Demo
+                  </span>
+                )}
+
+                {accountMenuOpen && (
+                  <div
+                    ref={accountPanelRef}
+                    id="header-account-menu"
+                    role="menu"
+                    aria-label="Account"
+                    className="absolute right-0 top-[48px] w-[248px] z-50"
+                  >
+                    <ul className="flex flex-col gap-2 list-none p-0 m-0">
+                      <li className={`rounded-[16px] capsule-surface px-4 py-3 ${reduced ? '' : 'animate-nav-row-enter'}`}>
+                        <div className="flex items-center justify-between gap-2 min-w-0">
+                          <span className="text-[13px] leading-[18px] text-ink-2 truncate">
+                            {account.email}
+                          </span>
+                          {account.isDemo && (
+                            <span className="shrink-0 rounded-full border border-line-strong bg-surface-sunk px-2 py-0.5 text-[11px] leading-[14px] font-medium text-ink-2">
+                              Demo
+                            </span>
+                          )}
+                        </div>
+                      </li>
+                      <li>
+                        <a
+                          ref={(el) => {
+                            accountItemRefs.current[0] = el;
+                          }}
+                          href="/projects"
+                          role="menuitem"
+                          onKeyDown={(e) => {
+                            if (e.key === 'ArrowDown' || e.key === 'End') {
+                              e.preventDefault();
+                              accountItemRefs.current[1]?.focus();
+                            } else if (e.key === 'ArrowUp' || e.key === 'Home') {
+                              e.preventDefault();
+                              accountItemRefs.current[1]?.focus();
+                            }
+                          }}
+                          onClick={(e) => {
+                            if (!isPlainLeftClick(e)) return;
+                            e.preventDefault();
+                            setAccountMenuOpen(false);
+                            onNavigateRoute?.('projects', { sourceEl: e.currentTarget });
+                          }}
+                          className={`nav-stack-row w-full h-[52px] rounded-[16px] capsule-surface px-4 flex items-center gap-3 text-[14px] font-medium text-ink cursor-pointer transition-[border-color] duration-150 hover:border-line-strong ${
+                            reduced ? '' : 'animate-nav-row-enter'
+                          }`}
+                          style={{ animationDelay: reduced ? '0ms' : '40ms' }}
+                        >
+                          <FolderOpen size={16} strokeWidth={1.75} aria-hidden="true" className="text-ink-3 shrink-0" />
+                          <span>My projects</span>
+                        </a>
+                      </li>
+                      <li>
+                        <button
+                          ref={(el) => {
+                            accountItemRefs.current[1] = el;
+                          }}
+                          type="button"
+                          role="menuitem"
+                          onKeyDown={(e) => {
+                            if (e.key === 'ArrowUp' || e.key === 'Home') {
+                              e.preventDefault();
+                              accountItemRefs.current[0]?.focus();
+                            } else if (e.key === 'ArrowDown' || e.key === 'End') {
+                              e.preventDefault();
+                              accountItemRefs.current[0]?.focus();
+                            }
+                          }}
+                          onClick={() => {
+                            setAccountMenuOpen(false);
+                            onSignOut?.();
+                          }}
+                          className={`nav-stack-row w-full h-[52px] rounded-[16px] capsule-surface px-4 flex items-center gap-3 text-[14px] font-medium text-ink cursor-pointer transition-[border-color] duration-150 hover:border-line-strong ${
+                            reduced ? '' : 'animate-nav-row-enter'
+                          }`}
+                          style={{ animationDelay: reduced ? '0ms' : '80ms' }}
+                        >
+                          <LogOut size={16} strokeWidth={1.75} aria-hidden="true" className="text-ink-3 shrink-0" />
+                          <span>Sign out</span>
+                        </button>
+                      </li>
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Mobile Floating Capsule (< 768px) */}
@@ -760,9 +917,10 @@ export const Header = memo(function Header({
                 scrollToTopAndFocusInput();
               }
             }}
-            className="text-[16px] leading-[22px] font-medium tracking-[-0.02em] text-ink whitespace-nowrap"
+            className="inline-flex items-center gap-2 text-[16px] leading-[22px] font-medium tracking-[-0.02em] text-ink whitespace-nowrap"
           >
-            BriefReady
+            <BrandMark size={22} />
+            <span>BriefReady</span>
           </a>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -802,6 +960,110 @@ export const Header = memo(function Header({
             className="fixed z-50 top-[76px] left-5 right-5 md:top-[80px] md:left-[var(--nav-desktop-left)] md:right-auto md:w-[288px] max-h-[calc(100vh-96px)] overflow-y-auto md:overflow-visible"
           >
             <ul className="flex flex-col gap-2 list-none p-0 m-0">
+              {onNavigateRoute && !account && !isAuthPage && (
+                <>
+                  <li
+                    className={`md:hidden ${
+                      closing ? 'animate-nav-row-exit' : reduced ? '' : 'animate-nav-row-enter'
+                    }`}
+                  >
+                    <a
+                      href="/signup"
+                      onClick={(e) => {
+                        if (!isPlainLeftClick(e)) return;
+                        e.preventDefault();
+                        const el = e.currentTarget;
+                        closeMenu(false, () => onNavigateRoute('signup', { sourceEl: el }));
+                      }}
+                      className="nav-stack-row w-full h-[52px] rounded-[16px] capsule-surface px-4 flex items-center gap-3 text-[15px] font-medium text-ink cursor-pointer transition-[border-color] duration-150 hover:border-line-strong"
+                    >
+                      <UserPlus size={16} strokeWidth={1.75} aria-hidden="true" className="text-ink-3 shrink-0" />
+                      <span>Sign up</span>
+                    </a>
+                  </li>
+                  <li
+                    className={`md:hidden ${
+                      closing ? 'animate-nav-row-exit' : reduced ? '' : 'animate-nav-row-enter'
+                    }`}
+                  >
+                    <a
+                      href="/login"
+                      onClick={(e) => {
+                        if (!isPlainLeftClick(e)) return;
+                        e.preventDefault();
+                        const el = e.currentTarget;
+                        closeMenu(false, () => onNavigateRoute('login', { sourceEl: el }));
+                      }}
+                      className="nav-stack-row w-full h-[52px] rounded-[16px] capsule-surface px-4 flex items-center gap-3 text-[15px] font-medium text-ink cursor-pointer transition-[border-color] duration-150 hover:border-line-strong"
+                    >
+                      <LogIn size={16} strokeWidth={1.75} aria-hidden="true" className="text-ink-3 shrink-0" />
+                      <span>Log in</span>
+                    </a>
+                  </li>
+                </>
+              )}
+
+              {account && (
+                <>
+                  <li
+                    className={`md:hidden rounded-[16px] capsule-surface px-4 py-3 ${
+                      closing ? 'animate-nav-row-exit' : reduced ? '' : 'animate-nav-row-enter'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <span className="text-[14px] leading-[20px] text-ink-2 truncate">
+                        {account.email}
+                      </span>
+                      {account.isDemo && (
+                        <span className="shrink-0 rounded-full border border-line-strong bg-surface-sunk px-2 py-0.5 text-[11px] leading-[14px] font-medium text-ink-2">
+                          Demo
+                        </span>
+                      )}
+                    </div>
+                  </li>
+                  {onNavigateRoute && (
+                    <li
+                      className={`md:hidden ${
+                        closing ? 'animate-nav-row-exit' : reduced ? '' : 'animate-nav-row-enter'
+                      }`}
+                    >
+                      <a
+                        href="/projects"
+                        aria-current={activeRoute === 'projects' ? 'page' : undefined}
+                        onClick={(e) => {
+                          if (!isPlainLeftClick(e)) return;
+                          e.preventDefault();
+                          const el = e.currentTarget;
+                          closeMenu(false, () => onNavigateRoute('projects', { sourceEl: el }));
+                        }}
+                        className={`nav-stack-row w-full h-[52px] rounded-[16px] capsule-surface px-4 flex items-center gap-3 text-[15px] font-medium cursor-pointer transition-[border-color] duration-150 ${
+                          activeRoute === 'projects' ? 'border-ink text-ink' : 'text-ink hover:border-line-strong'
+                        }`}
+                      >
+                        <FolderOpen size={16} strokeWidth={1.75} aria-hidden="true" className="text-ink-3 shrink-0" />
+                        <span>My projects</span>
+                      </a>
+                    </li>
+                  )}
+                  <li
+                    className={`md:hidden ${
+                      closing ? 'animate-nav-row-exit' : reduced ? '' : 'animate-nav-row-enter'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeMenu(false, () => onSignOut?.());
+                      }}
+                      className="nav-stack-row w-full h-[52px] rounded-[16px] capsule-surface px-4 flex items-center gap-3 text-[15px] font-medium text-ink cursor-pointer transition-[border-color] duration-150 hover:border-line-strong"
+                    >
+                      <LogOut size={16} strokeWidth={1.75} aria-hidden="true" className="text-ink-3 shrink-0" />
+                      <span>Sign out</span>
+                    </button>
+                  </li>
+                </>
+              )}
+
               {onToggleOrganizers && (
                 <li
                   className={`md:hidden ${
@@ -833,52 +1095,28 @@ export const Header = memo(function Header({
               )}
 
               {onNavigateRoute && (
-                <>
-                  <li
-                    className={`lg:hidden ${
-                      closing ? 'animate-nav-row-exit' : reduced ? '' : 'animate-nav-row-enter'
+                <li
+                  className={`lg:hidden ${
+                    closing ? 'animate-nav-row-exit' : reduced ? '' : 'animate-nav-row-enter'
+                  }`}
+                >
+                  <a
+                    href="/about"
+                    aria-current={activeRoute === 'about' ? 'page' : undefined}
+                    onClick={(e) => {
+                      if (!isPlainLeftClick(e)) return;
+                      e.preventDefault();
+                      const el = e.currentTarget;
+                      closeMenu(false, () => onNavigateRoute('about', { sourceEl: el }));
+                    }}
+                    className={`nav-stack-row w-full h-[52px] rounded-[16px] capsule-surface px-4 flex items-center gap-3 text-[15px] font-medium cursor-pointer transition-[border-color] duration-150 ${
+                      activeRoute === 'about' ? 'border-ink text-ink' : 'text-ink hover:border-line-strong'
                     }`}
                   >
-                    <a
-                      href="/projects"
-                      aria-current={activeRoute === 'projects' ? 'page' : undefined}
-                      onClick={(e) => {
-                        if (!isPlainLeftClick(e)) return;
-                        e.preventDefault();
-                        const el = e.currentTarget;
-                        closeMenu(false, () => onNavigateRoute('projects', { sourceEl: el }));
-                      }}
-                      className={`nav-stack-row w-full h-[52px] rounded-[16px] capsule-surface px-4 flex items-center gap-3 text-[15px] font-medium cursor-pointer transition-[border-color] duration-150 ${
-                        activeRoute === 'projects' ? 'border-ink text-ink' : 'text-ink hover:border-line-strong'
-                      }`}
-                    >
-                      <FolderOpen size={16} strokeWidth={1.75} aria-hidden="true" className="text-ink-3 shrink-0" />
-                      <span>My Projects</span>
-                    </a>
-                  </li>
-                  <li
-                    className={`lg:hidden ${
-                      closing ? 'animate-nav-row-exit' : reduced ? '' : 'animate-nav-row-enter'
-                    }`}
-                  >
-                    <a
-                      href="/about"
-                      aria-current={activeRoute === 'about' ? 'page' : undefined}
-                      onClick={(e) => {
-                        if (!isPlainLeftClick(e)) return;
-                        e.preventDefault();
-                        const el = e.currentTarget;
-                        closeMenu(false, () => onNavigateRoute('about', { sourceEl: el }));
-                      }}
-                      className={`nav-stack-row w-full h-[52px] rounded-[16px] capsule-surface px-4 flex items-center gap-3 text-[15px] font-medium cursor-pointer transition-[border-color] duration-150 ${
-                        activeRoute === 'about' ? 'border-ink text-ink' : 'text-ink hover:border-line-strong'
-                      }`}
-                    >
-                      <Info size={16} strokeWidth={1.75} aria-hidden="true" className="text-ink-3 shrink-0" />
-                      <span>About</span>
-                    </a>
-                  </li>
-                </>
+                    <Info size={16} strokeWidth={1.75} aria-hidden="true" className="text-ink-3 shrink-0" />
+                    <span>About</span>
+                  </a>
+                </li>
               )}
 
               {showNewRequest && (

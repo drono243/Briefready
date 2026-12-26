@@ -10,6 +10,7 @@ const MAX_CONCURRENT_PER_IP = 2;
 const minuteStore = new Map<string, number[]>();
 const hourStore = new Map<string, number[]>();
 const healthStore = new Map<string, number[]>();
+const feedbackStore = new Map<string, number[]>();
 const inFlightStore = new Map<string, number>();
 
 let dailyBucket = getUtcDayKey(Date.now());
@@ -66,6 +67,7 @@ setInterval(() => {
   pruneMap(minuteStore, now - MINUTE_WINDOW_MS);
   pruneMap(hourStore, now - HOUR_WINDOW_MS);
   pruneMap(healthStore, now - MINUTE_WINDOW_MS);
+  pruneMap(feedbackStore, now - HOUR_WINDOW_MS);
   const currentDay = getUtcDayKey(now);
   if (currentDay !== dailyBucket) {
     dailyBucket = currentDay;
@@ -110,6 +112,17 @@ export function checkHealthRateLimit(ip: string): RateLimitDecision {
   healthStore.set(key, min.updated);
   if (!min.allowed) {
     return { allowed: false, retryAfterSeconds: min.retryAfterSeconds, code: 'RATE_LIMITED' };
+  }
+  return { allowed: true, retryAfterSeconds: 0, code: null };
+}
+
+export function checkFeedbackRateLimit(ip: string): RateLimitDecision {
+  const now = Date.now();
+  const key = ip || 'unknown';
+  const hr = checkSlidingWindow(feedbackStore, key, HOUR_WINDOW_MS, 5, now);
+  feedbackStore.set(key, hr.updated);
+  if (!hr.allowed) {
+    return { allowed: false, retryAfterSeconds: hr.retryAfterSeconds, code: 'RATE_LIMITED' };
   }
   return { allowed: true, retryAfterSeconds: 0, code: null };
 }

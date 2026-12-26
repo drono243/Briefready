@@ -3,6 +3,7 @@ import type { AppRoute } from '../lib/routeTransition.ts';
 import type { ThemeMode } from '../lib/theme.ts';
 import { isPlainLeftClick, SITE_CONFIG } from '../lib/siteConfig.ts';
 import { ThemeToggle } from './ThemeToggle.tsx';
+import { BrandMark } from './BrandMark.tsx';
 
 export interface FooterNavigateOptions {
   sourceEl?: HTMLElement | null;
@@ -43,12 +44,13 @@ export const Footer = memo(function Footer({
             <a
               href="/"
               onClick={(e) => handleRouteLink(e, 'tool', 'hero-intake')}
-              className="inline-block text-[18px] leading-[24px] font-medium tracking-[-0.02em] text-ink hover:opacity-80 transition-opacity duration-150"
+              className="inline-flex items-center gap-2.5 text-[18px] leading-[24px] font-medium tracking-[-0.02em] text-ink hover:opacity-80 transition-opacity duration-150"
             >
-              {SITE_CONFIG.productName}
+              <BrandMark size={24} />
+              <span>{SITE_CONFIG.productName}</span>
             </a>
             <p className="text-[13px] leading-[20px] text-ink-3">
-              Files are read in your browser. Only the text is sent for review, never stored on our server, and no account is needed.
+              Files are read in your browser. Only the text is sent for review, never stored on our server. Accounts are optional and stored only in this browser.
             </p>
           </div>
 

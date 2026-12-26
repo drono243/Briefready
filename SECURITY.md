@@ -57,6 +57,16 @@ BriefReady handles untrusted client-supplied text and locally parsed documents (
 - Unsubmitted intake drafts in `localStorage` (`briefready_draft_v1`) include schema versioning (`version: 1`) and `savedAt`, are wrapped in `try/catch`, capped at `400 KB` (`MAX_DRAFT_BYTES`), expire after `7 days`, and are validated with Zod on load. Legacy `briefready_workspace_draft_v1` drafts migrate once into IndexedDB non-destructively (kept as a local backup).
 - **New request** flushes the current project to IndexedDB and opens a blank intake without deleting saved projects. Files, file names, and secrets are never persisted.
 
+### Optional Local Browser Accounts (`src/lib/auth.ts`)
+- BriefReady provides optional local-only Sign up and Log in routes (`/signup`, `/login`) with zero server calls, zero cookies, and zero feature gating. Every tool feature remains usable without signing in.
+- Accounts are stored locally in browser **IndexedDB** (`briefready_auth_db`, version `1`, `accounts` object store with unique `email` index). Passwords are never stored in plaintext; each account stores a random 16-byte salt and a 32-byte derived hash using **WebCrypto PBKDF2-SHA256** (`600,000` iterations).
+- Measured PBKDF2-SHA256 timing in Node `v22.24.0` (`webcrypto`): `143–174 ms` per derivation (latest run: `173.5 ms`; estimated `~571–694 ms` at 4x CPU throttle). Live browser 4x CPU throttling was not run in this container.
+- Hash and demo password comparisons use constant-time byte comparison (`timingSafeEqualBytes`). Failed logins for unknown emails still run a dummy PBKDF2 derivation to keep timing uniform.
+- Input rules enforce normalized email validation (NFC, trimmed, lowercase, max `254` chars) via Zod, untrimmed passwords (`8` to `128` chars), and a `100`-entry common-password blocklist.
+- A built-in demo account pair (`demo@briefready.example` / `1234`) is rejected on sign-up, never stored in IndexedDB, sets `isDemo: true` on the session, and grants no extra privileges.
+- Sessions (`briefready_auth_session_v1`) and failed-login lockout state (`briefready_auth_lockout_v1`) live in `localStorage`, are validated with Zod on read, and silently discarded if malformed or expired (`30`-day session TTL). Failed logins lock out after `5` attempts (`30s`, `60s`, `120s` progression). Tabs sync via `BroadcastChannel` and `storage` events.
+- **Limitation:** Local PBKDF2 accounts protect nothing against someone with access to the browser profile, have no password reset, no email verification, and no cloud sync.
+
 ### Security Headers (Production Only)
 When `NODE_ENV=production`, the server sends:
 - `Content-Security-Policy`:
@@ -71,6 +81,12 @@ When `NODE_ENV=production`, the server sends:
 The pre-paint theme script was moved out of `index.html` into `/public/theme-init.js` so `script-src` needs no `'unsafe-inline'`. Headers are gated on `NODE_ENV=production` so the AI Studio preview iframe continues to render cleanly.
 
 **CSP style exception**: React inline `style={{...}}` attributes (used for dynamic progress bar scale, popover positioning, scroll transforms, and animation delays) require `style-src-attr 'unsafe-inline'`. `<style>` elements (`style-src`) remain restricted to `'self'` and `https://fonts.googleapis.com`, and `script-src` has no `'unsafe-inline'`.
+
+### Monitoring, Analytics, and Feedback (`server/monitoring.ts`, `src/lib/monitoring.ts`, `src/lib/analytics.ts`)
+- **Error monitoring (optional):** Server (`SENTRY_DSN`) and browser (`VITE_SENTRY_DSN`) send minimal, scrubbed event envelopes (`errorClass`/`errorName`, route path, status, `requestId`) with zero brief text, emails, API keys, or raw IP addresses. Both are complete no-ops when unset.
+- **Privacy-safe analytics (optional):** `trackEvent` only transmits allowlisted event names and short primitive properties when `VITE_ANALYTICS_ENDPOINT` or `VITE_PLAUSIBLE_DOMAIN` is configured; zero third-party trackers run by default.
+- **Dynamic CSP:** `connect-src` stays strictly `'self'` unless a valid HTTPS telemetry origin is configured via env vars.
+- **Feedback endpoint (`POST /api/feedback`):** Requires `application/json`, validates strictly with `FeedbackRequestBodySchema` (10 to 1,000 chars), rate-limits to `5` submissions/hour per IP, logs sanitized metadata only, and only forwards to `FEEDBACK_WEBHOOK_URL` when it is a valid `https:` URL (preventing HTTP SSRF).
 
 ### Privacy-Safe Logging
 - `/api/*` logs are single-line JSON containing only `requestId`, `route`, `status`, `durationMs`, `inputLength`, a truncated SHA-256 `ipHash`, and `errorClass`.
@@ -89,7 +105,7 @@ The pre-paint theme script was moved out of `index.html` into `/public/theme-ini
    - **API key restrictions** (restrict `GEMINI_API_KEY` to the Gemini API and appropriate service/IP rules).
    - **WAF / Edge rate limiting** at the CDN or edge layer for distributed abuse protection.
    - **Secret rotation** schedule for `GEMINI_API_KEY` (and `DIAG_TOKEN` if temporarily enabled).
-3. **No user authentication**: BriefReady is an anonymous, stateless tool with no accounts or server-side persistence.
+3. **No server-side user authentication**: BriefReady has no server database or server-side sessions. Optional accounts at `/signup` and `/login` are strictly local to the browser profile (see Optional Local Browser Accounts above).
 4. **Git history scan**: This local container does not include `.git` history, so historical commits cannot be scanned for leaked keys here.
 5. **Production browser CSP test**: Production CSP headers are configured in `server/app.ts` (`NODE_ENV=production`); run a live browser DevTools check on the deployed HTTPS domain to confirm zero runtime CSP violations during PDF/DOCX extraction and theme switching.
 6. **AI model limitations**: Prompt-injection defenses reduce risk significantly, but LLM behavior is probabilistic and output is treated as untrusted data validated on the server.
