@@ -25,6 +25,8 @@ import { DecisionsGrid } from './DecisionsGrid.tsx';
 import { AnnotatedPaper, type PaperScrollTarget } from './AnnotatedPaper.tsx';
 import { NotesRail } from './NotesRail.tsx';
 import { Footer, type FooterNavigateOptions } from './Footer.tsx';
+import type { OcrPage, OcrSourceLocation, OcrStoredFile } from '../types/ocr.ts';
+import type { MeetingSegment, MeetingSourceLocation, MeetingStoredAudio } from '../types/meeting.ts';
 
 const ReplyComposer = lazy(() => import('./ReplyComposer.tsx'));
 
@@ -138,6 +140,13 @@ interface WorkspaceViewProps {
   draftSaved: boolean;
   projectContextBar?: ReactNode;
   readOnlyReview?: boolean;
+  ocrSource?: { file: OcrStoredFile; pages: OcrPage[] } | null;
+  onOpenOcrSource?: (location?: OcrSourceLocation) => void;
+  onEditOcrText?: () => void;
+  meetingSource?: { file: MeetingStoredAudio; segments: MeetingSegment[] } | null;
+  onOpenMeetingSource?: (location?: MeetingSourceLocation) => void;
+  onEditMeetingText?: () => void;
+  onDeleteMeeting?: () => void;
 
   theme: ThemeMode;
   onToggleTheme: () => void;
@@ -232,6 +241,13 @@ const WorkspaceView = memo(function WorkspaceView({
   draftSaved,
   projectContextBar,
   readOnlyReview = false,
+  ocrSource = null,
+  onOpenOcrSource,
+  onEditOcrText,
+  meetingSource = null,
+  onOpenMeetingSource,
+  onEditMeetingText,
+  onDeleteMeeting,
   theme,
   onToggleTheme,
   onOpenHowItDecides,
@@ -328,6 +344,84 @@ const WorkspaceView = memo(function WorkspaceView({
         */}
         <div className="flex flex-col gap-6 lg:gap-8">
           {projectContextBar && <div>{projectContextBar}</div>}
+
+          {ocrSource && (
+            <div className="rounded-[16px] border border-line bg-surface-raised px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[13px] leading-[18px] font-medium text-ink truncate">
+                  Scanned from {ocrSource.file.name}
+                </p>
+                <p className="text-[12px] leading-[16px] text-ink-3 tabular-nums">
+                  {ocrSource.pages.length} {ocrSource.pages.length === 1 ? 'page' : 'pages'}
+                  {ocrSource.file.isSample ? ' · Fictional sample' : ''}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {onOpenOcrSource && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenOcrSource()}
+                    className="min-h-[34px] px-3.5 rounded-full border border-line bg-surface text-ink-2 text-[12px] font-medium cursor-pointer hover:text-ink hover:border-line-strong"
+                  >
+                    View source scan
+                  </button>
+                )}
+                {onEditOcrText && !readOnlyReview && (
+                  <button
+                    type="button"
+                    onClick={onEditOcrText}
+                    className="min-h-[34px] px-3.5 rounded-full border border-line-strong bg-surface text-ink text-[12px] font-medium cursor-pointer hover:bg-surface-sunk"
+                  >
+                    Edit text and re-analyse
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {meetingSource && (
+            <div className="rounded-[16px] border border-line bg-surface-raised px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[13px] leading-[18px] font-medium text-ink truncate">
+                  Transcribed from {meetingSource.file.name}
+                </p>
+                <p className="text-[12px] leading-[16px] text-ink-3 tabular-nums">
+                  {meetingSource.segments.length}{' '}
+                  {meetingSource.segments.length === 1 ? 'segment' : 'segments'}
+                  {meetingSource.file.isSample ? ' · Fictional sample meeting' : ''}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {onOpenMeetingSource && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenMeetingSource()}
+                    className="min-h-[34px] px-3.5 rounded-full border border-line bg-surface text-ink-2 text-[12px] font-medium cursor-pointer hover:text-ink hover:border-line-strong"
+                  >
+                    Play &amp; view transcript
+                  </button>
+                )}
+                {onEditMeetingText && !readOnlyReview && (
+                  <button
+                    type="button"
+                    onClick={onEditMeetingText}
+                    className="min-h-[34px] px-3.5 rounded-full border border-line-strong bg-surface text-ink text-[12px] font-medium cursor-pointer hover:bg-surface-sunk"
+                  >
+                    Edit transcript
+                  </button>
+                )}
+                {onDeleteMeeting && (
+                  <button
+                    type="button"
+                    onClick={onDeleteMeeting}
+                    className="min-h-[34px] px-3 rounded-full border border-line bg-surface text-ink-2 text-[12px] font-medium cursor-pointer hover:text-conflict hover:border-conflict-border"
+                  >
+                    Delete recording
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Row 1: Full-width Verdict summary tile */}
           <div>
@@ -514,6 +608,18 @@ const WorkspaceView = memo(function WorkspaceView({
                     onRemovePendingScopeItem={onRemovePendingScopeItem}
                     onToggleLeftOutScopeCheck={onToggleLeftOutScopeCheck}
                     draftSaved={draftSaved}
+                    ocrSource={
+                      ocrSource
+                        ? { fileName: ocrSource.file.name, pages: ocrSource.pages }
+                        : null
+                    }
+                    onViewOcrSource={(loc) => onOpenOcrSource?.(loc)}
+                    meetingSource={
+                      meetingSource
+                        ? { fileName: meetingSource.file.name, segments: meetingSource.segments }
+                        : null
+                    }
+                    onViewMeetingSource={(loc) => onOpenMeetingSource?.(loc)}
                   />
                 )
               )}

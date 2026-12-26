@@ -9,13 +9,38 @@ import {
   type DragEvent,
   type KeyboardEvent,
 } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Loader2, Mic, RefreshCw } from 'lucide-react';
 import { MAX_REQUEST_CHARS, SAMPLE_REQUESTS } from '../types/review.ts';
+import type { OcrPage, OcrStoredFile } from '../types/ocr.ts';
+import type { MeetingSegment, MeetingStoredAudio } from '../types/meeting.ts';
 import { ProofMarkIcon, UploadIcon } from './ProofMarks.tsx';
-import type { IncomingFileBatch } from './UploadModal.tsx';
 
-const loadUploadModal = () => import('./UploadModal.tsx');
-const UploadModal = lazy(loadUploadModal);
+const UNIFIED_UPLOAD_ACCEPT =
+  '.pdf,.docx,.txt,.md,.jpg,.jpeg,.png,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown,image/jpeg,image/png';
+
+const OcrQuickCheckCard = lazy(() =>
+  import('./OcrQuickCheckCard.tsx').then((m) => ({ default: m.OcrQuickCheckCard }))
+);
+const MeetingRecorderModal = lazy(() =>
+  import('./MeetingRecorderModal.tsx').then((m) => ({ default: m.MeetingRecorderModal }))
+);
+const MeetingQuickCheckCard = lazy(() =>
+  import('./MeetingQuickCheckCard.tsx').then((m) => ({ default: m.MeetingQuickCheckCard }))
+);
+
+export interface IntakeMeetingState {
+  file: MeetingStoredAudio;
+  segments: MeetingSegment[];
+  modelUsed: string | null;
+  editAllMode?: boolean;
+}
+
+export interface IntakeOcrState {
+  file: OcrStoredFile;
+  pages: OcrPage[];
+  modelUsed: string | null;
+  editAllMode?: boolean;
+}
 
 interface IntakeViewProps {
   text: string;
@@ -24,6 +49,23 @@ interface IntakeViewProps {
   isLoading: boolean;
   error: { message: string; canRetry?: boolean } | null;
   onRetry: () => void;
+  ocrState: IntakeOcrState | null;
+  onOcrReady: (state: IntakeOcrState) => void;
+  onOcrUpdateLine: (pageNum: number, lineId: string, nextText: string) => void;
+  onOcrUndoLine: (pageNum: number, lineId: string) => void;
+  onOcrUndoAll: () => void;
+  onOcrRemove: () => void;
+  onOcrGetResults: () => void;
+  onTrySampleScan: () => void;
+  meetingState: IntakeMeetingState | null;
+  onMeetingReady: (state: IntakeMeetingState) => void;
+  onMeetingUpdateSegment: (segmentId: string, nextText: string) => void;
+  onMeetingUndoSegment: (segmentId: string) => void;
+  onMeetingRenameSpeaker: (originalSpeaker: string, nextName: string) => void;
+  onMeetingUndoAll: () => void;
+  onMeetingDelete: () => void;
+  onMeetingGetResults: () => void;
+  onTrySampleMeeting: () => void;
   projectHeaderSlot?: React.ReactNode;
 }
 
@@ -34,18 +76,43 @@ export const IntakeView = memo(function IntakeView({
   isLoading,
   error,
   onRetry,
+  ocrState,
+  onOcrReady,
+  onOcrUpdateLine,
+  onOcrUndoLine,
+  onOcrUndoAll,
+  onOcrRemove,
+  onOcrGetResults,
+  onTrySampleScan,
+  meetingState,
+  onMeetingReady,
+  onMeetingUpdateSegment,
+  onMeetingUndoSegment,
+  onMeetingRenameSpeaker,
+  onMeetingUndoAll,
+  onMeetingDelete,
+  onMeetingGetResults,
+  onTrySampleMeeting,
   projectHeaderSlot,
 }: IntakeViewProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const uploadButtonRef = useRef<HTMLButtonElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const inFlightUploadRef = useRef(false);
+  const lastFileRef = useRef<File | null>(null);
+  const lastAudioRef = useRef<{
+    blob: Blob;
+    fileName: string;
+    consentConfirmed: boolean;
+    durationSec: number;
+  } | null>(null);
   const paperDragDepthRef = useRef(0);
-  const batchIdRef = useRef(0);
-  const pendingCaretAtEndRef = useRef(false);
 
-  const [uploadOpen, setUploadOpen] = useState(false);
-  const [uploadMounted, setUploadMounted] = useState(false);
-  const [incomingBatch, setIncomingBatch] = useState<IncomingFileBatch | null>(null);
   const [paperDragOver, setPaperDragOver] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState('');
+  const [uploadError, setUploadError] = useState<{ message: string; canRetry: boolean } | null>(null);
+  const [recorderOpen, setRecorderOpen] = useState(false);
   const [fileAnnouncement, setFileAnnouncement] = useState('');
 
   const length = text.length;
@@ -66,13 +133,15 @@ export const IntakeView = memo(function IntakeView({
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault();
-      if (!isOverLimit) {
+      if (!isOverLimit && !uploading) {
         onSubmit();
       }
     }
   };
 
   const handleSampleClick = (sampleText: string) => {
+    onOcrRemove();
+    onMeetingDelete();
     onTextChange(sampleText);
     textareaRef.current?.focus();
   };
@@ -88,20 +157,193 @@ export const IntakeView = memo(function IntakeView({
     });
   };
 
+  const runFile = useCallback(
+    async (file: File) => {
+      if (inFlightUploadRef.current || isLoading) return;
+      inFlightUploadRef.current = true;
+      lastFileRef.current = file;
+
+      const controller = new AbortController();
+      uploadAbortRef.current = controller;
+      setUploadError(null);
+      setUploading(true);
+      setUploadStatus('Reading file...');
+      setFileAnnouncement(`Reading ${file.name}`);
+
+      const timeoutId = window.setTimeout(() => {
+        controller.abort();
+      }, 55_000);
+
+      try {
+        const { processUploadedFile } = await import('../lib/ocrClient.ts');
+        const outcome = await processUploadedFile(file, {
+          signal: controller.signal,
+          onStatus: (status) => setUploadStatus(status),
+        });
+
+        if (outcome.kind === 'text') {
+          setFileAnnouncement(`Text from ${outcome.fileName} extracted. Analysing.`);
+          onOcrRemove();
+          onMeetingDelete();
+          onTextChange(outcome.text);
+          onSubmit(outcome.text);
+        } else {
+          setFileAnnouncement(`Text extracted from ${outcome.file.name}. Quick check ready.`);
+          onMeetingDelete();
+          onOcrReady({
+            file: outcome.file,
+            pages: outcome.pages,
+            modelUsed: outcome.modelUsed,
+            editAllMode: false,
+          });
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          if (!inFlightUploadRef.current) return;
+          setUploadError({
+            message: 'Reading this file timed out. Retry or try a smaller file.',
+            canRetry: true,
+          });
+        } else if (
+          err &&
+          typeof err === 'object' &&
+          'name' in err &&
+          err.name === 'UnifiedUploadError'
+        ) {
+          const uploadErr = err as { message?: string; canRetry?: boolean };
+          setUploadError({
+            message: uploadErr.message || 'Could not read this file right now. Please try again.',
+            canRetry: Boolean(uploadErr.canRetry),
+          });
+        } else {
+          setUploadError({
+            message: 'Could not read this file right now. Please try again.',
+            canRetry: true,
+          });
+        }
+      } finally {
+        window.clearTimeout(timeoutId);
+        inFlightUploadRef.current = false;
+        uploadAbortRef.current = null;
+        setUploading(false);
+        setUploadStatus('');
+        if (fileInputRef.current) {
+          fileInputRef.current.value = '';
+        }
+      }
+    },
+    [isLoading, onOcrReady, onOcrRemove, onSubmit, onTextChange]
+  );
+
+  const runAudio = useCallback(
+    async (payload: {
+      blob: Blob;
+      fileName: string;
+      consentConfirmed: boolean;
+      durationSec: number;
+    }) => {
+      if (inFlightUploadRef.current || isLoading) return;
+      inFlightUploadRef.current = true;
+      lastFileRef.current = null;
+      lastAudioRef.current = payload;
+      setRecorderOpen(false);
+
+      const controller = new AbortController();
+      uploadAbortRef.current = controller;
+      setUploadError(null);
+      setUploading(true);
+      setUploadStatus('Checking audio...');
+      setFileAnnouncement(`Transcribing ${payload.fileName}`);
+
+      const timeoutId = window.setTimeout(() => {
+        controller.abort();
+      }, 95_000);
+
+      try {
+        const { transcribeMeetingAudio } = await import('../lib/meetingClient.ts');
+        const result = await transcribeMeetingAudio({
+          blob: payload.blob,
+          fileName: payload.fileName,
+          consentConfirmed: payload.consentConfirmed,
+          knownDurationSec: payload.durationSec,
+          signal: controller.signal,
+          onStatus: (status) => setUploadStatus(status),
+        });
+        onOcrRemove();
+        setFileAnnouncement(`Transcript ready for ${result.file.name}. Quick check open.`);
+        onMeetingReady({
+          file: result.file,
+          segments: result.segments,
+          modelUsed: result.modelUsed,
+          editAllMode: false,
+        });
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          if (!inFlightUploadRef.current) return;
+          setUploadError({
+            message: 'Transcribing this recording timed out. Retry without losing your recording.',
+            canRetry: true,
+          });
+        } else if (
+          err &&
+          typeof err === 'object' &&
+          'name' in err &&
+          err.name === 'MeetingUploadError'
+        ) {
+          const uploadErr = err as { message?: string; canRetry?: boolean };
+          setUploadError({
+            message: uploadErr.message || 'Could not transcribe this recording right now.',
+            canRetry: Boolean(uploadErr.canRetry),
+          });
+        } else {
+          setUploadError({
+            message: 'Could not transcribe this recording right now. Please retry.',
+            canRetry: true,
+          });
+        }
+      } finally {
+        window.clearTimeout(timeoutId);
+        inFlightUploadRef.current = false;
+        uploadAbortRef.current = null;
+        setUploading(false);
+        setUploadStatus('');
+      }
+    },
+    [isLoading, onMeetingReady, onOcrRemove]
+  );
+
+  const handleCancelUpload = () => {
+    uploadAbortRef.current?.abort();
+    uploadAbortRef.current = null;
+    inFlightUploadRef.current = false;
+    setUploading(false);
+    setUploadStatus('');
+    setFileAnnouncement('Cancelled.');
+  };
+
+  const handleRetryUpload = () => {
+    if (lastAudioRef.current) {
+      void runAudio(lastAudioRef.current);
+      return;
+    }
+    if (lastFileRef.current) {
+      void runFile(lastFileRef.current);
+    }
+  };
+
   const hasDraggedFiles = (event: DragEvent<HTMLElement>): boolean => {
     return Array.from(event.dataTransfer?.types ?? []).includes('Files');
   };
 
   const handlePaperDragEnter = (event: DragEvent<HTMLDivElement>) => {
-    if (!hasDraggedFiles(event) || isLoading) return;
+    if (!hasDraggedFiles(event) || isLoading || uploading) return;
     event.preventDefault();
-    void loadUploadModal();
     paperDragDepthRef.current += 1;
     setPaperDragOver(true);
   };
 
   const handlePaperDragOver = (event: DragEvent<HTMLDivElement>) => {
-    if (!hasDraggedFiles(event) || isLoading) return;
+    if (!hasDraggedFiles(event) || isLoading || uploading) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'copy';
   };
@@ -116,50 +358,15 @@ export const IntakeView = memo(function IntakeView({
   };
 
   const handlePaperDrop = (event: DragEvent<HTMLDivElement>) => {
-    if (!hasDraggedFiles(event) || isLoading) return;
+    if (!hasDraggedFiles(event) || isLoading || uploading) return;
     event.preventDefault();
     paperDragDepthRef.current = 0;
     setPaperDragOver(false);
-    const files = event.dataTransfer.files;
-    if (!files || files.length === 0) return;
-    batchIdRef.current += 1;
-    setIncomingBatch({
-      id: batchIdRef.current,
-      file: files[0],
-      multipleDropped: files.length > 1,
-    });
-    setUploadMounted(true);
-    setUploadOpen(true);
+    const dropped = event.dataTransfer.files?.[0];
+    if (dropped) {
+      void runFile(dropped);
+    }
   };
-
-  const handleOpenUpload = () => {
-    setIncomingBatch(null);
-    setUploadMounted(true);
-    setUploadOpen(true);
-  };
-
-  const handleCloseUpload = useCallback(() => {
-    setUploadOpen(false);
-  }, []);
-
-  const handleUseText = useCallback(
-    (extractedText: string, sourceFileName: string) => {
-      pendingCaretAtEndRef.current = true;
-      onTextChange(extractedText);
-      setFileAnnouncement(`Text from ${sourceFileName} added`);
-    },
-    [onTextChange]
-  );
-
-  const handleAfterUseText = useCallback(() => {
-    if (!pendingCaretAtEndRef.current) return;
-    pendingCaretAtEndRef.current = false;
-    const el = textareaRef.current;
-    if (!el) return;
-    el.focus();
-    const end = el.value.length;
-    el.setSelectionRange(end, end);
-  }, []);
 
   return (
     <section
@@ -181,7 +388,7 @@ export const IntakeView = memo(function IntakeView({
               <span className="block text-ink-3">before you reply.</span>
             </h1>
             <p className="mt-5 text-[16px] leading-[24px] text-ink-2 max-w-[440px]">
-              Paste one client message. BriefReady separates stated facts from vague wording and lists what was never decided.
+              Paste one client message or drop a file. BriefReady separates stated facts from vague wording and lists what was never decided.
             </p>
           </div>
 
@@ -223,7 +430,7 @@ export const IntakeView = memo(function IntakeView({
           </div>
         </div>
 
-        {/* Right 7 columns: Ruled Paper input tile + 3 sample rows */}
+        {/* Right 7 columns: Single unified upload + Ruled Paper input tile + Quick check card */}
         <div className="lg:col-span-7 space-y-6">
           <div
             onDragEnter={handlePaperDragEnter}
@@ -231,9 +438,21 @@ export const IntakeView = memo(function IntakeView({
             onDragLeave={handlePaperDragLeave}
             onDrop={handlePaperDrop}
             className={`hero-enter hero-enter-input card-surface rounded-[24px] p-6 sm:p-8 flex flex-col transition-colors duration-150 ${
-              paperDragOver ? 'border-dashed border-line-strong' : ''
+              paperDragOver ? 'border-dashed border-line-strong bg-surface-raised' : ''
             }`}
           >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={UNIFIED_UPLOAD_ACCEPT}
+              className="sr-only"
+              aria-label="Upload PDF, DOCX, TXT, MD, JPG, or PNG file"
+              onChange={(e) => {
+                const chosen = e.target.files?.[0];
+                if (chosen) void runFile(chosen);
+              }}
+            />
+
             <div className="flex flex-wrap items-baseline justify-between gap-3 mb-4">
               <label
                 htmlFor="client-request-input"
@@ -270,12 +489,106 @@ export const IntakeView = memo(function IntakeView({
               value={text}
               onChange={(e) => onTextChange(e.target.value)}
               onKeyDown={handleKeyDown}
-              disabled={isLoading}
-              placeholder="Paste the client's email or chat message here, or drop a file..."
+              disabled={isLoading || uploading}
+              placeholder="Paste the client's email or message here, or drop a PDF, DOCX, TXT, MD, JPG, or PNG..."
               className="paper-ruled w-full min-h-[220px] resize-none rounded-[12px] border border-line bg-surface-raised px-4 py-3 text-[16px] leading-[28px] text-ink placeholder:text-ink-3 transition-colors duration-200 focus:border-line-strong disabled:opacity-60"
             />
 
-            {error && (
+            {uploading && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="mt-4 rounded-[14px] border border-line bg-surface-raised px-4 py-3.5 flex flex-wrap items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3">
+                  <Loader2 size={18} className="animate-spin text-ink shrink-0" aria-hidden="true" />
+                  <span className="text-[14px] leading-[20px] font-medium text-ink">
+                    {uploadStatus || 'Reading file...'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCancelUpload}
+                  className="min-h-[34px] px-3.5 rounded-full border border-line-strong bg-surface text-ink text-[13px] font-medium cursor-pointer hover:bg-surface-sunk"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+
+            {uploadError && !uploading && (
+              <div
+                role="alert"
+                className="mt-4 rounded-[16px] border border-conflict-border bg-conflict-bg px-4 py-3.5 flex flex-wrap items-center justify-between gap-3"
+              >
+                <p className="text-[14px] leading-[21px] text-conflict">
+                  {uploadError.message}
+                </p>
+                {uploadError.canRetry && (lastFileRef.current || lastAudioRef.current) && (
+                  <button
+                    type="button"
+                    onClick={handleRetryUpload}
+                    className="min-h-[36px] px-4 rounded-full border border-conflict-border bg-surface text-ink text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer hover:bg-surface-sunk"
+                  >
+                    <RefreshCw size={14} aria-hidden="true" />
+                    <span>Retry</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {ocrState && !uploading && (
+              <Suspense
+                fallback={
+                  <div className="mt-4 h-24 rounded-[18px] bg-surface-raised border border-line animate-skeleton" />
+                }
+              >
+                <OcrQuickCheckCard
+                  file={ocrState.file}
+                  pages={ocrState.pages}
+                  isSubmitting={isLoading}
+                  defaultShowAll={ocrState.editAllMode}
+                  error={error}
+                  onUpdateLine={onOcrUpdateLine}
+                  onUndoLine={onOcrUndoLine}
+                  onUndoAll={onOcrUndoAll}
+                  onRemove={() => {
+                    lastFileRef.current = null;
+                    setUploadError(null);
+                    onOcrRemove();
+                  }}
+                  onGetResults={onOcrGetResults}
+                />
+              </Suspense>
+            )}
+
+            {meetingState && !uploading && (
+              <Suspense
+                fallback={
+                  <div className="mt-4 h-24 rounded-[18px] bg-surface-raised border border-line animate-skeleton" />
+                }
+              >
+                <MeetingQuickCheckCard
+                  file={meetingState.file}
+                  segments={meetingState.segments}
+                  isSubmitting={isLoading}
+                  defaultShowAll={meetingState.editAllMode}
+                  error={error}
+                  onUpdateSegment={onMeetingUpdateSegment}
+                  onUndoSegment={onMeetingUndoSegment}
+                  onRenameSpeaker={onMeetingRenameSpeaker}
+                  onUndoAll={onMeetingUndoAll}
+                  onDeleteRecording={() => {
+                    lastAudioRef.current = null;
+                    setUploadError(null);
+                    onMeetingDelete();
+                  }}
+                  onGetResults={onMeetingGetResults}
+                />
+              </Suspense>
+            )}
+
+            {error && !ocrState && !meetingState && (
               <div
                 role="alert"
                 className="mt-4 rounded-[16px] border border-line-strong bg-surface-sunk px-4 py-3.5 flex flex-wrap items-center justify-between gap-3"
@@ -300,42 +613,84 @@ export const IntakeView = memo(function IntakeView({
                 <button
                   type="button"
                   onClick={() => onSubmit()}
-                  disabled={isLoading || isOverLimit}
+                  disabled={isLoading || uploading || isOverLimit}
                   className="min-h-[44px] px-6 rounded-full bg-primary-fill text-primary-text text-[14px] font-medium whitespace-nowrap cursor-pointer transition-opacity duration-200 hover:opacity-90 disabled:opacity-50 disabled:cursor-default"
                 >
                   {isLoading ? 'Reading...' : 'Review request'}
                 </button>
                 <button
-                  ref={uploadButtonRef}
                   type="button"
-                  onMouseEnter={() => void loadUploadModal()}
-                  onFocus={() => void loadUploadModal()}
-                  onClick={handleOpenUpload}
-                  disabled={isLoading}
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isLoading || uploading}
                   className="min-h-[44px] px-5 rounded-full border border-line bg-transparent text-ink-2 text-[14px] font-medium inline-flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors duration-200 hover:text-ink hover:border-line-strong hover:bg-surface-raised disabled:opacity-50"
                 >
                   <UploadIcon size={16} />
                   Upload file
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setRecorderOpen(true)}
+                  disabled={isLoading || uploading}
+                  className="min-h-[44px] px-5 rounded-full border border-line bg-transparent text-ink-2 text-[14px] font-medium inline-flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors duration-200 hover:text-ink hover:border-line-strong hover:bg-surface-raised disabled:opacity-50"
+                >
+                  <Mic size={16} aria-hidden="true" />
+                  Record meeting
+                </button>
               </div>
               <span className="text-[13px] leading-[20px] text-ink-3">
-                Ctrl or Cmd + Enter
+                PDF, DOCX, TXT, MD, JPG, PNG, MP3, WAV, M4A, WEBM, MP4
               </span>
             </div>
           </div>
 
-          {/* Three sample rows */}
+          {recorderOpen && (
+            <Suspense fallback={null}>
+              <MeetingRecorderModal
+                open={recorderOpen}
+                onClose={() => setRecorderOpen(false)}
+                onAudioReady={(payload) => void runAudio(payload)}
+                onTrySampleMeeting={() => {
+                  setRecorderOpen(false);
+                  lastAudioRef.current = null;
+                  setUploadError(null);
+                  onTrySampleMeeting();
+                }}
+              />
+            </Suspense>
+          )}
+
+          {/* Three sample rows + quiet sample scan & meeting links */}
           <div className="hero-enter hero-enter-samples">
-            <h2 className="text-[14px] leading-[20px] font-medium text-ink-2 mb-3">
-              Or start from a sample
-            </h2>
+            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+              <h2 className="text-[14px] leading-[20px] font-medium text-ink-2">
+                Or start from a sample
+              </h2>
+              <div className="flex items-center gap-4">
+                <button
+                  type="button"
+                  disabled={isLoading || uploading}
+                  onClick={onTrySampleMeeting}
+                  className="text-[13px] leading-[20px] font-medium text-ink-2 underline underline-offset-4 hover:text-ink cursor-pointer disabled:opacity-50"
+                >
+                  Try sample meeting
+                </button>
+                <button
+                  type="button"
+                  disabled={isLoading || uploading}
+                  onClick={onTrySampleScan}
+                  className="text-[13px] leading-[20px] font-medium text-ink-2 underline underline-offset-4 hover:text-ink cursor-pointer disabled:opacity-50"
+                >
+                  Try sample scan
+                </button>
+              </div>
+            </div>
             <div className="card-surface rounded-[20px] overflow-hidden divide-y divide-line">
               {SAMPLE_REQUESTS.map((sample) => (
                 <button
                   key={sample.id}
                   type="button"
                   onClick={() => handleSampleClick(sample.text)}
-                  disabled={isLoading}
+                  disabled={isLoading || uploading}
                   className="group w-full min-h-[56px] px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 text-left hover:bg-surface-raised transition-colors duration-150 cursor-pointer"
                 >
                   <span className="min-w-0 flex-1 text-[14px] leading-[21px] text-ink truncate">
@@ -367,21 +722,6 @@ export const IntakeView = memo(function IntakeView({
           </div>
         </div>
       </div>
-
-      {uploadMounted && (
-        <Suspense fallback={null}>
-          <UploadModal
-            open={uploadOpen}
-            hasExistingText={text.trim().length > 0}
-            incomingBatch={incomingBatch}
-            openerRef={uploadButtonRef}
-            onClose={handleCloseUpload}
-            onUseText={handleUseText}
-            onAfterUseText={handleAfterUseText}
-          />
-        </Suspense>
-      )}
     </section>
   );
 });
-

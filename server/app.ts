@@ -16,14 +16,27 @@ import {
 } from '../src/lib/schemas.ts';
 import {
   DelimiterCollisionError,
+  OcrPipelineError,
+  TranscribePipelineError,
   checkGeminiHealth,
   getFileModelName,
   getReviewModelName,
   runFollowupPipeline,
+  runOcrPipeline,
   runReviewPipeline,
   runScopeCheckPipeline,
+  runTranscribePipeline,
   warnIfGeminiKeyMissing,
 } from './gemini.ts';
+import {
+  OcrRequestBodySchema,
+  validateOcrFileBytes,
+} from '../src/lib/ocrValidation.ts';
+import {
+  MeetingTranscribeBodySchema,
+  isWavBufferSilent,
+  validateMeetingAudioBytes,
+} from '../src/lib/meetingValidation.ts';
 import {
   acquireReviewLimit,
   checkFeedbackRateLimit,
@@ -47,6 +60,7 @@ const PRODUCTION_CSP = [
   "style-src-attr 'unsafe-inline'",
   "font-src 'self' https://fonts.gstatic.com",
   "img-src 'self' data:",
+  "media-src 'self' blob: data:",
   ["connect-src 'self'", ...TELEMETRY_CONNECT_ORIGINS].join(' '),
   "worker-src 'self' blob:",
   "object-src 'none'",
@@ -187,7 +201,7 @@ if (IS_PRODUCTION) {
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader(
       'Permissions-Policy',
-      'camera=(), microphone=(), geolocation=(), payment=(), usb=()'
+      'camera=(), microphone=(self), geolocation=(), payment=(), usb=()'
     );
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
     next();
@@ -233,7 +247,7 @@ app.use('/api', (req: ApiRequest, res: Response, next: NextFunction) => {
 });
 
 // Enforce JSON Content-Type strictly on mutating POST routes before body parsing.
-for (const apiPath of ['/api/review', '/api/followup', '/api/scope-check', '/api/feedback'] as const) {
+for (const apiPath of ['/api/review', '/api/followup', '/api/scope-check', '/api/feedback', '/api/ocr', '/api/transcribe'] as const) {
   app.use(apiPath, (req: ApiRequest, res: Response, next: NextFunction) => {
     if (req.method === 'POST') {
       const contentType = req.headers['content-type'] ?? '';
@@ -260,6 +274,12 @@ for (const apiPath of ['/api/review', '/api/followup', '/api/scope-check', '/api
     next();
   });
 }
+
+// Allow up to 28 MB strictly on /api/transcribe (20 MB audio encoded as base64 is ~26.7 MB).
+app.use('/api/transcribe', express.json({ limit: '28mb', strict: true }));
+
+// Allow up to 15 MB strictly on /api/ocr (10 MB binary file encoded as base64 is ~13.4 MB).
+app.use('/api/ocr', express.json({ limit: '15mb', strict: true }));
 
 // Allow up to 128 KB strictly on /api/followup (original + up to 6 replies + new reply + 60 compact items).
 app.use('/api/followup', express.json({ limit: '128kb', strict: true }));
@@ -293,9 +313,15 @@ app.use(
         ipHash,
         errorClass: 'PayloadTooLargeError',
       });
+      const isOcrRoute = req.originalUrl.startsWith('/api/ocr');
+      const isTranscribeRoute = req.originalUrl.startsWith('/api/transcribe');
       res.status(413).json({
-        error: `Request body is too large. Shorten the request to ${MAX_REQUEST_CHARS.toLocaleString('en-US')} characters or fewer.`,
-        code: 'BODY_TOO_LARGE',
+        error: isTranscribeRoute
+          ? 'This file is larger than 20 MB. Please upload a shorter or compressed recording.'
+          : isOcrRoute
+            ? 'This file is larger than 10 MB. Please upload a smaller PDF, JPG, or PNG.'
+            : `Request body is too large. Shorten the request to ${MAX_REQUEST_CHARS.toLocaleString('en-US')} characters or fewer.`,
+        code: isOcrRoute || isTranscribeRoute ? 'TOO_LARGE' : 'BODY_TOO_LARGE',
         requestId,
       });
       return;
@@ -1073,6 +1099,338 @@ app.post('/api/feedback', async (req: ApiRequest, res: Response) => {
     ipHash,
   });
   res.json({ ok: true, id: requestId, delivery });
+});
+
+app.post('/api/ocr', async (req: ApiRequest, res: Response) => {
+  const requestId = req.requestId ?? crypto.randomUUID();
+  const startMs = req.startTimeMs ?? Date.now();
+  const ip = getClientIp(req);
+  const ipHash = hashClientIp(ip);
+
+  const parsed = OcrRequestBodySchema.safeParse(req.body);
+  if (!parsed.success) {
+    logApiEvent({
+      requestId,
+      route: '/api/ocr',
+      status: 400,
+      durationMs: Date.now() - startMs,
+      inputLength: 0,
+      ipHash,
+      errorClass: 'SchemaValidationError',
+    });
+    res.status(400).json({
+      error: 'Please upload a valid PDF, JPG, or PNG file under 10 MB.',
+      code: 'INVALID_BODY',
+      requestId,
+    });
+    return;
+  }
+
+  const fileName = sanitizePlainText(parsed.data.fileName).trim().slice(0, 160) || 'document';
+  const rawBase64 = parsed.data.dataBase64.trim();
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(rawBase64) || rawBase64.length % 4 !== 0) {
+    res.status(400).json({
+      error: 'The uploaded file data could not be read. Please select the file again.',
+      code: 'INVALID_BASE64',
+      requestId,
+    });
+    return;
+  }
+
+  const nodeBuffer = Buffer.from(rawBase64, 'base64');
+  const bytes = new Uint8Array(nodeBuffer.buffer, nodeBuffer.byteOffset, nodeBuffer.byteLength);
+  const validation = validateOcrFileBytes(bytes, fileName);
+
+  if (!validation.ok || !validation.mimeType) {
+    const status =
+      validation.errorCode === 'TOO_LARGE'
+        ? 413
+        : validation.errorCode === 'UNSUPPORTED_TYPE'
+          ? 415
+          : validation.errorCode === 'PASSWORD_PROTECTED'
+            ? 422
+            : 400;
+    logApiEvent({
+      requestId,
+      route: '/api/ocr',
+      status,
+      durationMs: Date.now() - startMs,
+      inputLength: bytes.byteLength,
+      ipHash,
+      errorClass: validation.errorCode ?? 'InvalidFileError',
+    });
+    res.status(status).json({
+      error: validation.message ?? 'Unsupported or damaged file.',
+      code: validation.errorCode ?? 'INVALID_FILE',
+      requestId,
+    });
+    return;
+  }
+
+  // Scale rate-limit weight by file size (2 units minimum, up to 5 for a 10 MB upload).
+  const rateUnits = Math.max(2, Math.ceil(bytes.byteLength / (2 * 1024 * 1024)));
+  const { decision, release } = acquireReviewLimit(ip, rateUnits);
+  if (!decision.allowed) {
+    res.setHeader('Retry-After', String(decision.retryAfterSeconds));
+    const isDaily = decision.code === 'DAILY_LIMIT';
+    logApiEvent({
+      requestId,
+      route: '/api/ocr',
+      status: 429,
+      durationMs: Date.now() - startMs,
+      inputLength: bytes.byteLength,
+      ipHash,
+      errorClass: isDaily ? 'DailyCapError' : 'RateLimitError',
+    });
+    res.status(429).json({
+      error: isDaily
+        ? 'The OCR service has reached its daily limit. Please try again later.'
+        : `Too many scans right now. Please try again in ${decision.retryAfterSeconds} seconds.`,
+      code: decision.code,
+      retryAfterSeconds: decision.retryAfterSeconds,
+      requestId,
+    });
+    return;
+  }
+
+  try {
+    const { pages, modelUsed } = await runOcrPipeline({
+      base64Data: rawBase64,
+      mimeType: validation.mimeType,
+      fileName,
+    });
+    logApiEvent({
+      requestId,
+      route: '/api/ocr',
+      status: 200,
+      durationMs: Date.now() - startMs,
+      inputLength: bytes.byteLength,
+      ipHash,
+    });
+    res.json({
+      pages,
+      modelUsed,
+      fileName,
+      mimeType: validation.mimeType,
+      byteLength: bytes.byteLength,
+    });
+  } catch (err) {
+    if (err instanceof OcrPipelineError) {
+      logApiEvent({
+        requestId,
+        route: '/api/ocr',
+        status: err.status,
+        durationMs: Date.now() - startMs,
+        inputLength: bytes.byteLength,
+        ipHash,
+        errorClass: err.code,
+      });
+      res.status(err.status).json({
+        error: err.message,
+        code: err.code,
+        requestId,
+      });
+      return;
+    }
+
+    const errorClass = err instanceof Error ? err.name : 'UnknownError';
+    logApiEvent({
+      requestId,
+      route: '/api/ocr',
+      status: 500,
+      durationMs: Date.now() - startMs,
+      inputLength: bytes.byteLength,
+      ipHash,
+      errorClass,
+    });
+    reportServerError({ requestId, route: '/api/ocr', errorClass, status: 500 });
+    if (!res.headersSent) {
+      res.status(500).json({
+        error: 'Could not extract text from this file right now. Please try again.',
+        code: 'SERVER_ERROR',
+        requestId,
+      });
+    }
+  } finally {
+    release();
+  }
+});
+
+app.post('/api/transcribe', async (req: ApiRequest, res: Response) => {
+  const requestId = req.requestId ?? crypto.randomUUID();
+  const startMs = req.startTimeMs ?? Date.now();
+  const ip = getClientIp(req);
+  const ipHash = hashClientIp(ip);
+
+  const parsed = MeetingTranscribeBodySchema.safeParse(req.body);
+  if (!parsed.success) {
+    const missingConsent =
+      req.body && typeof req.body === 'object' && (req.body as { consentConfirmed?: unknown }).consentConfirmed !== true;
+    logApiEvent({
+      requestId,
+      route: '/api/transcribe',
+      status: 400,
+      durationMs: Date.now() - startMs,
+      inputLength: 0,
+      ipHash,
+      errorClass: missingConsent ? 'ConsentRequiredError' : 'SchemaValidationError',
+    });
+    res.status(400).json({
+      error: missingConsent
+        ? 'Confirm that all participants agreed to be recorded before transcribing.'
+        : 'Please upload a valid MP3, WAV, M4A, WEBM, or MP4 audio file under 20 MB.',
+      code: missingConsent ? 'CONSENT_REQUIRED' : 'INVALID_BODY',
+      requestId,
+    });
+    return;
+  }
+
+  const fileName = sanitizePlainText(parsed.data.fileName).trim().slice(0, 160) || 'meeting-audio';
+  const rawBase64 = parsed.data.dataBase64.trim();
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(rawBase64) || rawBase64.length % 4 !== 0) {
+    res.status(400).json({
+      error: 'The audio data could not be read. Please record or select the file again.',
+      code: 'INVALID_BASE64',
+      requestId,
+    });
+    return;
+  }
+
+  const nodeBuffer = Buffer.from(rawBase64, 'base64');
+  const bytes = new Uint8Array(nodeBuffer.buffer, nodeBuffer.byteOffset, nodeBuffer.byteLength);
+  const validation = validateMeetingAudioBytes(bytes, fileName);
+
+  if (!validation.ok || !validation.mimeType) {
+    const status =
+      validation.errorCode === 'TOO_LARGE'
+        ? 413
+        : validation.errorCode === 'UNSUPPORTED_TYPE'
+          ? 415
+          : 400;
+    logApiEvent({
+      requestId,
+      route: '/api/transcribe',
+      status,
+      durationMs: Date.now() - startMs,
+      inputLength: bytes.byteLength,
+      ipHash,
+      errorClass: validation.errorCode ?? 'InvalidAudioError',
+    });
+    res.status(status).json({
+      error: validation.message ?? 'Unsupported or damaged audio file.',
+      code: validation.errorCode ?? 'INVALID_FILE',
+      requestId,
+    });
+    return;
+  }
+
+  if (validation.mimeType === 'audio/wav' && isWavBufferSilent(bytes)) {
+    logApiEvent({
+      requestId,
+      route: '/api/transcribe',
+      status: 400,
+      durationMs: Date.now() - startMs,
+      inputLength: bytes.byteLength,
+      ipHash,
+      errorClass: 'SILENT_OR_UNREADABLE',
+    });
+    res.status(400).json({
+      error: 'This recording appears silent or contains no audible speech. Check your microphone and try again.',
+      code: 'SILENT_OR_UNREADABLE',
+      requestId,
+    });
+    return;
+  }
+
+  // Scale rate-limit weight by file size (2 minimum, up to 8 for a 20 MB upload).
+  const rateUnits = Math.max(2, Math.ceil(bytes.byteLength / (2.5 * 1024 * 1024)));
+  const { decision, release } = acquireReviewLimit(ip, rateUnits);
+  if (!decision.allowed) {
+    res.setHeader('Retry-After', String(decision.retryAfterSeconds));
+    const isDaily = decision.code === 'DAILY_LIMIT';
+    logApiEvent({
+      requestId,
+      route: '/api/transcribe',
+      status: 429,
+      durationMs: Date.now() - startMs,
+      inputLength: bytes.byteLength,
+      ipHash,
+      errorClass: isDaily ? 'DailyCapError' : 'RateLimitError',
+    });
+    res.status(429).json({
+      error: isDaily
+        ? 'The transcription service has reached its daily limit. Please try again later.'
+        : `Too many transcriptions right now. Please try again in ${decision.retryAfterSeconds} seconds.`,
+      code: decision.code,
+      retryAfterSeconds: decision.retryAfterSeconds,
+      requestId,
+    });
+    return;
+  }
+
+  try {
+    const { segments, modelUsed, usedFilesApi } = await runTranscribePipeline({
+      buffer: nodeBuffer,
+      base64Data: rawBase64,
+      mimeType: validation.mimeType,
+      fileName,
+      durationSec: parsed.data.durationSec,
+    });
+    logApiEvent({
+      requestId,
+      route: '/api/transcribe',
+      status: 200,
+      durationMs: Date.now() - startMs,
+      inputLength: bytes.byteLength,
+      ipHash,
+    });
+    res.json({
+      segments,
+      modelUsed,
+      usedFilesApi,
+      fileName,
+      mimeType: validation.mimeType,
+      byteLength: bytes.byteLength,
+    });
+  } catch (err) {
+    if (err instanceof TranscribePipelineError) {
+      logApiEvent({
+        requestId,
+        route: '/api/transcribe',
+        status: err.status,
+        durationMs: Date.now() - startMs,
+        inputLength: bytes.byteLength,
+        ipHash,
+        errorClass: err.code,
+      });
+      res.status(err.status).json({
+        error: err.message,
+        code: err.code,
+        requestId,
+      });
+      return;
+    }
+    const errorClass = err instanceof Error ? err.name : 'UnknownError';
+    logApiEvent({
+      requestId,
+      route: '/api/transcribe',
+      status: 500,
+      durationMs: Date.now() - startMs,
+      inputLength: bytes.byteLength,
+      ipHash,
+      errorClass,
+    });
+    reportServerError({ requestId, route: '/api/transcribe', errorClass, status: 500 });
+    if (!res.headersSent) {
+      res.status(500).json({
+        error: 'Could not transcribe this recording right now. Please try again.',
+        code: 'SERVER_ERROR',
+        requestId,
+      });
+    }
+  } finally {
+    release();
+  }
 });
 
 // Return JSON 404 for any unknown /api route (unused upload/QA routes removed).

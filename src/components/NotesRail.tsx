@@ -20,6 +20,10 @@ import {
   shouldStyleEvidenceAsQuote,
   summarizeEvidenceLabels,
 } from '../lib/evidenceVerify.ts';
+import { findSourceLineForQuote } from '../lib/ocrValidation.ts';
+import { findSegmentForQuote, formatTimestamp } from '../lib/meetingValidation.ts';
+import type { OcrPage, OcrSourceLocation } from '../types/ocr.ts';
+import type { MeetingSegment, MeetingSourceLocation } from '../types/meeting.ts';
 import type { BriefFieldKey, BriefOverrides, ChecklistItem } from '../lib/briefBuilder.ts';
 import {
   isQuestionResolved,
@@ -122,11 +126,19 @@ interface NotesRailProps {
   onRemovePendingScopeItem?: (label: string) => void;
   onToggleLeftOutScopeCheck?: (itemId: string) => void;
   draftSaved: boolean;
+  ocrSource?: { fileName: string; pages: OcrPage[] } | null;
+  onViewOcrSource?: (location: OcrSourceLocation) => void;
+  meetingSource?: { fileName: string; segments: MeetingSegment[] } | null;
+  onViewMeetingSource?: (location: MeetingSourceLocation) => void;
 }
 
 interface NoteRowProps {
   item: ReviewItem;
   sources?: ReviewSource[];
+  ocrSource?: { fileName: string; pages: OcrPage[] } | null;
+  onViewOcrSource?: (location: OcrSourceLocation) => void;
+  meetingSource?: { fileName: string; segments: MeetingSegment[] } | null;
+  onViewMeetingSource?: (location: MeetingSourceLocation) => void;
   isSelected: boolean;
   isHovered: boolean;
   isEditing: boolean;
@@ -148,6 +160,10 @@ interface NoteRowProps {
 const NoteRow = memo(function NoteRow({
   item,
   sources,
+  ocrSource,
+  onViewOcrSource,
+  meetingSource,
+  onViewMeetingSource,
   isSelected,
   isHovered,
   isEditing,
@@ -323,6 +339,29 @@ const NoteRow = memo(function NoteRow({
                   typeof span.start === 'number' &&
                   typeof span.end === 'number';
                 const quoteThisSpan = allowQuoteStyling && span.found === true;
+                const ocrHit =
+                  ocrSource && span.found === true
+                    ? findSourceLineForQuote(ocrSource.pages, span.exactText)
+                    : null;
+                const ocrLocation: OcrSourceLocation | null =
+                  ocrSource && ocrHit
+                    ? { fileName: ocrSource.fileName, ...ocrHit }
+                    : null;
+                const meetingHit =
+                  meetingSource && span.found === true
+                    ? findSegmentForQuote(meetingSource.segments, span.exactText)
+                    : null;
+                const meetingLocation: MeetingSourceLocation | null =
+                  meetingSource && meetingHit
+                    ? {
+                        fileName: meetingSource.fileName,
+                        segmentId: meetingHit.id,
+                        speaker: meetingHit.speaker,
+                        start: meetingHit.start,
+                        end: meetingHit.end,
+                        text: meetingHit.text,
+                      }
+                    : null;
                 return (
                   <div
                     key={`${item.id}-ev-${span.sourceId}-${idx}`}
@@ -340,18 +379,41 @@ const NoteRow = memo(function NoteRow({
                       )}
                     </p>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] leading-[16px] text-ink-3">
-                      <span>Source: {spanSourceName}</span>
+                      <span className="tabular-nums">
+                        Source: {meetingLocation
+                          ? `${meetingLocation.speaker} · ${formatTimestamp(meetingLocation.start)}`
+                          : ocrLocation
+                            ? `${ocrLocation.fileName} · Page ${ocrLocation.page}, Line ${ocrLocation.lineNumber}`
+                            : spanSourceName}
+                      </span>
                       {span.found === false && (
                         <span className="text-conflict font-medium">
                           Not found in source
                         </span>
                       )}
-                      {canJumpSpan && onJumpToEvidence && (
+                      {meetingLocation && onViewMeetingSource && (
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            onJumpToEvidence(span.sourceId, span.start!, span.end!);
+                            onViewMeetingSource(meetingLocation);
+                          }}
+                          className="text-ink-2 underline underline-offset-4 hover:text-ink cursor-pointer tabular-nums"
+                        >
+                          Play {formatTimestamp(meetingLocation.start)}
+                        </button>
+                      )}
+                      {canJumpSpan && !meetingLocation && (onJumpToEvidence || (ocrLocation && onViewOcrSource)) && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (onJumpToEvidence) {
+                              onJumpToEvidence(span.sourceId, span.start!, span.end!);
+                            }
+                            if (ocrLocation && onViewOcrSource) {
+                              onViewOcrSource(ocrLocation);
+                            }
                           }}
                           className="text-ink-2 underline underline-offset-4 hover:text-ink cursor-pointer"
                         >
@@ -566,6 +628,10 @@ export const NotesRail = memo(function NotesRail({
   onRemovePendingScopeItem,
   onToggleLeftOutScopeCheck,
   draftSaved,
+  ocrSource,
+  onViewOcrSource,
+  meetingSource,
+  onViewMeetingSource,
 }: NotesRailProps) {
   const [menuItemId, setMenuItemId] = useState<string | null>(null);
   const [historyItemId, setHistoryItemId] = useState<string | null>(null);
@@ -977,6 +1043,8 @@ export const NotesRail = memo(function NotesRail({
                       badgeLabel={`C${idx + 1}`}
                       question={askQuestions.find((q) => q.id === conflict.questionId)}
                       sources={sources}
+                      meetingSource={meetingSource}
+                      onViewMeetingSource={onViewMeetingSource}
                       isActive={activeConflictId === conflict.id}
                       onFocusConflict={(id) => onFocusConflict?.(id)}
                       onJumpToSide={(sourceId, start, end) =>
@@ -1030,6 +1098,10 @@ export const NotesRail = memo(function NotesRail({
                         key={item.id}
                         item={item}
                         sources={sources}
+                        ocrSource={ocrSource}
+                        onViewOcrSource={onViewOcrSource}
+                        meetingSource={meetingSource}
+                        onViewMeetingSource={onViewMeetingSource}
                         isSelected={activeItemId === item.id}
                         isHovered={hoveredItemId === item.id}
                         isEditing={editingItemId === item.id}

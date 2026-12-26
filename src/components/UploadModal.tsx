@@ -49,6 +49,7 @@ interface UploadModalProps {
   onClose: () => void;
   onUseText: (text: string, fileName: string) => void;
   onAfterUseText?: () => void;
+  onOpenScan?: () => void;
 }
 
 const FOCUSABLE_SELECTOR =
@@ -62,6 +63,7 @@ export function UploadModal({
   onClose,
   onUseText,
   onAfterUseText,
+  onOpenScan,
 }: UploadModalProps) {
   const [modalState, setModalState] = useState<ModalState>('closed');
   const [phase, setPhase] = useState<ModalPhase>('idle');
@@ -71,6 +73,7 @@ export function UploadModal({
   const [fileSize, setFileSize] = useState(0);
   const [result, setResult] = useState<FileExtractResult | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [multipleNotice, setMultipleNotice] = useState(false);
   const [dragOver, setDragOver] = useState(false);
 
@@ -109,6 +112,7 @@ export function UploadModal({
     setFileSize(0);
     setResult(null);
     setErrorMessage('');
+    setErrorCode(null);
     setMultipleNotice(false);
     setDragOver(false);
     dragDepthRef.current = 0;
@@ -125,6 +129,7 @@ export function UploadModal({
       setFileSize(file.size);
       setResult(null);
       setErrorMessage('');
+      setErrorCode(null);
       setMultipleNotice(multipleDropped);
       setPct(0);
       setLiveStatus('Reading');
@@ -163,6 +168,7 @@ export function UploadModal({
           err instanceof FileExtractError
             ? err.message
             : FILE_MESSAGES.DAMAGED;
+        setErrorCode(err instanceof FileExtractError ? err.code : 'DAMAGED');
         setErrorMessage(message);
         setLiveStatus(message);
         setPhase('error');
@@ -569,7 +575,23 @@ export function UploadModal({
             )}
 
             {phase === 'error' && (
-              <p className="up-error-text">{errorMessage}</p>
+              <div className="space-y-2">
+                <p className="up-error-text">{errorMessage}</p>
+                {errorCode === 'NO_TEXT' && onOpenScan && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      abortActiveRead();
+                      skipRestoreFocusRef.current = true;
+                      onClose();
+                      onOpenScan();
+                    }}
+                    className="min-h-[34px] px-3.5 rounded-full border border-line-strong bg-surface text-ink text-[12px] font-medium cursor-pointer hover:bg-surface-sunk"
+                  >
+                    Open OCR scanner
+                  </button>
+                )}
+              </div>
             )}
 
             {multipleNotice && (

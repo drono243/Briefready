@@ -12,7 +12,7 @@ export const WATCHDOG_MS = 15_000;
 export const FILE_MESSAGES = {
   TOO_LARGE: 'That file is over 5 MB',
   UNSUPPORTED: 'We can read PDF, DOCX, TXT and MD files',
-  NO_TEXT: 'No selectable text found. Scanned pages and photos are not supported yet',
+  NO_TEXT: 'No selectable text found. Use the OCR scanner to read scanned pages and photos.',
   PASSWORD: 'This PDF is password protected',
   DAMAGED: 'This file looks damaged',
   TOO_MANY_PAGES: 'This PDF has more than 30 pages',

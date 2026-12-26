@@ -46,6 +46,55 @@ import {
 } from './lib/apiError.ts';
 import { verifyRequirementEvidence } from './lib/evidenceVerify.ts';
 import { getItemSourceId, getReplySources, getReviewSources } from './lib/followup.ts';
+import type { OcrPage, OcrSourceLocation } from './types/ocr.ts';
+import type { MeetingSegment, MeetingSourceLocation } from './types/meeting.ts';
+import type { IntakeMeetingState, IntakeOcrState } from './components/IntakeView.tsx';
+
+function buildConfirmedTextLocal(pages: OcrPage[]): string {
+  const sections: string[] = [];
+  for (const p of pages) {
+    const lineTexts = p.lines
+      .map((l) => l.text.trim())
+      .filter((t) => t.length > 0);
+    if (lineTexts.length > 0) {
+      sections.push(lineTexts.join('\n'));
+    }
+  }
+  return sections.join('\n\n').trim();
+}
+
+function formatMeetingTsLocal(seconds: number): string {
+  const safe = Number.isFinite(seconds) && seconds >= 0 ? Math.floor(seconds) : 0;
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function buildMeetingTranscriptLocal(segments: MeetingSegment[]): string {
+  return segments
+    .filter((s) => s.text.trim().length > 0)
+    .map((s) => `[${formatMeetingTsLocal(s.start)}] ${s.speaker}: ${s.text.trim()}`)
+    .join('\n')
+    .trim();
+}
+
+type OcrStoreModule = typeof import('./lib/ocrStore.ts');
+let ocrStorePromise: Promise<OcrStoreModule> | null = null;
+const loadOcrStore = (): Promise<OcrStoreModule> => {
+  if (!ocrStorePromise) {
+    ocrStorePromise = import('./lib/ocrStore.ts');
+  }
+  return ocrStorePromise;
+};
+
+type MeetingStoreModule = typeof import('./lib/meetingStore.ts');
+let meetingStorePromise: Promise<MeetingStoreModule> | null = null;
+const loadMeetingStore = (): Promise<MeetingStoreModule> => {
+  if (!meetingStorePromise) {
+    meetingStorePromise = import('./lib/meetingStore.ts');
+  }
+  return meetingStorePromise;
+};
 import {
   createNextScopeVersion,
   emptyReviewScope,
@@ -148,6 +197,14 @@ const Contact = lazy(() => import('./pages/Contact.tsx'));
 const Privacy = lazy(() => import('./pages/Privacy.tsx'));
 const Terms = lazy(() => import('./pages/Terms.tsx'));
 const Auth = lazy(() => import('./pages/Auth.tsx'));
+const OcrSourceModal = lazy(() =>
+  import('./components/OcrSourceModal.tsx').then((m) => ({ default: m.OcrSourceModal }))
+);
+const MeetingTranscriptModal = lazy(() =>
+  import('./components/MeetingTranscriptModal.tsx').then((m) => ({
+    default: m.MeetingTranscriptModal,
+  }))
+);
 const NotFound = lazy(() => import('./pages/NotFound.tsx'));
 
 const AUTH_SESSION_STORAGE_KEY = 'briefready_auth_session_v1';
@@ -263,6 +320,24 @@ export default function App() {
     reviewModel: 'gemini-3.5-flash-lite',
     fileModel: 'gemini-helium',
   });
+
+  // Inline OCR Quick check & scan-source modal state (persisted in IndexedDB).
+  const [ocrState, setOcrState] = useState<IntakeOcrState | null>(null);
+  const [ocrHydrated, setOcrHydrated] = useState(false);
+  const [ocrModalOpen, setOcrModalOpen] = useState(false);
+  const [ocrModalPage, setOcrModalPage] = useState(1);
+  const [ocrModalLineId, setOcrModalLineId] = useState<string | null>(null);
+  const ocrStateRef = useRef<IntakeOcrState | null>(null);
+  ocrStateRef.current = ocrState;
+
+  // Inline Meeting-to-Review Quick check & transcript modal state (persisted in IndexedDB).
+  const [meetingState, setMeetingState] = useState<IntakeMeetingState | null>(null);
+  const [meetingHydrated, setMeetingHydrated] = useState(false);
+  const [meetingModalOpen, setMeetingModalOpen] = useState(false);
+  const [meetingModalSegmentId, setMeetingModalSegmentId] = useState<string | null>(null);
+  const [meetingPlayNonce, setMeetingPlayNonce] = useState(0);
+  const meetingStateRef = useRef<IntakeMeetingState | null>(null);
+  meetingStateRef.current = meetingState;
 
   // Multi-project management state
   const [activeProject, setActiveProject] = useState<ProjectRecord | null>(null);
@@ -1055,6 +1130,14 @@ export default function App() {
     setAskQuestions([]);
     setPendingFollowup(null);
     setLastScopeCheck(null);
+    setOcrState(null);
+    setOcrModalOpen(false);
+    setOcrModalLineId(null);
+    void loadOcrStore().then((store) => store.clearOcrState());
+    setMeetingState(null);
+    setMeetingModalOpen(false);
+    setMeetingModalSegmentId(null);
+    void loadMeetingStore().then((store) => store.clearMeetingState());
     setAnnouncement('');
   }, [
     flushPendingIntakeSave,
@@ -1062,6 +1145,382 @@ export default function App() {
     resetTransientWorkspaceState,
     setActiveProjectFlag,
   ]);
+
+  // Restore saved OCR scan & edits from IndexedDB on boot.
+  useEffect(() => {
+    let active = true;
+    void loadOcrStore()
+      .then((store) => store.loadOcrState())
+      .then((saved) => {
+        if (!active) return;
+        if (saved && saved.file && saved.pages.length > 0) {
+          setOcrState({
+            file: saved.file,
+            pages: saved.pages,
+            modelUsed: saved.modelUsed,
+            editAllMode: false,
+          });
+        }
+        setOcrHydrated(true);
+      })
+      .catch(() => {
+        if (active) setOcrHydrated(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Persist OCR scan & edits to IndexedDB whenever they change.
+  useEffect(() => {
+    if (!ocrHydrated || !ocrState) return;
+    void loadOcrStore()
+      .then((store) =>
+        store.saveOcrState({
+          version: 1,
+          step: view === 'workspace' ? 'analyse' : 'review',
+          file: ocrState.file,
+          pages: ocrState.pages,
+          modelUsed: ocrState.modelUsed,
+          confirmedText: buildConfirmedTextLocal(ocrState.pages),
+          confirmedPagesSnapshot: ocrState.pages,
+          review: review ?? null,
+          resultsOutdated: false,
+          updatedAt: Date.now(),
+        })
+      )
+      .catch(() => {});
+  }, [ocrHydrated, ocrState, view, review]);
+
+  const handleOcrReady = useCallback((next: IntakeOcrState) => {
+    setError(null);
+    setMeetingState(null);
+    setMeetingModalOpen(false);
+    setMeetingModalSegmentId(null);
+    void loadMeetingStore().then((store) => store.clearMeetingState());
+    setOcrState(next);
+    setOcrModalPage(next.pages[0]?.page ?? 1);
+    setOcrModalLineId(null);
+  }, []);
+
+  const handleOcrUpdateLine = useCallback(
+    (pageNum: number, lineId: string, nextText: string) => {
+      setOcrState((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          pages: prev.pages.map((p) =>
+            p.page !== pageNum
+              ? p
+              : {
+                  ...p,
+                  lines: p.lines.map((line) => {
+                    if (line.id !== lineId) return line;
+                    const edited = nextText !== line.originalText;
+                    return {
+                      ...line,
+                      text: nextText,
+                      edited,
+                      uncertain: edited ? /\[unclear\]/i.test(nextText) : line.uncertain,
+                    };
+                  }),
+                }
+          ),
+        };
+      });
+    },
+    []
+  );
+
+  const handleOcrUndoLine = useCallback((pageNum: number, lineId: string) => {
+    setOcrState((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        pages: prev.pages.map((p) =>
+          p.page !== pageNum
+            ? p
+            : {
+                ...p,
+                lines: p.lines.map((line) => {
+                  if (line.id !== lineId) return line;
+                  return {
+                    ...line,
+                    text: line.originalText,
+                    edited: false,
+                    uncertain: /\[unclear\]/i.test(line.originalText) || Boolean(line.note),
+                  };
+                }),
+              }
+        ),
+      };
+    });
+  }, []);
+
+  const handleOcrUndoAll = useCallback(() => {
+    setOcrState((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        pages: prev.pages.map((p) => ({
+          ...p,
+          lines: p.lines.map((line) => ({
+            ...line,
+            text: line.originalText,
+            edited: false,
+            uncertain: /\[unclear\]/i.test(line.originalText) || Boolean(line.note),
+          })),
+        })),
+      };
+    });
+  }, []);
+
+  const handleOcrRemove = useCallback(() => {
+    setOcrState(null);
+    setOcrModalOpen(false);
+    setOcrModalLineId(null);
+    setError(null);
+    void loadOcrStore().then((store) => store.clearOcrState());
+  }, []);
+
+  const handleTrySampleScan = useCallback(() => {
+    void import('./lib/ocrValidation.ts').then(({ createSampleOcrDocument }) => {
+      const sample = createSampleOcrDocument();
+      setError(null);
+      setMeetingState(null);
+      setMeetingModalOpen(false);
+      setMeetingModalSegmentId(null);
+      void loadMeetingStore().then((store) => store.clearMeetingState());
+      setOcrState({
+        file: sample.file,
+        pages: sample.pages,
+        modelUsed: 'Sample scan',
+        editAllMode: false,
+      });
+    });
+  }, []);
+
+  const handleOcrGetResults = useCallback(() => {
+    const current = ocrStateRef.current;
+    if (!current || inFlightRef.current) return;
+    const confirmed = buildConfirmedTextLocal(current.pages);
+    if (!confirmed.trim()) {
+      setError({ message: 'There is no readable text to analyse yet.' });
+      return;
+    }
+    setOcrState((prev) => (prev ? { ...prev, editAllMode: false } : prev));
+    void submitReview(confirmed);
+  }, [submitReview]);
+
+  const handleOpenOcrSource = useCallback((location?: OcrSourceLocation) => {
+    if (!ocrStateRef.current) return;
+    if (location) {
+      setOcrModalPage(location.page);
+      setOcrModalLineId(location.lineId);
+    } else {
+      setOcrModalPage(ocrStateRef.current.pages[0]?.page ?? 1);
+      setOcrModalLineId(null);
+    }
+    setOcrModalOpen(true);
+  }, []);
+
+  const handleEditOcrText = useCallback(() => {
+    setOcrModalOpen(false);
+    setOcrState((prev) => (prev ? { ...prev, editAllMode: true } : prev));
+    setView('intake');
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  }, []);
+
+  // Restore saved meeting recording & transcript edits from IndexedDB on boot.
+  useEffect(() => {
+    let active = true;
+    void loadMeetingStore()
+      .then((store) => store.loadMeetingState())
+      .then((saved) => {
+        if (!active) return;
+        if (saved && saved.file && saved.segments.length > 0) {
+          setMeetingState({
+            file: saved.file,
+            segments: saved.segments,
+            modelUsed: saved.modelUsed,
+            editAllMode: false,
+          });
+        }
+        setMeetingHydrated(true);
+      })
+      .catch(() => {
+        if (active) setMeetingHydrated(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Persist meeting audio Blob & transcript edits to IndexedDB whenever they change.
+  useEffect(() => {
+    if (!meetingHydrated || !meetingState) return;
+    void loadMeetingStore()
+      .then((store) =>
+        store.saveMeetingState({
+          version: 1,
+          file: meetingState.file,
+          segments: meetingState.segments,
+          modelUsed: meetingState.modelUsed,
+          consentConfirmed: true,
+          updatedAt: Date.now(),
+        })
+      )
+      .catch(() => {});
+  }, [meetingHydrated, meetingState]);
+
+  const handleMeetingReady = useCallback((next: IntakeMeetingState) => {
+    setError(null);
+    setOcrState(null);
+    setOcrModalOpen(false);
+    setOcrModalLineId(null);
+    void loadOcrStore().then((store) => store.clearOcrState());
+    setMeetingState(next);
+    setMeetingModalSegmentId(next.segments[0]?.id ?? null);
+  }, []);
+
+  const handleMeetingUpdateSegment = useCallback((segmentId: string, nextText: string) => {
+    setMeetingState((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        segments: prev.segments.map((seg) => {
+          if (seg.id !== segmentId) return seg;
+          const edited =
+            nextText !== seg.originalText || seg.speaker !== seg.originalSpeaker;
+          return {
+            ...seg,
+            text: nextText,
+            edited,
+            uncertain:
+              nextText !== seg.originalText
+                ? /\[unclear\]/i.test(nextText)
+                : seg.uncertain,
+          };
+        }),
+      };
+    });
+  }, []);
+
+  const handleMeetingUndoSegment = useCallback((segmentId: string) => {
+    setMeetingState((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        segments: prev.segments.map((seg) => {
+          if (seg.id !== segmentId) return seg;
+          return {
+            ...seg,
+            text: seg.originalText,
+            speaker: seg.originalSpeaker,
+            edited: false,
+            uncertain: /\[unclear\]/i.test(seg.originalText) || Boolean(seg.note),
+          };
+        }),
+      };
+    });
+  }, []);
+
+  const handleMeetingRenameSpeaker = useCallback(
+    (originalSpeaker: string, nextName: string) => {
+      const trimmed = nextName.trim();
+      const targetName = trimmed || originalSpeaker;
+      setMeetingState((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          segments: prev.segments.map((seg) => {
+            if (seg.originalSpeaker !== originalSpeaker) return seg;
+            return {
+              ...seg,
+              speaker: targetName,
+              edited: seg.text !== seg.originalText || targetName !== seg.originalSpeaker,
+            };
+          }),
+        };
+      });
+    },
+    []
+  );
+
+  const handleMeetingUndoAll = useCallback(() => {
+    setMeetingState((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        segments: prev.segments.map((seg) => ({
+          ...seg,
+          text: seg.originalText,
+          speaker: seg.originalSpeaker,
+          edited: false,
+          uncertain: /\[unclear\]/i.test(seg.originalText) || Boolean(seg.note),
+        })),
+      };
+    });
+  }, []);
+
+  const handleMeetingDelete = useCallback(() => {
+    setMeetingState(null);
+    setMeetingModalOpen(false);
+    setMeetingModalSegmentId(null);
+    setError(null);
+    void loadMeetingStore().then((store) => store.clearMeetingState());
+  }, []);
+
+  const handleTrySampleMeeting = useCallback(() => {
+    void import('./lib/meetingValidation.ts').then(({ createSampleMeetingData }) => {
+      const sample = createSampleMeetingData();
+      setError(null);
+      setOcrState(null);
+      setOcrModalOpen(false);
+      setOcrModalLineId(null);
+      void loadOcrStore().then((store) => store.clearOcrState());
+      setMeetingState({
+        file: sample.file,
+        segments: sample.segments,
+        modelUsed: 'Sample meeting',
+        editAllMode: false,
+      });
+    });
+  }, []);
+
+  const handleMeetingGetResults = useCallback(() => {
+    const current = meetingStateRef.current;
+    if (!current || inFlightRef.current) return;
+    const transcript = buildMeetingTranscriptLocal(current.segments);
+    if (!transcript.trim()) {
+      setError({ message: 'There is no readable speech to analyse yet.' });
+      return;
+    }
+    setMeetingState((prev) => (prev ? { ...prev, editAllMode: false } : prev));
+    void submitReview(transcript);
+  }, [submitReview]);
+
+  const handleOpenMeetingSource = useCallback((location?: MeetingSourceLocation) => {
+    if (!meetingStateRef.current) return;
+    if (location) {
+      setMeetingModalSegmentId(location.segmentId);
+      setMeetingPlayNonce((n) => n + 1);
+    } else {
+      setMeetingModalSegmentId(meetingStateRef.current.segments[0]?.id ?? null);
+    }
+    setMeetingModalOpen(true);
+  }, []);
+
+  const handleEditMeetingText = useCallback(() => {
+    setMeetingModalOpen(false);
+    setMeetingState((prev) => (prev ? { ...prev, editAllMode: true } : prev));
+    setView('intake');
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  }, []);
 
   const handleSelectMark = useCallback((itemId: string) => {
     setActiveItemId(itemId);
@@ -2872,6 +3331,23 @@ export default function App() {
                   isLoading={false}
                   error={error}
                   onRetry={handleRetrySubmit}
+                  ocrState={ocrState}
+                  onOcrReady={handleOcrReady}
+                  onOcrUpdateLine={handleOcrUpdateLine}
+                  onOcrUndoLine={handleOcrUndoLine}
+                  onOcrUndoAll={handleOcrUndoAll}
+                  onOcrRemove={handleOcrRemove}
+                  onOcrGetResults={handleOcrGetResults}
+                  onTrySampleScan={handleTrySampleScan}
+                  meetingState={meetingState}
+                  onMeetingReady={handleMeetingReady}
+                  onMeetingUpdateSegment={handleMeetingUpdateSegment}
+                  onMeetingUndoSegment={handleMeetingUndoSegment}
+                  onMeetingRenameSpeaker={handleMeetingRenameSpeaker}
+                  onMeetingUndoAll={handleMeetingUndoAll}
+                  onMeetingDelete={handleMeetingDelete}
+                  onMeetingGetResults={handleMeetingGetResults}
+                  onTrySampleMeeting={handleTrySampleMeeting}
                   projectHeaderSlot={projectContextBarNode}
                 />
                 {shouldMountLanding ? (
@@ -2981,6 +3457,27 @@ export default function App() {
                   draftSaved={draftSaved}
                   projectContextBar={projectContextBarNode}
                   readOnlyReview={viewingReadOnlyReview}
+                  ocrSource={
+                    ocrState &&
+                    review &&
+                    review.requestText.trim() ===
+                      buildConfirmedTextLocal(ocrState.pages).trim()
+                      ? { file: ocrState.file, pages: ocrState.pages }
+                      : null
+                  }
+                  onOpenOcrSource={handleOpenOcrSource}
+                  onEditOcrText={handleEditOcrText}
+                  meetingSource={
+                    meetingState &&
+                    review &&
+                    review.requestText.trim() ===
+                      buildMeetingTranscriptLocal(meetingState.segments).trim()
+                      ? { file: meetingState.file, segments: meetingState.segments }
+                      : null
+                  }
+                  onOpenMeetingSource={handleOpenMeetingSource}
+                  onEditMeetingText={handleEditMeetingText}
+                  onDeleteMeeting={handleMeetingDelete}
                   theme={theme}
                   onToggleTheme={handleToggleTheme}
                   onOpenHowItDecides={handleOpenHowItDecides}
@@ -2989,6 +3486,40 @@ export default function App() {
               </Suspense>
             )}
           </main>
+        )}
+
+        {ocrModalOpen && ocrState && (
+          <Suspense fallback={null}>
+            <OcrSourceModal
+              open={ocrModalOpen}
+              file={ocrState.file}
+              pages={ocrState.pages}
+              activePage={ocrModalPage}
+              highlightedLineId={ocrModalLineId}
+              onPageChange={(nextPage) => {
+                setOcrModalPage(nextPage);
+                setOcrModalLineId(null);
+              }}
+              onClose={() => setOcrModalOpen(false)}
+              onEditAndReanalyse={viewingReadOnlyReview ? undefined : handleEditOcrText}
+            />
+          </Suspense>
+        )}
+
+        {meetingModalOpen && meetingState && (
+          <Suspense fallback={null}>
+            <MeetingTranscriptModal
+              open={meetingModalOpen}
+              file={meetingState.file}
+              segments={meetingState.segments}
+              highlightedSegmentId={meetingModalSegmentId}
+              autoPlayNonce={meetingPlayNonce}
+              onSelectSegment={(segId) => setMeetingModalSegmentId(segId)}
+              onClose={() => setMeetingModalOpen(false)}
+              onEditAndReanalyse={viewingReadOnlyReview ? undefined : handleEditMeetingText}
+              onDeleteRecording={handleMeetingDelete}
+            />
+          </Suspense>
         )}
 
         {editProjectModalOpen && activeProject && (

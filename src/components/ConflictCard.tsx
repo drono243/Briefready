@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Play } from 'lucide-react';
 import type { ReviewConflict, ReviewSource } from '../types/review.ts';
+import type { MeetingSegment, MeetingSourceLocation } from '../types/meeting.ts';
+import { findSegmentForQuote, formatTimestamp } from '../lib/meetingValidation.ts';
 import type { AskQuestionState } from '../lib/askBuilder.ts';
 import { getJumpLabel, getSourceLabel } from '../lib/followup.ts';
 import { CheckSmallIcon, MoreIcon } from './ProofMarks.tsx';
@@ -10,6 +13,8 @@ interface ConflictCardProps {
   badgeLabel: string;
   question: AskQuestionState | undefined;
   sources?: ReviewSource[];
+  meetingSource?: { fileName: string; segments: MeetingSegment[] } | null;
+  onViewMeetingSource?: (location: MeetingSourceLocation) => void;
   isActive: boolean;
   onFocusConflict: (conflictId: string | null) => void;
   onJumpToSide: (sourceId: string, start: number, end: number) => void;
@@ -54,6 +59,8 @@ export default function ConflictCard({
   badgeLabel,
   question,
   sources,
+  meetingSource = null,
+  onViewMeetingSource,
   isActive,
   onFocusConflict,
   onJumpToSide,
@@ -62,6 +69,12 @@ export default function ConflictCard({
   onMarkResolved,
   onDismissNotConflict,
 }: ConflictCardProps) {
+  const meetingSegA = meetingSource
+    ? findSegmentForQuote(meetingSource.segments, conflict.a.quote)
+    : null;
+  const meetingSegB = meetingSource
+    ? findSegmentForQuote(meetingSource.segments, conflict.b.quote)
+    : null;
   const [menuOpen, setMenuOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -145,22 +158,46 @@ export default function ConflictCard({
       {/* Stacked conflicting quotes */}
       <div className="space-y-2.5">
         <div className="space-y-1">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="text-[12px] leading-[16px] font-medium text-ink-3">
               Says
               {conflict.a.sourceId !== 'request'
                 ? ` (${getSourceLabel(conflict.a.sourceId, sources)})`
                 : ''}
+              {meetingSegA
+                ? ` · ${meetingSegA.speaker} · ${formatTimestamp(meetingSegA.start)}`
+                : ''}
             </span>
-            <button
-              type="button"
-              onClick={() =>
-                onJumpToSide(conflict.a.sourceId, conflict.a.start, conflict.a.end)
-              }
-              className="text-[12px] leading-[16px] text-ink-2 underline underline-offset-4 hover:text-ink cursor-pointer"
-            >
-              {getJumpLabel(conflict.a.sourceId, sources)}
-            </button>
+            <div className="flex items-center gap-2.5">
+              {meetingSegA && meetingSource && onViewMeetingSource && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onViewMeetingSource({
+                      fileName: meetingSource.fileName,
+                      segmentId: meetingSegA.id,
+                      speaker: meetingSegA.speaker,
+                      start: meetingSegA.start,
+                      end: meetingSegA.end,
+                      text: meetingSegA.text,
+                    })
+                  }
+                  className="inline-flex items-center gap-1 text-[12px] leading-[16px] font-medium text-ink underline underline-offset-4 hover:text-ink-2 cursor-pointer"
+                >
+                  <Play className="w-3 h-3" aria-hidden="true" />
+                  Play {formatTimestamp(meetingSegA.start)}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  onJumpToSide(conflict.a.sourceId, conflict.a.start, conflict.a.end)
+                }
+                className="text-[12px] leading-[16px] text-ink-2 underline underline-offset-4 hover:text-ink cursor-pointer"
+              >
+                {getJumpLabel(conflict.a.sourceId, sources)}
+              </button>
+            </div>
           </div>
           <blockquote className="pl-3 border-l-2 border-ink text-[14px] leading-[21px] text-ink">
             &ldquo;{conflict.a.quote}&rdquo;
@@ -168,22 +205,46 @@ export default function ConflictCard({
         </div>
 
         <div className="space-y-1">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="text-[12px] leading-[16px] font-medium text-ink-3">
               Also says
               {conflict.b.sourceId !== 'request'
                 ? ` (${getSourceLabel(conflict.b.sourceId, sources)})`
                 : ''}
+              {meetingSegB
+                ? ` · ${meetingSegB.speaker} · ${formatTimestamp(meetingSegB.start)}`
+                : ''}
             </span>
-            <button
-              type="button"
-              onClick={() =>
-                onJumpToSide(conflict.b.sourceId, conflict.b.start, conflict.b.end)
-              }
-              className="text-[12px] leading-[16px] text-ink-2 underline underline-offset-4 hover:text-ink cursor-pointer"
-            >
-              {getJumpLabel(conflict.b.sourceId, sources)}
-            </button>
+            <div className="flex items-center gap-2.5">
+              {meetingSegB && meetingSource && onViewMeetingSource && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onViewMeetingSource({
+                      fileName: meetingSource.fileName,
+                      segmentId: meetingSegB.id,
+                      speaker: meetingSegB.speaker,
+                      start: meetingSegB.start,
+                      end: meetingSegB.end,
+                      text: meetingSegB.text,
+                    })
+                  }
+                  className="inline-flex items-center gap-1 text-[12px] leading-[16px] font-medium text-ink underline underline-offset-4 hover:text-ink-2 cursor-pointer"
+                >
+                  <Play className="w-3 h-3" aria-hidden="true" />
+                  Play {formatTimestamp(meetingSegB.start)}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  onJumpToSide(conflict.b.sourceId, conflict.b.start, conflict.b.end)
+                }
+                className="text-[12px] leading-[16px] text-ink-2 underline underline-offset-4 hover:text-ink cursor-pointer"
+              >
+                {getJumpLabel(conflict.b.sourceId, sources)}
+              </button>
+            </div>
           </div>
           <blockquote className="pl-3 border-l-2 border-ink text-[14px] leading-[21px] text-ink">
             &ldquo;{conflict.b.quote}&rdquo;
