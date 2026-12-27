@@ -47,9 +47,9 @@ export function LandingBento() {
       ref={sectionRef}
       id="what-you-get"
       aria-labelledby="bento-section-title"
-      className="w-full max-w-[1280px] mx-auto px-5 sm:px-8 lg:px-12 pt-8 sm:pt-10 lg:pt-10 pb-16 sm:pb-[88px] lg:pb-20 scroll-mt-[96px]"
+      className="w-full max-w-[1280px] mx-auto px-5 sm:px-8 lg:px-12 pt-4 sm:pt-6 lg:pt-6 pb-16 sm:pb-[88px] lg:pb-20 scroll-mt-[96px]"
     >
-      <div className="border-t border-line pt-10 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-baseline">
+      <div className="border-t border-line pt-8 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-baseline">
         <h2
           id="bento-section-title"
           className="lg:col-span-6 type-display text-[32px] leading-[36px] sm:text-[40px] sm:leading-[44px] tracking-[-0.02em] text-ink"

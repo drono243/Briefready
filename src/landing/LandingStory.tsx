@@ -170,13 +170,13 @@ export function LandingStory() {
     <section
       ref={sectionRef}
       id="how-it-works"
-      className="relative w-full lg:h-[140vh] scroll-mt-[96px]"
+      className="relative w-full lg:h-[115vh] scroll-mt-[96px]"
     >
-      {/* Desktop: sticky container inside 140vh outer section (no GSAP pin) */}
-      <div className="hidden lg:block lg:sticky lg:top-[96px] lg:h-[calc(100vh-120px)]">
-        <div className="w-full h-full max-w-[1280px] mx-auto px-12 flex flex-col justify-between">
+      {/* Desktop: sticky container inside 115vh outer section (no GSAP pin) */}
+      <div className="hidden lg:block lg:sticky lg:top-[96px] lg:py-4">
+        <div className="w-full max-w-[1280px] mx-auto px-12 flex flex-col gap-8">
           <div className="w-full">
-            <div className="border-t border-line pt-10 grid grid-cols-12 gap-6 items-baseline">
+            <div className="border-t border-line pt-8 grid grid-cols-12 gap-6 items-baseline">
               <h2 className="col-span-6 type-display text-[40px] leading-[44px] tracking-[-0.02em] text-ink">
                 What happens to one message
               </h2>
@@ -186,7 +186,7 @@ export function LandingStory() {
             </div>
           </div>
 
-          <div className="mt-10 grid grid-cols-12 gap-6 items-center flex-1 min-h-0">
+          <div className="grid grid-cols-12 gap-6 items-center">
             {/* Left cols 1-5: 3 vertical step buttons with 2px progress rail */}
             <div className="col-span-5 space-y-6">
               <div className="relative pl-6">
@@ -344,7 +344,7 @@ export function LandingStory() {
       </div>
 
       {/* Mobile and tablet (< 1024px): stacked final-state step cards, no sticky */}
-      <div className="lg:hidden w-full max-w-[1280px] mx-auto px-5 sm:px-8 pt-12 pb-10 sm:pt-14 sm:pb-12 space-y-10">
+      <div className="lg:hidden w-full max-w-[1280px] mx-auto px-5 sm:px-8 pt-10 pb-6 sm:pt-12 sm:pb-8 space-y-10">
         <div className="border-t border-line pt-10 space-y-4">
           <h2 className="type-display text-[32px] leading-[36px] sm:text-[40px] sm:leading-[44px] tracking-[-0.02em] text-ink">
             What happens to one message

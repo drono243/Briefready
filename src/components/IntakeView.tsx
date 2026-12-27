@@ -706,7 +706,7 @@ export const IntakeView = memo(function IntakeView({
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={isLoading || uploading}
-                  className="min-h-[44px] px-5 rounded-full border border-line bg-transparent text-ink-2 text-[14px] font-medium inline-flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors duration-200 hover:text-ink hover:border-line-strong hover:bg-surface-raised disabled:opacity-50"
+                  className="min-h-[44px] px-5 rounded-full border border-line/70 bg-transparent text-ink-3 text-[14px] font-medium inline-flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors duration-200 hover:text-ink-2 hover:border-line hover:bg-surface-raised disabled:opacity-50"
                 >
                   <UploadIcon size={16} />
                   Upload file
