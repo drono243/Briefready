@@ -265,6 +265,9 @@ const NoteRow = memo(function NoteRow({
                   }}
                   className="w-full min-h-[40px] rounded-[10px] border border-line-strong bg-surface-sunk px-3 text-[14px] text-ink"
                 />
+                <p className="text-[11px] leading-[16px] text-ink-3">
+                  Updates this note&apos;s wording only. Use status actions to move it between Confirmed and Unclear.
+                </p>
                 <div className="flex items-center gap-2">
                   <button
                     type="submit"

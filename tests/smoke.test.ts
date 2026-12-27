@@ -222,6 +222,195 @@ try {
 
     assert.equal(getItemScopeBadge(items[1], lockedScope), 'in-scope');
     assert.equal(hasChangesSinceLastLock(items, undefined, lockedScope), false);
+    assert.ok(chatPreview.body.includes('- 4 pages: Home, Menu, About, Contact') || chatPreview.body.includes('- Four pages: Home, About, Services, and Contact.'));
+    assert.ok(chatPreview.body.includes('- Total budget is ₹40,000.'));
+  });
+
+  await test('Must-fix #1: yoga studio vague words, split dates, and fake budget are enforced deterministically on model and fallback paths', async () => {
+    const { buildPartialReview, postProcessReview } = await import('../server/rules.ts');
+    const yogaText =
+      'Build a modern website quickly for my yoga studio. Keep it simple, around 5 pages, launch by 15 March.';
+
+    // Path A: rule-only fallback
+    const fallback = buildPartialReview(yogaText);
+    const fbBudget = fallback.items.filter((i) => i.topic === 'budget');
+    assert.ok(fbBudget.every((i) => i.status === 'missing'), 'Budget must be Not mentioned on yoga prompt');
+    assert.ok(
+      fallback.items.some((i) => i.topic === 'pages' && i.status === 'unclear' && /around 5 pages/i.test(i.quote ?? '')),
+      'Pages must be unclear with "around 5 pages"'
+    );
+    assert.ok(
+      fallback.items.every((i) => i.topic !== 'pages' || i.status !== 'confirmed'),
+      'Pages must never be Settled on yoga prompt'
+    );
+    assert.ok(
+      fallback.items.some((i) => i.topic === 'timeline' && i.status === 'unclear' && /15 march/i.test(i.quote ?? '')),
+      'Timeline must keep "15 March" as one unclear span'
+    );
+    assert.ok(
+      fallback.items.every((i) => i.topic !== 'timeline' || i.status !== 'confirmed'),
+      'Timeline must never be Settled without a year'
+    );
+    assert.ok(
+      fallback.questions.some((q) => q.topic === 'timeline' && /year/i.test(q.text)),
+      'Ask list must ask for the year on the launch date'
+    );
+
+    // Path B: simulate buggy model output (split "launch by 15" / "March", confirmed "around 5 pages", bogus budget)
+    const processed = postProcessReview(yogaText, {
+      items: [
+        { status: 'confirmed', category: 'Structure', label: '5 pages', quote: 'around 5 pages', topic: 'pages', reason: 'ok' },
+        { status: 'confirmed', category: 'Schedule', label: 'Launch by 15', quote: 'launch by 15', topic: 'timeline', reason: 'ok' },
+        { status: 'unclear', category: 'Schedule', label: 'March', quote: 'March', topic: 'timeline', reason: 'no year' },
+        { status: 'unclear', category: 'Budget', label: 'Around 5', quote: 'around 5', topic: 'budget', reason: 'approx' },
+      ],
+      questions: [],
+      topics: [],
+    });
+    assert.ok(processed.items.filter((i) => i.topic === 'budget').every((i) => i.status === 'missing'));
+    assert.ok(processed.items.filter((i) => i.topic === 'pages').every((i) => i.status !== 'confirmed'));
+    assert.ok(processed.items.filter((i) => i.topic === 'timeline').every((i) => i.status !== 'confirmed'));
+    assert.ok(processed.items.some((i) => i.topic === 'timeline' && /15 march/i.test(i.quote ?? '')));
+    assert.ok(processed.questions.some((q) => q.topic === 'timeline' && /year/i.test(q.text)));
+  });
+
+  await test('Must-fix #4 & Should-fix #5/#6/#8: bakery assets ownership is Settled, Goal stays disjoint in Scope, labels align, and [unclear] is sanitized', async () => {
+    const { buildPartialReview, postProcessReview } = await import('../server/rules.ts');
+    const { buildScopeSnapshotData, resolveScopeDisplayLabel } = await import('../src/lib/scopeBuilder.ts');
+    const bakeryText =
+      'Hi, we need a website for our bakery Sweet Crumbs in Pune. It should have 4 pages: Home, Menu, About, Contact. Budget is ₹40,000. We want it modern and launched ASAP. We will send photos later.';
+
+    const fb = buildPartialReview(bakeryText);
+    const assetItems = fb.items.filter((i) => i.topic === 'assets');
+    assert.ok(
+      assetItems.some((i) => i.status === 'confirmed' && /we will send photos later/i.test(i.quote ?? '')),
+      'Assets must be Settled with "We will send photos later"'
+    );
+
+    const asapItem = fb.items.find((i) => i.status === 'unclear' && /asap/i.test(i.quote ?? ''));
+    assert.ok(asapItem, 'Expected ASAP unclear item');
+    assert.equal(asapItem.evidenceLabel, 'uncertain', 'Unclear ASAP item must not be labelled Direct quote');
+
+    // Simulate model wrongly marking assets unclear + putting Goal as both confirmed and unclear + raw [unclear] in question
+    const model = postProcessReview(bakeryText, {
+      items: [
+        { status: 'confirmed', category: 'Goal', label: 'Website for Sweet Crumbs', quote: 'website for our bakery Sweet Crumbs', topic: 'goal', reason: 'ok' },
+        { status: 'unclear', category: 'Goal', label: 'Modern look', quote: 'modern', topic: 'goal', reason: 'vague' },
+        { status: 'confirmed', category: 'Structure', label: 'Four pages', quote: '4 pages: Home, Menu, About, Contact', topic: 'pages', reason: 'ok', evidenceType: 'direct_quote' },
+        { status: 'confirmed', category: 'Budget', label: 'Project budget', quote: 'Budget is ₹40,000', topic: 'budget', reason: 'ok' },
+        { status: 'unclear', category: 'Assets', label: 'Photos later', quote: 'We will send photos later', topic: 'assets', reason: 'no date' },
+      ],
+      questions: [
+        {
+          text: 'Which month corresponds to the target launch date of 18 [unclear] 2027?',
+          priority: 1,
+          topic: 'timeline',
+          relatedLabels: [],
+        },
+      ],
+      topics: [],
+    });
+
+    const pagesModel = model.items.find((i) => i.topic === 'pages');
+    assert.ok(pagesModel);
+    assert.equal(pagesModel.evidenceLabel, 'paraphrase');
+    assert.equal(pagesModel.evidenceType, 'paraphrase', 'evidenceType must match UI evidenceLabel');
+
+    assert.ok(model.items.some((i) => i.topic === 'assets' && i.status === 'confirmed'));
+    assert.ok(
+      !model.questions.some((q) => /\[unclear\]/i.test(q.text)),
+      'Raw [unclear] placeholder must not appear in user-facing questions'
+    );
+
+    const snapshot = buildScopeSnapshotData(model.items, model.conflicts, []);
+    const inScopeTopics = new Set(snapshot.lockedItems.map((i) => i.topic));
+    const notAgreedSet = new Set(snapshot.notAgreedTopics);
+    assert.ok(!inScopeTopics.has('goal') || !notAgreedSet.has('goal'), 'Goal must never appear in both lists');
+    const lockedPages = snapshot.lockedItems.find((i) => i.topic === 'pages');
+    const lockedBudget = snapshot.lockedItems.find((i) => i.topic === 'budget');
+    assert.ok(lockedPages && lockedBudget);
+    assert.ok(resolveScopeDisplayLabel(lockedPages).includes('Home, Menu, About, Contact'));
+    assert.ok(resolveScopeDisplayLabel(lockedBudget).includes('₹40,000'));
+  });
+
+  await test('Must-fix #2 & Should-fix #10: answered questions are pruned on settle and same-budget extra work is flagged as changes', async () => {
+    const { pruneResolvedQuestions } = await import('../src/lib/askBuilder.ts');
+    const { postProcessScopeCheck } = await import('../server/rules.ts');
+
+    const questions = [
+      {
+        id: 'q-hosting',
+        text: 'Do you already have a domain and hosting account, or should those be set up?',
+        priority: 2 as const,
+        topic: 'hosting' as const,
+        itemIds: ['missing-hosting'],
+        selected: true,
+      },
+      {
+        id: 'q-maint',
+        text: 'Who will handle ongoing updates?',
+        priority: 2 as const,
+        topic: 'maintenance' as const,
+        itemIds: ['missing-maint'],
+        selected: true,
+      },
+    ];
+    const itemsAfterReply = [
+      {
+        id: 'followup-hosting',
+        status: 'confirmed' as const,
+        category: 'Hosting',
+        label: 'Already own sweetcrumbs.in on GoDaddy',
+        quote: 'we already own sweetcrumbs.in on GoDaddy',
+        start: 0,
+        end: 40,
+        reason: 'Answered in client reply.',
+        topic: 'hosting' as const,
+        origin: 'model' as const,
+      },
+      {
+        id: 'missing-maint',
+        status: 'missing' as const,
+        category: 'Maintenance',
+        label: 'Maintenance',
+        quote: null,
+        start: null,
+        end: null,
+        reason: 'Not mentioned.',
+        topic: 'maintenance' as const,
+        origin: 'rule' as const,
+      },
+    ];
+    const pruned = pruneResolvedQuestions(questions, itemsAfterReply, new Set(['hosting']));
+    assert.equal(pruned.length, 1);
+    assert.equal(pruned[0].topic, 'maintenance');
+
+    const scopeCheck = postProcessScopeCheck(
+      'Can you also add a blog page? Same budget please.',
+      [
+        {
+          id: 'budget-1',
+          label: 'Budget is ₹40,000',
+          topic: 'budget',
+          quote: 'Budget is ₹40,000',
+        },
+      ],
+      {
+        items: [
+          {
+            ask: 'Add a blog page',
+            quote: 'add a blog page',
+            verdict: 'new',
+            relatedItemId: null,
+            reason: 'New page not in scope.',
+          },
+        ],
+      }
+    );
+    assert.ok(
+      scopeCheck.items.some((i) => i.verdict === 'changes' && i.topic === 'budget'),
+      'Expected "Same budget please" to be flagged as a budget change'
+    );
   });
 } finally {
   await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));

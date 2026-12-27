@@ -89,11 +89,34 @@ export function isQuestionResolved(question: AskQuestionState, items: ReviewItem
   }
 
   const sameTopic = items.filter((item) => item.topic === question.topic);
-  if (sameTopic.length > 0 && sameTopic.every((item) => item.status === 'confirmed')) {
-    return true;
+  if (sameTopic.length > 0) {
+    if (sameTopic.every((item) => item.status === 'confirmed')) {
+      return true;
+    }
+    const hasConfirmed = sameTopic.some((item) => item.status === 'confirmed');
+    const hasUnclear = sameTopic.some((item) => item.status === 'unclear');
+    if (hasConfirmed && !hasUnclear) {
+      return true;
+    }
   }
 
   return false;
+}
+
+/**
+ * Removes answered non-conflict questions when their topic is settled via client reply
+ * or when all linked/topic items are confirmed.
+ */
+export function pruneResolvedQuestions(
+  questions: AskQuestionState[],
+  items: ReviewItem[],
+  settledTopics?: Set<DecisionTopic>
+): AskQuestionState[] {
+  return questions.filter((q) => {
+    if (q.fromConflict) return true;
+    if (settledTopics && settledTopics.has(q.topic)) return false;
+    return !isQuestionResolved(q, items);
+  });
 }
 
 /**

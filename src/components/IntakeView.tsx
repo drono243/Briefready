@@ -694,14 +694,16 @@ export const IntakeView = memo(function IntakeView({
 
             <div className="mt-5 pt-5 border-t border-line flex flex-wrap items-center justify-between gap-4">
               <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => onSubmit()}
-                  disabled={isLoading || uploading || isOverLimit}
-                  className="min-h-[44px] px-6 rounded-full bg-primary-fill text-primary-text text-[14px] font-medium whitespace-nowrap cursor-pointer transition-opacity duration-200 hover:opacity-90 disabled:opacity-50 disabled:cursor-default"
-                >
-                  {isLoading ? 'Analysing...' : 'Get results'}
-                </button>
+                {!ocrState && !meetingState && (
+                  <button
+                    type="button"
+                    onClick={() => onSubmit()}
+                    disabled={isLoading || uploading || isOverLimit}
+                    className="min-h-[44px] px-6 rounded-full bg-primary-fill text-primary-text text-[14px] font-medium whitespace-nowrap cursor-pointer transition-opacity duration-200 hover:opacity-90 disabled:opacity-50 disabled:cursor-default"
+                  >
+                    {isLoading ? 'Analysing...' : 'Get results'}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}

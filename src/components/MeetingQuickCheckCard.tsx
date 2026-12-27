@@ -48,6 +48,7 @@ export function MeetingQuickCheckCard({
   onGetResults,
 }: MeetingQuickCheckCardProps) {
   const [showAll, setShowAll] = useState(defaultShowAll);
+  const [editingSegId, setEditingSegId] = useState<string | null>(null);
   const [playingSegmentId, setPlayingSegmentId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const stopAtRef = useRef<number | null>(null);
@@ -305,14 +306,41 @@ export function MeetingQuickCheckCard({
                   )}
                 </div>
 
-                <input
-                  type="text"
-                  value={seg.text}
-                  disabled={isSubmitting}
-                  aria-label={`${seg.speaker} at ${formatTimestamp(seg.start)}`}
-                  onChange={(e) => onUpdateSegment(seg.id, e.target.value)}
-                  className="w-full rounded-[8px] border border-line bg-surface px-2.5 py-1.5 text-[14px] leading-[20px] text-ink focus:border-line-strong focus:outline-none disabled:opacity-60"
-                />
+                {seg.uncertain || editingSegId === seg.id ? (
+                  <div className="space-y-1.5">
+                    <input
+                      type="text"
+                      value={seg.text}
+                      disabled={isSubmitting}
+                      aria-label={`${seg.speaker} at ${formatTimestamp(seg.start)}`}
+                      onChange={(e) => onUpdateSegment(seg.id, e.target.value)}
+                      className="w-full rounded-[8px] border border-line bg-surface px-2.5 py-1.5 text-[14px] leading-[20px] text-ink focus:border-line-strong focus:outline-none disabled:opacity-60"
+                    />
+                    {!seg.uncertain && editingSegId === seg.id && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingSegId(null)}
+                        className="text-[11px] font-medium text-ink-2 hover:text-ink underline underline-offset-4 cursor-pointer"
+                      >
+                        Done editing
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="text-[14px] leading-[20px] text-ink min-w-0 break-words [overflow-wrap:anywhere]">
+                      {seg.text}
+                    </p>
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={() => setEditingSegId(seg.id)}
+                      className="text-[11px] font-medium text-ink-3 hover:text-ink shrink-0 cursor-pointer disabled:opacity-50"
+                    >
+                      Edit
+                    </button>
+                  </div>
+                )}
 
                 {seg.note && seg.uncertain && (
                   <p className="text-[12px] leading-[17px] text-unclear">{seg.note}</p>

@@ -293,8 +293,13 @@ const VAGUE_TERM_RULES: Array<{ term: string; topic: DecisionTopic; reason: stri
 const HOLIDAY_PATTERN =
   /\b(before|by|around|after|for)?\s*(diwali|christmas|easter|new year(?:'s)?|thanksgiving|eid|holi|black friday|ramadan|hanukkah)\b(?!\s*\d{4})/gi;
 
-const MONTH_WITHOUT_YEAR_PATTERN =
-  /\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)(?:\s+\d{1,2}(?:st|nd|rd|th)?)?\b(?!\s*,?\s*\d{4})/gi;
+const MONTH_WORDS =
+  'january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec';
+
+const MONTH_WITHOUT_YEAR_PATTERN = new RegExp(
+  `\\b(?:\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${MONTH_WORDS})|(?:${MONTH_WORDS})(?:\\s+\\d{1,2}(?:st|nd|rd|th)?)?)\\b(?!\\s*,?\\s*\\d{4})`,
+  'gi'
+);
 
 const RELATIVE_DATE_PATTERN =
   /\b(next\s+(?:week|month|quarter|year|friday|monday|tuesday|wednesday|thursday)|this\s+(?:week|month|weekend)|end\s+of\s+(?:the\s+)?(?:week|month|quarter|year)|tomorrow|tonight|q[1-4](?!\s*\d{4}))\b/gi;
@@ -302,7 +307,26 @@ const RELATIVE_DATE_PATTERN =
 const BUDGET_NO_CURRENCY_PATTERN =
   /(?:budget\s+(?:is|of|around|about|approx\.?|roughly)?\s*|around\s+|approx\.?\s+|about\s+)(\d[\d,]*(?:\.\d+)?\s*[kKmM]?)\b/gi;
 
+const NON_CURRENCY_UNIT_AFTER_NUMBER_RE =
+  /^\s*(?:pages?|screens?|sections?|days?|weeks?|months?|years?|hours?|hrs?|minutes?|mins?|items?|users?|people|members?|products?|photos?|images?|slides?|rounds?|revisions?|features?|emails?|posts?|articles?|videos?|times?|miles?|km|meters?|px|%|percent|clients?|customers?|bookings?)\b/i;
+
+const APPROX_TERM_RE =
+  /\b(?:around|approx\.?|approximately|roughly)\b|\babout\s+(?:[$£€₹¥]?\d|a\s+|an\s+|one\b|two\b|three\b|four\b|five\b|six\b|seven\b|eight\b|nine\b|ten\b|half\b|double\b|triple\b|most\b|some\b)|~/i;
+
+const CLIENT_SUPPLIED_OWNERSHIP_RE =
+  /\b(?:we|i|client|owner|our\s+team|they)\s+(?:will|'ll|shall|are\s+going\s+to)\s+(?:send|provide|supply|share|deliver|upload|email|give)(?:\s+(?:all|our|the|their|final|some|these))*\s+(?:photos?|images?|pictures?|logos?|brand\s+assets?|assets?|files?|copy|content|text|articles?|bios?|videos?)\b/i;
+
 const CURRENCY_TOKEN = /[$£€₹¥]|usd|inr|eur|gbp|aud|cad|sgd|rs\.?|rupees?|dollars?|pounds?|euros?/i;
+
+const SAME_BUDGET_RE =
+  /\b(?:same\s+(?:budget|price|cost|rate|fee)|within\s+the\s+same\s+(?:budget|price|cost)|no\s+extra\s+(?:cost|charge|budget|fee)|at\s+no\s+additional\s+cost|without\s+(?:increasing|changing|raising)\s+the\s+(?:budget|price|cost))\b/i;
+
+function sanitizeUserFacingPlaceholder(text: string): string {
+  if (!/\[unclear\]/i.test(text)) return text;
+  return text
+    .replace(/(\d{1,2})\s+\[unclear\]\s+(\d{4})/gi, '$1 ___ $2 (unreadable month)')
+    .replace(/\[unclear\]/gi, '___');
+}
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -365,13 +389,18 @@ export function runDeterministicRules(requestText: string): ReviewItem[] {
     }
   }
 
-  // 2. Budget figure without currency
+  // 2. Budget figure without currency (skip non-currency counts like "around 5 pages")
   let budgetMatch: RegExpExecArray | null;
   BUDGET_NO_CURRENCY_PATTERN.lastIndex = 0;
   while ((budgetMatch = BUDGET_NO_CURRENCY_PATTERN.exec(requestText)) !== null) {
     const full = budgetMatch[0];
     const start = budgetMatch.index;
     const end = start + full.length;
+    const hasBudgetWord = /\bbudget\b/i.test(full);
+    const trailing = requestText.slice(end, Math.min(requestText.length, end + 20));
+    if (!hasBudgetWord && NON_CURRENCY_UNIT_AFTER_NUMBER_RE.test(trailing)) {
+      continue;
+    }
     const surrounding = requestText.slice(Math.max(0, start - 6), Math.min(requestText.length, end + 8));
     if (!CURRENCY_TOKEN.test(surrounding)) {
       pushRuleItem(
@@ -487,6 +516,407 @@ function findVagueTerm(text: string): string | null {
   return null;
 }
 
+function findDateWithoutYear(text: string): string | null {
+  MONTH_WITHOUT_YEAR_PATTERN.lastIndex = 0;
+  const monthHit = MONTH_WITHOUT_YEAR_PATTERN.exec(text);
+  if (monthHit && monthHit[0].trim() !== 'may') {
+    return monthHit[0].trim();
+  }
+  HOLIDAY_PATTERN.lastIndex = 0;
+  const holidayHit = HOLIDAY_PATTERN.exec(text);
+  if (holidayHit) return holidayHit[0].trim();
+  RELATIVE_DATE_PATTERN.lastIndex = 0;
+  const relHit = RELATIVE_DATE_PATTERN.exec(text);
+  if (relHit) return relHit[0].trim();
+  return null;
+}
+
+function isClearClientOwnershipStatement(text: string, topic: DecisionTopic): boolean {
+  if (topic !== 'assets' && topic !== 'content') return false;
+  if (!CLIENT_SUPPLIED_OWNERSHIP_RE.test(text)) return false;
+  if (findVagueTerm(text) !== null) return false;
+  return true;
+}
+
+function expandSplitDateInSpan(
+  requestText: string,
+  start: number,
+  end: number
+): { start: number; end: number; matchedText: string } {
+  let s = start;
+  let e = end;
+  const current = requestText.slice(s, e);
+
+  // If span starts with a month name (e.g. "March"), include preceding day number ("15 ").
+  const monthStartRx = new RegExp(`^(?:${MONTH_WORDS})\\b`, 'i');
+  if (monthStartRx.test(current.trimStart())) {
+    const before = requestText.slice(Math.max(0, s - 8), s);
+    const dayBefore = /(\d{1,2}(?:st|nd|rd|th)?\s+)$/i.exec(before);
+    if (dayBefore) {
+      s -= dayBefore[1].length;
+    }
+  }
+
+  // If span ends with a day number (e.g. "launch by 15"), include following month name (" March").
+  const after = requestText.slice(e, Math.min(requestText.length, e + 20));
+  const monthAfter = new RegExp(`^(\\s+(?:${MONTH_WORDS})\\b(?:\\s*,?\\s*\\d{4})?)`, 'i').exec(after);
+  if (/\b\d{1,2}(?:st|nd|rd|th)?$/.test(current.trimEnd()) && monthAfter) {
+    e += monthAfter[1].length;
+  }
+
+  return { start: s, end: e, matchedText: requestText.slice(s, e) };
+}
+
+function enforceDeterministicReviewRules(
+  requestText: string,
+  inputItems: ReviewItem[],
+  inputQuestions: ReviewQuestion[],
+  hasExplicitBudgetInReq: boolean
+): { items: ReviewItem[]; questions: ReviewQuestion[] } {
+  const items: ReviewItem[] = [];
+
+  // 1. Expand split dates, remove unsupported non-missing items, downgrade vague/approx/no-year items,
+  //    and promote clear client asset/content ownership ("We will send photos later") to confirmed.
+  for (const orig of inputItems) {
+    let item: ReviewItem = { ...orig };
+
+    // Drop/convert fake budget items when no money/currency/budget word is in the request text.
+    if (
+      item.topic === 'budget' &&
+      item.status !== 'missing' &&
+      !hasExplicitBudgetInReq &&
+      !/\b(?:budget|cost|price|fee|pay|rate|quote|money|rupees?|dollars?|pounds?|euros?|inr|usd|gbp|eur|\d+\s*k)\b|[₹$€£¥]/i.test(
+        requestText
+      )
+    ) {
+      item = {
+        ...item,
+        status: 'missing',
+        quote: null,
+        start: null,
+        end: null,
+        reason: TOPIC_MISSING_REASONS.budget,
+        classification: undefined,
+      };
+    }
+
+    // Never allow confirmed without a verified supporting quote located in requestText.
+    // Keep unlocated model items as unclear so evidence verification surfaces them as Unsupported.
+    if (item.status !== 'missing') {
+      const located = item.quote ? locateQuoteInText(requestText, item.quote) : null;
+      if (!located) {
+        item.status = 'unclear';
+        item.start = null;
+        item.end = null;
+        if (item.evidence && item.evidence.length > 0) {
+          // Preserve candidate evidence spans so verifyRequirementEvidence marks them Unsupported.
+        } else if (item.quote) {
+          item.evidence = [{ sourceId: item.sourceId || 'request', exactText: item.quote }];
+        }
+        items.push(item);
+        continue;
+      }
+      const expanded = expandSplitDateInSpan(requestText, located.start, located.end);
+      item.quote = expanded.matchedText;
+      item.start = expanded.start;
+      item.end = expanded.end;
+
+      // Also check if the immediately surrounding short clause for pages/budget/assets contains "around"/"~"/date without year.
+      const beforeChunk = requestText.slice(Math.max(0, expanded.start - 10), expanded.start);
+      const afterChunk = requestText.slice(expanded.end, Math.min(requestText.length, expanded.end + 12));
+      const approxPrefix = /((?:around|about|approx\.?|approximately|roughly)\s+|~\s*)$/i.exec(beforeChunk);
+      if (approxPrefix && (item.topic === 'pages' || item.topic === 'budget' || item.topic === 'timeline')) {
+        const newStart = expanded.start - approxPrefix[1].length;
+        item.start = newStart;
+        item.quote = requestText.slice(newStart, expanded.end);
+      }
+
+      // Check deterministic rules against quote.
+      const vagueHit = findVagueTerm(item.quote);
+      const approxHit = APPROX_TERM_RE.exec(item.quote)?.[0] ?? null;
+      const noYearDate = findDateWithoutYear(item.quote);
+
+      // Clear ownership statement for images/files/content is Settled even without a delivery date.
+      if (isClearClientOwnershipStatement(item.quote, item.topic) && !approxHit) {
+        item.status = 'confirmed';
+        item.classification = undefined;
+        item.reason = 'Client stated who supplies these files or content.';
+      } else if (item.status === 'confirmed' && (vagueHit || approxHit || noYearDate)) {
+        item.status = 'unclear';
+        if (noYearDate) {
+          item.reason = `Date "${noYearDate}" is missing a year or exact day.`;
+        } else if (approxHit) {
+          item.reason = `Approximate wording ("${approxHit.toLowerCase()}") needs an exact figure.`;
+        } else if (vagueHit) {
+          item.reason = `Contains vague term "${vagueHit}".`;
+        }
+      } else if (
+        item.topic === 'timeline' &&
+        item.status === 'confirmed' &&
+        /\b\d{1,2}\s*$/.test(item.quote.trimEnd()) &&
+        new RegExp(`^\\s+(?:${MONTH_WORDS})\\b`, 'i').test(afterChunk)
+      ) {
+        item.status = 'unclear';
+      }
+    }
+
+    items.push(item);
+  }
+
+  // 2. Ensure any "around N pages" / vague / no-year phrases in the request are represented as unclear
+  //    (and drop duplicate missing placeholders for topics that already have confirmed or unclear items).
+  const approxPagesMatch = /\b((?:around|about|approx\.?|approximately|roughly)\s+\d+\s+(?:pages?|screens?|sections?)|~\s*\d+\s+(?:pages?|screens?|sections?))/i.exec(requestText);
+  if (approxPagesMatch) {
+    const start = approxPagesMatch.index;
+    const end = start + approxPagesMatch[1].length;
+    const hasCoveringUnclear = items.some(
+      (i) =>
+        i.topic === 'pages' &&
+        i.status === 'unclear' &&
+        i.start !== null &&
+        i.end !== null &&
+        overlaps(i.start, i.end, start, end)
+    );
+    if (!hasCoveringUnclear) {
+      // Downgrade any overlapping confirmed pages item instead of keeping it settled.
+      const overlapConfirmed = items.find(
+        (i) =>
+          i.topic === 'pages' &&
+          i.status === 'confirmed' &&
+          i.start !== null &&
+          i.end !== null &&
+          overlaps(i.start, i.end, start, end)
+      );
+      if (overlapConfirmed) {
+        overlapConfirmed.status = 'unclear';
+        overlapConfirmed.quote = approxPagesMatch[1];
+        overlapConfirmed.start = start;
+        overlapConfirmed.end = end;
+        overlapConfirmed.reason = 'Approximate page count needs an exact page list.';
+      } else {
+        items.push({
+          id: `rule-pages-approx-${start}`,
+          status: 'unclear',
+          category: TOPIC_CATEGORIES.pages,
+          label: approxPagesMatch[1].charAt(0).toUpperCase() + approxPagesMatch[1].slice(1),
+          quote: approxPagesMatch[1],
+          start,
+          end,
+          reason: 'Approximate page count needs an exact page list.',
+          topic: 'pages',
+          origin: 'rule',
+        });
+      }
+    }
+  }
+
+  // Ensure clear client asset/content ownership in text (e.g. "We will send photos later") is confirmed.
+  const ownershipMatch = CLIENT_SUPPLIED_OWNERSHIP_RE.exec(requestText);
+  if (ownershipMatch) {
+    const bounds = findSentenceBounds(requestText, ownershipMatch.index, ownershipMatch.index + ownershipMatch[0].length);
+    const clause = requestText.slice(bounds.start, bounds.end).trim();
+    if (cleanWordCount(clause) <= 15 && findVagueTerm(clause) === null) {
+      const targetTopic: DecisionTopic = /\b(copy|content|text|articles?|bios?)\b/i.test(ownershipMatch[0])
+        ? 'content'
+        : 'assets';
+      const existingTopicItems = items.filter((i) => i.topic === targetTopic);
+      const hasFullOwnershipConfirmed = existingTopicItems.some(
+        (i) => i.status === 'confirmed' && CLIENT_SUPPLIED_OWNERSHIP_RE.test(i.quote ?? '')
+      );
+      if (!hasFullOwnershipConfirmed) {
+        const updatable =
+          existingTopicItems.find((i) => i.status === 'confirmed') ??
+          existingTopicItems.find((i) => i.status === 'unclear' || i.status === 'missing');
+        if (updatable) {
+          updatable.status = 'confirmed';
+          updatable.quote = clause;
+          updatable.start = bounds.start;
+          updatable.end = bounds.start + clause.length;
+          updatable.label = clause.charAt(0).toUpperCase() + clause.slice(1);
+          updatable.reason = 'Client stated who supplies these files or content.';
+          updatable.classification = undefined;
+        } else {
+          items.push({
+            id: `rule-owner-${targetTopic}-${bounds.start}`,
+            status: 'confirmed',
+            category: TOPIC_CATEGORIES[targetTopic],
+            label: clause.charAt(0).toUpperCase() + clause.slice(1),
+            quote: clause,
+            start: bounds.start,
+            end: bounds.start + clause.length,
+            reason: 'Client stated who supplies these files or content.',
+            topic: targetTopic,
+            origin: 'rule',
+          });
+        }
+      }
+    }
+  }
+
+  // Remove redundant "missing" placeholder items for topics that now have a confirmed or unclear item.
+  const populatedTopics = new Set<DecisionTopic>(
+    items.filter((i) => i.status !== 'missing').map((i) => i.topic)
+  );
+  const cleanedItems = items.filter(
+    (i) => i.status !== 'missing' || !populatedTopics.has(i.topic)
+  );
+
+  // Backfill any missing topic among the 12 decisions so every decision is always present.
+  for (const topic of DECISION_TOPICS) {
+    if (!cleanedItems.some((i) => i.topic === topic)) {
+      cleanedItems.push({
+        id: `missing-${topic}`,
+        status: 'missing',
+        category: TOPIC_CATEGORIES[topic],
+        label: TOPIC_LABELS[topic],
+        quote: null,
+        start: null,
+        end: null,
+        reason: TOPIC_MISSING_REASONS[topic],
+        topic,
+        origin: 'rule',
+      });
+    }
+  }
+
+  // 3. Sanitize user-facing questions (strip raw [unclear] markers) and ensure date-without-year / approx-pages questions exist.
+  const questions: ReviewQuestion[] = inputQuestions
+    .filter((q) => {
+      // Remove questions tied to a topic that is now completely confirmed (e.g. client-supplied assets ownership).
+      const topicItems = cleanedItems.filter((i) => i.topic === q.topic);
+      if (
+        topicItems.length > 0 &&
+        topicItems.every((i) => i.status === 'confirmed') &&
+        q.classification !== 'actual_conflict' &&
+        q.classification !== 'dependency' &&
+        q.classification !== 'approval_dependency'
+      ) {
+        return false;
+      }
+      return true;
+    })
+    .map((q) => ({
+      ...q,
+      text: sanitizeUserFacingPlaceholder(q.text),
+      ...(q.reason ? { reason: sanitizeUserFacingPlaceholder(q.reason) } : {}),
+    }));
+
+  // Ensure a question explicitly asks for the exact launch date + year when a date without a year is present.
+  const hasExplicitFinalDateWithYear =
+    /\b(?:final\s+(?:delivery|launch)\s+(?:deadline|date)|launch\s+date|go[- ]?live)\b[^.!?\n]{0,30}\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\s*,?\s*\d{4}\b/i.test(
+      requestText
+    );
+  const unclearNoYearItem = cleanedItems.find(
+    (i) => i.topic === 'timeline' && i.status === 'unclear' && i.quote && findDateWithoutYear(i.quote) !== null
+  );
+  if (unclearNoYearItem && unclearNoYearItem.quote && !hasExplicitFinalDateWithYear) {
+    const hasYearQuestion = questions.some(
+      (q) =>
+        q.topic === 'timeline' &&
+        /\b(?:year|exact\s+(?:launch\s+)?date|calendar\s+date)\b/i.test(q.text)
+    );
+    if (!hasYearQuestion) {
+      const noYear = findDateWithoutYear(unclearNoYearItem.quote) ?? unclearNoYearItem.quote;
+      questions.push({
+        id: `q-timeline-year-${unclearNoYearItem.start ?? 0}`,
+        text: sanitizeUserFacingPlaceholder(
+          `What is the exact launch date, including the year, for "${noYear}"?`
+        ),
+        priority: 1,
+        topic: 'timeline',
+        itemIds: [unclearNoYearItem.id],
+        classification: 'missing_decision',
+        evidenceQuotes: [unclearNoYearItem.quote],
+        reason: 'The requested date is missing a year or exact calendar date.',
+      });
+    }
+  }
+
+  // Ensure an unclear pages item (e.g. "around 5 pages") generates a question for the exact pages.
+  const unclearPagesItem = cleanedItems.find((i) => i.topic === 'pages' && i.status === 'unclear');
+  if (unclearPagesItem && !questions.some((q) => q.topic === 'pages')) {
+    questions.push({
+      id: `q-pages-exact-${unclearPagesItem.start ?? 0}`,
+      text: TOPIC_QUESTIONS.pages.text,
+      priority: 1,
+      topic: 'pages',
+      itemIds: [unclearPagesItem.id],
+      classification: 'missing_decision',
+      ...(unclearPagesItem.quote ? { evidenceQuotes: [unclearPagesItem.quote] } : {}),
+    });
+  }
+
+  return { items: cleanedItems, questions };
+}
+
+function findSentenceBounds(text: string, start: number, end: number): { start: number; end: number } {
+  let s = start;
+  while (s > 0) {
+    const ch = text[s - 1];
+    if (ch === '\n' || ch === '!' || ch === '?' || ch === ';') break;
+    if (ch === '.' && /\s/.test(text[s] ?? '')) {
+      const before = text.slice(Math.max(0, s - 3), s - 1);
+      if (!/\bRs$/i.test(before) && !/\d$/.test(before)) break;
+    }
+    s--;
+  }
+  let e = end;
+  while (e < text.length) {
+    const ch = text[e];
+    if (ch === '\n' || ch === '!' || ch === '?' || ch === ';') break;
+    if (ch === '.' && (e + 1 >= text.length || /\s/.test(text[e + 1]))) {
+      const before = text.slice(Math.max(0, e - 2), e);
+      if (!/\bRs$/i.test(before)) break;
+    }
+    e++;
+  }
+  while (s < e && /\s/.test(text[s])) s++;
+  while (e > s && /\s/.test(text[e - 1])) e--;
+  return { start: s, end: e };
+}
+
+function extractConcreteTopicClause(
+  requestText: string,
+  topic: DecisionTopic,
+  matchStart: number,
+  matchEnd: number,
+  ruleItems: ReviewItem[]
+): { start: number; end: number; matchedText: string } | null {
+  if (topic !== 'pages' && topic !== 'budget') return null;
+  const bounds = findSentenceBounds(requestText, matchStart, matchEnd);
+  let clause = requestText.slice(bounds.start, bounds.end).trim();
+  let clauseStart = bounds.start;
+  let clauseEnd = bounds.start + clause.length;
+
+  // Trim generic lead-in phrase for pages when a numbered list follows (e.g. "It should have 4 pages: ...").
+  if (topic === 'pages') {
+    const leadMatch = /^(?:it\s+should\s+have|we\s+need|need|include|just|about)\s+(\d+\s+(?:pages?|screens?)\s*:.*)$/i.exec(clause);
+    if (leadMatch) {
+      const offset = clause.indexOf(leadMatch[1]);
+      if (offset >= 0) {
+        clauseStart += offset;
+        clause = leadMatch[1].trim();
+        clauseEnd = clauseStart + clause.length;
+      }
+    }
+    const looksConcrete = /:\s*\w+|\w+,\s*\w+/.test(clause);
+    if (!looksConcrete) return null;
+  } else if (topic === 'budget') {
+    if (!hasExplicitBudgetInText(clause)) return null;
+  }
+
+  if (cleanWordCount(clause) > 15) return null;
+  if (findVagueTerm(clause) !== null) return null;
+  if (
+    ruleItems.some(
+      (r) => r.start !== null && r.end !== null && overlaps(clauseStart, clauseEnd, r.start, r.end)
+    )
+  ) {
+    return null;
+  }
+  return { start: clauseStart, end: clauseEnd, matchedText: clause };
+}
+
 /**
  * Deterministic rule-only fallback when Gemini fails after retry.
  * Uses only the smallest matched phrase for Confirmed quotes and guarantees
@@ -514,7 +944,11 @@ export function buildPartialReview(requestText: string, partialReason?: string):
     }
 
     const vagueHit = findVagueTerm(matchText);
-    const located = locateQuoteInText(requestText, matchText);
+    const expanded =
+      !vagueHit
+        ? extractConcreteTopicClause(requestText, check.topic, matchStart, matchEnd, ruleItems)
+        : null;
+    const located = expanded ?? locateQuoteInText(requestText, matchText);
     if (located && cleanWordCount(located.matchedText) <= 15) {
       const hasExplicitBudgetAmount =
         check.topic === 'budget' && hasExplicitBudgetInText(requestText);
@@ -650,7 +1084,13 @@ export function buildPartialReview(requestText: string, partialReason?: string):
   }
 
   const dedupedQuestions = dedupeQuestions(questions, requestText, items);
-  const finalized = finalizeConflicts(requestText, items, dedupedQuestions, []);
+  const enforced = enforceDeterministicReviewRules(
+    requestText,
+    items,
+    dedupedQuestions,
+    hasExplicitBudgetInText(requestText)
+  );
+  const finalized = finalizeConflicts(requestText, enforced.items, enforced.questions, []);
   const verifiedItems = applyEvidenceVerificationToItems(
     finalized.items,
     finalized.conflicts,
@@ -753,6 +1193,24 @@ function applyEvidenceVerificationToItems(
       hasConflict,
     });
 
+    // Keep evidenceLabel and evidenceType aligned so exported JSON matches UI labels.
+    let syncedLabel = verified.evidenceLabel;
+    let syncedType = verified.evidenceType;
+    if (
+      item.status === 'unclear' &&
+      (syncedLabel === 'direct_quote' || syncedLabel === 'paraphrase') &&
+      item.quote &&
+      (findVagueTerm(item.quote) !== null ||
+        APPROX_TERM_RE.test(item.quote) ||
+        findDateWithoutYear(item.quote) !== null)
+    ) {
+      syncedLabel = 'uncertain';
+    } else if (syncedLabel === 'paraphrase') {
+      syncedType = 'paraphrase';
+    } else if (syncedLabel === 'assumption') {
+      syncedType = 'assumption';
+    }
+
     // Update quote/start/end from code-verified primary match when allowed.
     // Never keep fabricated offsets or treat unfound text as a verified quote.
     let nextQuote = item.quote;
@@ -762,10 +1220,10 @@ function applyEvidenceVerificationToItems(
       nextQuote = verified.primaryMatch.matchedText;
       nextStart = verified.primaryMatch.start;
       nextEnd = verified.primaryMatch.end;
-    } else if (verified.evidenceLabel === 'unsupported') {
+    } else if (syncedLabel === 'unsupported') {
       nextStart = null;
       nextEnd = null;
-    } else if (verified.evidenceLabel === 'assumption' && !verified.primaryMatch) {
+    } else if (syncedLabel === 'assumption' && !verified.primaryMatch) {
       nextQuote = null;
       nextStart = null;
       nextEnd = null;
@@ -777,8 +1235,8 @@ function applyEvidenceVerificationToItems(
       quote: nextQuote,
       start: nextStart,
       end: nextEnd,
-      evidenceType: verified.evidenceType,
-      evidenceLabel: verified.evidenceLabel,
+      evidenceType: syncedType,
+      evidenceLabel: syncedLabel,
       evidence: verified.evidence,
       confidence: verified.confidence,
       evidenceReason: verified.evidenceReason,
@@ -1817,7 +2275,13 @@ export function postProcessReview(requestText: string, payload: ModelReviewPaylo
   }
 
   const dedupedQuestions = dedupeQuestions(questions, requestText, items);
-  const finalized = finalizeConflicts(requestText, items, dedupedQuestions, payload.conflicts);
+  const enforced = enforceDeterministicReviewRules(
+    requestText,
+    items,
+    dedupedQuestions,
+    hasExplicitBudgetInText(requestText)
+  );
+  const finalized = finalizeConflicts(requestText, enforced.items, enforced.questions, payload.conflicts);
   const verifiedItems = applyEvidenceVerificationToItems(
     finalized.items,
     finalized.conflicts,
@@ -2359,12 +2823,25 @@ function buildDeterministicScopeChecks(
     const askTokens = significantTokens(located.matchedText);
     if (askTokens.length === 0) continue;
 
-    // 2. Check exclusion reversals (locked item says "no X", client now asks for X)
     let matchedItem: ScopeCheckLockedItemInput | null = null;
     let verdict: ScopeCheckVerdict = 'new';
     let reason = 'Not covered by any item in the locked scope.';
 
-    if (!isNegatedAsk(located.matchedText)) {
+    // 2. Check same-budget / no-extra-cost impact when the message asks for new work
+    if (!matchedItem && SAME_BUDGET_RE.test(located.matchedText)) {
+      const budgetItem = lockedItems.find((l) => l.topic === 'budget') ?? null;
+      if (budgetItem) {
+        matchedItem = budgetItem;
+        verdict = 'changes';
+        reason = `Asks to keep the same budget ("${budgetItem.quote || budgetItem.label}") while requesting additional work.`;
+      } else {
+        verdict = 'changes';
+        reason = 'Asks to keep the same budget/price while adding new work.';
+      }
+    }
+
+    // 3. Check exclusion reversals (locked item says "no X", client now asks for X)
+    if (!matchedItem && verdict !== 'changes' && !isNegatedAsk(located.matchedText)) {
       for (const locked of lockedItems) {
         const excluded = extractExclusionPhrase(locked);
         if (!excluded) continue;
@@ -2381,8 +2858,8 @@ function buildDeterministicScopeChecks(
       }
     }
 
-    // 3. Check direct coverage by an existing locked item
-    if (!matchedItem) {
+    // 4. Check direct coverage by an existing locked item
+    if (!matchedItem && verdict !== 'changes') {
       let bestScore = 0;
       let bestItem: ScopeCheckLockedItemInput | null = null;
       for (const locked of lockedItems) {
@@ -2416,6 +2893,34 @@ function buildDeterministicScopeChecks(
       topic: matchedItem ? matchedItem.topic : inferTopicFromText(located.matchedText),
       reason,
     });
+  }
+
+  // If the full message mentions keeping the same budget alongside new work, ensure it is flagged as a budget change.
+  const sameBudgetHit = SAME_BUDGET_RE.exec(newText);
+  const hasNewWork = results.some((r) => r.verdict === 'new');
+  const alreadyFlaggedBudget = results.some(
+    (r) => r.verdict === 'changes' && SAME_BUDGET_RE.test(r.quote)
+  );
+  if (sameBudgetHit && hasNewWork && !alreadyFlaggedBudget) {
+    const budgetItem = lockedItems.find((l) => l.topic === 'budget') ?? null;
+    const loc = locateQuoteInText(newText, sameBudgetHit[0]);
+    if (loc) {
+      results.push({
+        id: `sc-rule-${++seq}`,
+        ask: 'Keep the same budget for extra work',
+        quote: loc.matchedText,
+        start: loc.start,
+        end: loc.end,
+        verdict: 'changes',
+        relatedItemId: budgetItem ? budgetItem.id : null,
+        lockedQuote: budgetItem ? budgetItem.quote ?? budgetItem.label : null,
+        lockedLabel: budgetItem ? budgetItem.label : null,
+        topic: 'budget',
+        reason: budgetItem
+          ? `Requests extra work at the same budget ("${budgetItem.quote || budgetItem.label}"). Confirm price impact before agreeing.`
+          : 'Requests extra work at the same price. Confirm budget impact before agreeing.',
+      });
+    }
   }
 
   return results;
@@ -2532,10 +3037,13 @@ export function postProcessScopeCheck(
     });
   }
 
-  // Supplement any uncovered deterministic vague hits (e.g. "Make it pop").
+  // Supplement any uncovered deterministic vague hits (e.g. "Make it pop")
+  // and same-budget price impact flags when new work is requested.
   const fallbackItems = buildDeterministicScopeChecks(newText, lockedItems);
   for (const fb of fallbackItems) {
-    if (fb.verdict !== 'unclear') continue;
+    const isSameBudgetChange =
+      fb.verdict === 'changes' && fb.topic === 'budget' && SAME_BUDGET_RE.test(fb.quote);
+    if (fb.verdict !== 'unclear' && !isSameBudgetChange) continue;
     const alreadyCovered = items.some((ex) => overlaps(ex.start, ex.end, fb.start, fb.end));
     if (!alreadyCovered) {
       items.push({

@@ -598,10 +598,23 @@ export default function Projects({
 
                     <div className="flex flex-wrap items-center gap-2">
                       {statusTone === 'archived' ? (
-                        <span className="inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface-raised px-2 text-xs font-medium leading-4 text-ink-3">
-                          <Archive size={14} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />
-                          <span>{PROJECT_STATUS_LABELS[project.status]}</span>
-                        </span>
+                        <>
+                          <span className="inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface-raised px-2 text-xs font-medium leading-4 text-ink-3">
+                            <Archive size={14} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />
+                            <span>{PROJECT_STATUS_LABELS[project.status]}</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleArchiveToggle(project);
+                            }}
+                            className="inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-line-strong bg-surface-raised px-2.5 text-xs font-medium text-ink hover:bg-surface-sunk cursor-pointer transition-colors"
+                          >
+                            <ArchiveRestore size={12} strokeWidth={1.75} aria-hidden="true" />
+                            <span>Restore</span>
+                          </button>
+                        </>
                       ) : (
                         <StatusChip
                           status={statusTone}

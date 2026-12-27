@@ -110,8 +110,22 @@ function shouldIncludeConcreteQuote(item: ScopeLockedItem, detailQuote: string):
 }
 
 /**
+ * Returns the primary user-facing text for a locked scope item.
+ * When a model label omits concrete agreed figures, dates, or named pages,
+ * returns the verbatim evidence quote directly.
+ */
+export function resolveScopeDisplayLabel(item: ScopeLockedItem): string {
+  const detailQuote = getScopeItemDetailQuote(item);
+  if (detailQuote !== null && shouldIncludeConcreteQuote(item, detailQuote)) {
+    return detailQuote;
+  }
+  return item.label;
+}
+
+/**
  * Splits current items into confirmed locked-item snapshots and topics that
  * are not agreed yet (missing, unclear, or carrying an open conflict).
+ * Guarantees every decision topic appears in ONLY one of the two lists.
  */
 export function buildScopeSnapshotData(
   items: ReviewItem[],
@@ -125,9 +139,13 @@ export function buildScopeSnapshotData(
 } {
   const openConflictList = (conflicts ?? []).filter((c) => c.status === 'open');
   const openConflictTopics = new Set<DecisionTopic>(openConflictList.map((c) => c.topic));
+  const unclearTopics = new Set<DecisionTopic>(
+    items.filter((i) => i.status === 'unclear').map((i) => i.topic)
+  );
+  const blockedTopics = new Set<DecisionTopic>([...openConflictTopics, ...unclearTopics]);
 
   const confirmed = items
-    .filter((i) => i.status === 'confirmed' && !openConflictTopics.has(i.topic))
+    .filter((i) => i.status === 'confirmed' && !blockedTopics.has(i.topic))
     .slice(0, MAX_SCOPE_LOCKED_ITEMS);
 
   const lockedItems: ScopeLockedItem[] = confirmed.map((item) => ({
@@ -160,10 +178,8 @@ export function buildScopeSnapshotData(
   let openDecisionCount = 0;
 
   for (const topic of DECISION_TOPICS) {
-    const related = items.filter((i) => i.topic === topic);
-    const hasOpenIssue =
-      openConflictTopics.has(topic) || related.some((i) => i.status === 'unclear');
     const isCovered = confirmedTopics.has(topic);
+    const hasOpenIssue = blockedTopics.has(topic);
     if (!isCovered || hasOpenIssue) {
       notAgreedTopics.push(topic);
       openDecisionCount++;
@@ -201,12 +217,12 @@ export function buildScopeMessageParts(params: {
     if (group.length === 0) continue;
     lines.push(`${DISPLAY_TOPIC_NAMES[topic]}:`);
     for (const item of group) {
-      const detailQuote = getScopeItemDetailQuote(item);
-      const showQuote =
-        detailQuote !== null &&
-        (params.includeWording || shouldIncludeConcreteQuote(item, detailQuote));
-      const quoteSuffix = showQuote ? ` ("${detailQuote}")` : '';
-      lines.push(`- ${item.label}${quoteSuffix}`);
+      const displayLabel = resolveScopeDisplayLabel(item);
+      const usedQuoteAsLabel =
+        item.quote !== null && displayLabel.trim() === item.quote.trim();
+      const detailQuote = !usedQuoteAsLabel ? getScopeItemDetailQuote(item) : null;
+      const quoteSuffix = params.includeWording && detailQuote ? ` ("${detailQuote}")` : '';
+      lines.push(`- ${displayLabel}${quoteSuffix}`);
     }
     lines.push('');
   }

@@ -23,6 +23,7 @@ import {
   getLatestScopeVersion,
   getScopeItemDetailQuote,
   hasChangesSinceLastLock,
+  resolveScopeDisplayLabel,
 } from '../lib/scopeBuilder.ts';
 import { DISPLAY_TOPIC_NAMES } from '../lib/topics.ts';
 import { CheckSmallIcon, CopyIcon, UploadIcon } from './ProofMarks.tsx';
@@ -546,7 +547,10 @@ const ScopePanel = memo(function ScopePanel({
             <h3 className="text-[13px] leading-[18px] font-medium text-ink-2">In scope</h3>
             <ul className="space-y-2.5">
               {latestVersion.items.map((item) => {
-                const detailQuote = getScopeItemDetailQuote(item);
+                const primaryText = resolveScopeDisplayLabel(item);
+                const usedQuoteAsPrimary =
+                  item.quote !== null && primaryText.trim() === item.quote.trim();
+                const detailQuote = !usedQuoteAsPrimary ? getScopeItemDetailQuote(item) : null;
                 return (
                   <li
                     key={item.id}
@@ -555,7 +559,9 @@ const ScopePanel = memo(function ScopePanel({
                     <CheckSmallIcon size={15} className="mt-0.5 text-ink shrink-0" />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-baseline gap-x-1.5">
-                        <span className="font-medium">{item.label}</span>
+                        <span className="font-medium break-words [overflow-wrap:anywhere]">
+                          {primaryText}
+                        </span>
                         <span className="text-ink-3 text-[13px]">
                           ({DISPLAY_TOPIC_NAMES[item.topic]})
                         </span>

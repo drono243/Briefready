@@ -130,6 +130,7 @@ import {
 } from './lib/workspaceDraft.ts';
 import {
   initAskQuestions,
+  pruneResolvedQuestions,
   type AskQuestionState,
   type MessageFormat,
 } from './lib/askBuilder.ts';
@@ -243,6 +244,7 @@ interface ApprovalUndoSnapshot {
   label: string;
   review: ReviewResult;
   checklist: ChecklistItem[];
+  askQuestions: AskQuestionState[];
   pendingFollowup: PendingFollowupState | null;
 }
 
@@ -565,11 +567,11 @@ export default function App() {
       setBriefTitle(record.briefTitle);
       setBriefOverrides(record.briefOverrides);
       setChecklist(record.checklist);
-      setAskQuestions(
+      const restoredQuestions =
         Array.isArray(record.askQuestions) && record.askQuestions.length > 0
           ? record.askQuestions
-          : initAskQuestions(record.review.questions)
-      );
+          : initAskQuestions(record.review.questions);
+      setAskQuestions(pruneResolvedQuestions(restoredQuestions, record.review.items));
       setPendingFollowup(record.pendingFollowup ?? null);
       setLastScopeCheck(record.lastScopeCheck ?? null);
       setDraftSaved(true);
@@ -2273,9 +2275,56 @@ export default function App() {
     proposal: FollowupProposal,
     now: number
   ): ReviewItem[] => {
+    const buildProposalEvidence = (
+      targetStatus: ItemStatus,
+      sourceId: string,
+      quote: string,
+      start: number | null,
+      end: number | null,
+      label: string
+    ) => {
+      const trimmedQuote = quote.trim();
+      const hasExactSpan = trimmedQuote.length > 0 && start !== null && end !== null;
+      const isDirect =
+        hasExactSpan &&
+        label.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ') ===
+          trimmedQuote.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ');
+      return {
+        evidenceType: (isDirect ? 'direct_quote' : 'paraphrase') as 'direct_quote' | 'paraphrase',
+        evidenceLabel: (
+          targetStatus === 'confirmed'
+            ? isDirect
+              ? 'direct_quote'
+              : 'paraphrase'
+            : 'uncertain'
+        ) as 'direct_quote' | 'paraphrase' | 'uncertain',
+        evidence: hasExactSpan
+          ? [
+              {
+                sourceId,
+                exactText: trimmedQuote,
+                start,
+                end,
+                found: true,
+              },
+            ]
+          : [],
+        confidence: (targetStatus === 'confirmed' ? 'high' : 'medium') as 'high' | 'medium',
+      };
+    };
+
     if (proposal.kind === 'update') {
       return currentItems.map((item) => {
         if (item.id !== proposal.itemId) return item;
+        const nextLabel = proposal.label || item.label;
+        const ev = buildProposalEvidence(
+          proposal.toStatus,
+          proposal.sourceId,
+          proposal.quote,
+          proposal.start,
+          proposal.end,
+          nextLabel
+        );
         const entry: ItemHistoryEntry = {
           at: now,
           from: item.status,
@@ -2287,22 +2336,38 @@ export default function App() {
         return {
           ...item,
           status: proposal.toStatus,
-          label: proposal.label || item.label,
+          label: nextLabel,
+          statement: nextLabel,
           quote: proposal.quote,
           start: proposal.start,
           end: proposal.end,
           sourceId: proposal.sourceId,
           reason: proposal.reason,
+          evidenceType: ev.evidenceType,
+          evidenceLabel: ev.evidenceLabel,
+          evidence: ev.evidence,
+          confidence: ev.confidence,
+          evidenceReason: proposal.reason,
           history: [...(item.history ?? []), entry],
         };
       });
     }
+
+    const ev = buildProposalEvidence(
+      proposal.status,
+      proposal.sourceId,
+      proposal.quote,
+      proposal.start,
+      proposal.end,
+      proposal.label
+    );
 
     const newItem: ReviewItem = {
       id: `followup-${now}-${Math.random().toString(36).slice(2, 7)}`,
       status: proposal.status,
       category: proposal.category,
       label: proposal.label,
+      statement: proposal.label,
       quote: proposal.quote,
       start: proposal.start,
       end: proposal.end,
@@ -2310,6 +2375,11 @@ export default function App() {
       topic: proposal.topic,
       origin: 'model',
       sourceId: proposal.sourceId,
+      evidenceType: ev.evidenceType,
+      evidenceLabel: ev.evidenceLabel,
+      evidence: ev.evidence,
+      confidence: ev.confidence,
+      evidenceReason: proposal.reason,
       history: [
         {
           at: now,
@@ -2321,7 +2391,12 @@ export default function App() {
         },
       ],
     };
-    return [...currentItems, newItem];
+
+    // Replace a stale "missing" placeholder for the same topic when adding a confirmed/unclear item.
+    const filtered = currentItems.filter(
+      (item) => !(item.topic === proposal.topic && item.status === 'missing')
+    );
+    return [...filtered, newItem];
   };
 
   const scheduleApprovalUndo = useCallback((snapshot: ApprovalUndoSnapshot) => {
@@ -2391,11 +2466,21 @@ export default function App() {
         label: `Approved: ${proposal.label}`,
         review: currentReview,
         checklist: checklistRef.current,
+        askQuestions: askQuestions,
         pendingFollowup: currentPending,
       };
       const nextItems = sortReviewItems(
         applyProposalToItems(currentReview.items, proposal, Date.now())
       );
+      const settledTopics = new Set<DecisionTopic>();
+      const nextStatus = proposal.kind === 'update' ? proposal.toStatus : proposal.status;
+      if (nextStatus === 'confirmed') {
+        const resolvedTopic =
+          proposal.kind === 'update'
+            ? nextItems.find((i) => i.id === proposal.itemId)?.topic
+            : proposal.topic;
+        if (resolvedTopic) settledTopics.add(resolvedTopic);
+      }
       const remaining = currentPending.proposals.filter((p) => p.id !== proposal.id);
       const { nextConflicts, addedQuestions, suggestedClose } = mergeApprovedFollowupConflicts(
         currentReview,
@@ -2405,12 +2490,14 @@ export default function App() {
       );
 
       setReview({ ...currentReview, items: nextItems, conflicts: nextConflicts });
-      if (addedQuestions.length > 0) {
-        setAskQuestions((prev) => {
-          const ids = new Set(prev.map((q) => q.id));
-          return [...addedQuestions.filter((q) => !ids.has(q.id)), ...prev];
-        });
-      }
+      setAskQuestions((prev) => {
+        const ids = new Set(prev.map((q) => q.id));
+        const merged = [
+          ...addedQuestions.filter((q) => !ids.has(q.id)),
+          ...prev,
+        ];
+        return pruneResolvedQuestions(merged, nextItems, settledTopics);
+      });
       if (suggestedClose) {
         setCloseConflictSuggestion(suggestedClose);
       }
@@ -2419,7 +2506,7 @@ export default function App() {
       scheduleApprovalUndo(snapshot);
       setAnnouncement(`Approved change: ${proposal.label}. Undo available for 6 seconds.`);
     },
-    [scheduleApprovalUndo]
+    [askQuestions, scheduleApprovalUndo]
   );
 
   const handleSkipProposal = useCallback((proposalId: string) => {
@@ -2441,12 +2528,22 @@ export default function App() {
       label: `Approved ${count} ${count === 1 ? 'change' : 'changes'}.`,
       review: currentReview,
       checklist: checklistRef.current,
+      askQuestions: askQuestions,
       pendingFollowup: currentPending,
     };
     const now = Date.now();
     let nextItems = currentReview.items;
+    const settledTopics = new Set<DecisionTopic>();
     currentPending.proposals.forEach((proposal, idx) => {
       nextItems = applyProposalToItems(nextItems, proposal, now + idx);
+      const nextStatus = proposal.kind === 'update' ? proposal.toStatus : proposal.status;
+      if (nextStatus === 'confirmed') {
+        const resolvedTopic =
+          proposal.kind === 'update'
+            ? nextItems.find((i) => i.id === proposal.itemId)?.topic
+            : proposal.topic;
+        if (resolvedTopic) settledTopics.add(resolvedTopic);
+      }
     });
     const sorted = sortReviewItems(nextItems);
     const { nextConflicts, addedQuestions, suggestedClose } = mergeApprovedFollowupConflicts(
@@ -2457,12 +2554,14 @@ export default function App() {
     );
 
     setReview({ ...currentReview, items: sorted, conflicts: nextConflicts });
-    if (addedQuestions.length > 0) {
-      setAskQuestions((prev) => {
-        const ids = new Set(prev.map((q) => q.id));
-        return [...addedQuestions.filter((q) => !ids.has(q.id)), ...prev];
-      });
-    }
+    setAskQuestions((prev) => {
+      const ids = new Set(prev.map((q) => q.id));
+      const merged = [
+        ...addedQuestions.filter((q) => !ids.has(q.id)),
+        ...prev,
+      ];
+      return pruneResolvedQuestions(merged, sorted, settledTopics);
+    });
     if (suggestedClose) {
       setCloseConflictSuggestion(suggestedClose);
     }
@@ -2470,7 +2569,7 @@ export default function App() {
     setPendingFollowup(null);
     scheduleApprovalUndo(snapshot);
     setAnnouncement(`Approved ${count} changes. Undo available for 6 seconds.`);
-  }, [scheduleApprovalUndo]);
+  }, [askQuestions, scheduleApprovalUndo]);
 
   const handleUndoApproval = useCallback(() => {
     if (viewingReadOnlyReviewRef.current) return;
@@ -2479,6 +2578,7 @@ export default function App() {
       if (approvalUndoTimerRef.current !== null) window.clearTimeout(approvalUndoTimerRef.current);
       setReview(prev.review);
       setChecklist(prev.checklist);
+      setAskQuestions(prev.askQuestions);
       setPendingFollowup(prev.pendingFollowup);
       setAnnouncement('Undid last approved change.');
       return null;
