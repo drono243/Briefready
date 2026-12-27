@@ -645,10 +645,10 @@ export const Header = memo(function Header({
   return (
     <>
       <nav aria-label="Primary" className="contents">
-        {/* Desktop Floating Capsule (>= 768px) — capsule stays dead-centered; organizers button sits 12px to its right */}
-        <div className="hidden md:block fixed top-4 left-1/2 -translate-x-1/2 z-40">
+        {/* Desktop Floating Capsule (>= 768px) — all controls merged into one centered pill */}
+        <div className="hidden md:block fixed top-4 left-1/2 -translate-x-1/2 z-40 max-w-[calc(100vw-2rem)]">
           <div
-            className={`flex h-[56px] rounded-full py-2 pr-2 pl-5 items-center gap-3 capsule-surface transition-[border-color] duration-200 ${
+            className={`flex h-[56px] rounded-full py-2 pr-2 pl-5 items-center gap-2 lg:gap-2.5 capsule-surface transition-[border-color] duration-200 ${
               scrolled ? 'capsule-surface-scrolled' : ''
             }`}
           >
@@ -668,7 +668,7 @@ export const Header = memo(function Header({
                   scrollToTopAndFocusInput();
                 }
               }}
-              className="inline-flex items-center gap-2 text-[16px] leading-[22px] font-medium tracking-[-0.02em] text-ink whitespace-nowrap rounded-full py-1"
+              className="inline-flex items-center gap-2 text-[16px] leading-[22px] font-medium tracking-[-0.02em] text-ink whitespace-nowrap rounded-full py-1 shrink-0"
             >
               <BrandMark size={22} />
               <span>BriefReady</span>
@@ -684,7 +684,7 @@ export const Header = memo(function Header({
                   closeMenu(false);
                   onNavigateRoute('about', { sourceEl: e.currentTarget });
                 }}
-                className={`hidden lg:inline-flex items-center h-[36px] px-2.5 rounded-full text-[14px] whitespace-nowrap transition-colors duration-150 ${
+                className={`hidden lg:inline-flex items-center h-[36px] px-2.5 rounded-full text-[14px] whitespace-nowrap transition-colors duration-150 shrink-0 ${
                   activeRoute === 'about'
                     ? 'text-ink font-medium'
                     : 'text-ink-2 hover:text-ink'
@@ -700,7 +700,7 @@ export const Header = memo(function Header({
               onClick={toggleMenu}
               aria-expanded={isOpen}
               aria-controls="explore-nav-panel"
-              className="h-[40px] px-4 rounded-full border border-line-strong bg-transparent text-ink text-[14px] font-medium whitespace-nowrap inline-flex items-center gap-2.5 cursor-pointer transition-colors duration-200 hover:bg-surface-sunk"
+              className="h-[40px] px-4 rounded-full border border-line-strong bg-transparent text-ink text-[14px] font-medium whitespace-nowrap inline-flex items-center gap-2.5 cursor-pointer transition-colors duration-200 hover:bg-surface-sunk shrink-0"
             >
               <span>Explore</span>
               <MorphMenuIcon open={isOpen} />
@@ -713,16 +713,16 @@ export const Header = memo(function Header({
                   closeMenu(false);
                   onNewRequest();
                 }}
-                className="h-[40px] px-4 rounded-full border border-line-strong bg-transparent text-ink text-[14px] font-medium whitespace-nowrap cursor-pointer transition-colors duration-200 hover:bg-surface-sunk"
+                className="h-[40px] px-4 rounded-full border border-line-strong bg-transparent text-ink text-[14px] font-medium whitespace-nowrap cursor-pointer transition-colors duration-200 hover:bg-surface-sunk shrink-0"
               >
                 New request
               </button>
             ) : (
               <div
-                className={`overflow-hidden transition-[max-width,opacity,margin] duration-200 ease-out motion-reduce:transition-none ${
+                className={`overflow-hidden transition-[max-width,opacity,margin] duration-200 ease-out motion-reduce:transition-none shrink-0 ${
                   showTryIt && !isOrganizersPage
                     ? 'max-w-[110px] opacity-100 ml-0'
-                    : 'max-w-0 opacity-0 -ml-3 pointer-events-none'
+                    : 'max-w-0 opacity-0 -ml-2 lg:-ml-2.5 pointer-events-none'
                 }`}
                 aria-hidden={!showTryIt || isOrganizersPage}
               >
@@ -737,10 +737,8 @@ export const Header = memo(function Header({
               </div>
             )}
 
-            <ThemeToggle theme={theme} onToggle={onToggleTheme} />
-          </div>
+            <span aria-hidden="true" className="h-5 w-px bg-line-strong shrink-0 mx-0.5" />
 
-          <div className="absolute left-full top-1/2 -translate-y-1/2 ml-3 flex items-center gap-2">
             {onToggleOrganizers && (
               <button
                 ref={organizersBtnRef}
@@ -751,7 +749,7 @@ export const Header = memo(function Header({
                   onToggleOrganizers(e.currentTarget);
                 }}
                 aria-current={isOrganizersPage ? 'page' : undefined}
-                className="capsule-organizers h-[40px] px-3.5 lg:px-4 rounded-full text-[14px] font-medium whitespace-nowrap inline-flex items-center gap-2 cursor-pointer"
+                className="capsule-organizers capsule-organizers-inline h-[40px] px-3.5 lg:px-4 rounded-full text-[14px] font-medium whitespace-nowrap inline-flex items-center gap-2 cursor-pointer shrink-0"
               >
                 {isOrganizersPage ? (
                   <>
@@ -767,6 +765,8 @@ export const Header = memo(function Header({
               </button>
             )}
 
+            <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+
             {onNavigateRoute && !account && !isAuthPage && (
               <a
                 ref={authBtnRef}
@@ -777,14 +777,14 @@ export const Header = memo(function Header({
                   closeMenu(false);
                   onNavigateRoute('signup', { sourceEl: e.currentTarget });
                 }}
-                className="capsule-surface h-[40px] px-3.5 lg:px-4 rounded-full text-[14px] font-medium text-ink whitespace-nowrap inline-flex items-center cursor-pointer transition-colors duration-150 hover:border-line-strong"
+                className="h-[40px] px-3.5 lg:px-4 rounded-full border border-line-strong bg-surface-sunk text-[14px] font-medium text-ink whitespace-nowrap inline-flex items-center cursor-pointer transition-colors duration-150 hover:bg-surface shrink-0"
               >
                 Sign up
               </a>
             )}
 
             {account && (
-              <div className="relative flex items-center gap-1.5">
+              <div className="relative flex items-center shrink-0">
                 <button
                   ref={accountTriggerRef}
                   type="button"
@@ -796,15 +796,26 @@ export const Header = memo(function Header({
                     closeMenu(false);
                     setAccountMenuOpen((prev) => !prev);
                   }}
-                  className="capsule-surface w-[40px] h-[40px] rounded-full text-[14px] font-medium text-ink inline-flex items-center justify-center cursor-pointer transition-colors duration-150 hover:border-line-strong shrink-0"
+                  className={`h-[40px] rounded-full border border-line-strong bg-surface-sunk text-ink inline-flex items-center justify-center cursor-pointer transition-colors duration-150 hover:bg-surface shrink-0 ${
+                    account.isDemo ? 'pl-1 pr-3 gap-2' : 'w-[40px]'
+                  }`}
                 >
-                  <span aria-hidden="true">{account.email.charAt(0).toUpperCase()}</span>
-                </button>
-                {account.isDemo && (
-                  <span className="rounded-full border border-line-strong bg-surface-sunk px-2 py-0.5 text-[11px] leading-[14px] font-medium text-ink-2 whitespace-nowrap">
-                    Demo
+                  <span
+                    aria-hidden="true"
+                    className={`rounded-full text-[13px] font-semibold inline-flex items-center justify-center ${
+                      account.isDemo
+                        ? 'w-[30px] h-[30px] bg-surface border border-line text-ink'
+                        : 'text-[14px] font-medium'
+                    }`}
+                  >
+                    {account.email.charAt(0).toUpperCase()}
                   </span>
-                )}
+                  {account.isDemo && (
+                    <span className="text-[12px] leading-none font-medium text-ink-2 whitespace-nowrap">
+                      Demo
+                    </span>
+                  )}
+                </button>
 
                 {accountMenuOpen && (
                   <div
@@ -812,7 +823,7 @@ export const Header = memo(function Header({
                     id="header-account-menu"
                     role="menu"
                     aria-label="Account"
-                    className="absolute right-0 top-[48px] w-[248px] z-50"
+                    className="absolute right-0 top-[52px] w-[248px] z-50"
                   >
                     <ul className="flex flex-col gap-2 list-none p-0 m-0">
                       <li className={`rounded-[16px] capsule-surface px-4 py-3 ${reduced ? '' : 'animate-nav-row-enter'}`}>

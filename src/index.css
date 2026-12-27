@@ -373,6 +373,12 @@ html.theme-transition *::after {
     outline: 2px solid var(--status-confirmed);
     outline-offset: 2px;
   }
+
+  .capsule-organizers-inline {
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }
 
 /* Circular View Transition reveal for /organizers */
