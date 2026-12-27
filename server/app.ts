@@ -201,7 +201,7 @@ if (IS_PRODUCTION) {
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader(
       'Permissions-Policy',
-      'camera=(), microphone=(self), geolocation=(), payment=(), usb=()'
+      'camera=(), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=()'
     );
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
     next();

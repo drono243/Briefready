@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Mic, Pause, Play, Square, Trash2, Upload, X } from 'lucide-react';
+import { Mic, Monitor, Pause, Play, RefreshCw, Square, Trash2, Upload, X } from 'lucide-react';
 import {
   MAX_MEETING_DURATION_SEC,
   MAX_MEETING_FILE_BYTES,
@@ -8,6 +8,13 @@ import {
   formatTimestamp,
 } from '../lib/meetingValidation.ts';
 import { MEETING_UPLOAD_ACCEPT } from '../lib/meetingClient.ts';
+import {
+  ONLINE_MEETING_STEPS,
+  OnlineMeetingCaptureError,
+  detectOnlineMeetingSupport,
+  startOnlineMeetingCapture,
+  type OnlineMeetingCapture,
+} from '../lib/onlineMeetingAudio.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 
 interface MeetingRecorderModalProps {
@@ -23,7 +30,7 @@ interface MeetingRecorderModalProps {
 }
 
 type RecorderPhase = 'idle' | 'recording' | 'paused';
-type ModalTab = 'record' | 'upload';
+type ModalTab = 'record' | 'online' | 'upload';
 
 const SAFE_RECORD_BYTES_LIMIT = MAX_MEETING_FILE_BYTES - 512 * 1024; // 19.5 MB
 
@@ -61,15 +68,20 @@ export function MeetingRecorderModal({
   const [elapsedSec, setElapsedSec] = useState(0);
   const [recordedBytes, setRecordedBytes] = useState(0);
   const [audioLevel, setAudioLevel] = useState(0);
+  const [meetingLevel, setMeetingLevel] = useState(0);
+  const [micLevel, setMicLevel] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorCanRetry, setErrorCanRetry] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [starting, setStarting] = useState(false);
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+  const [activeMode, setActiveMode] = useState<'record' | 'online'>('record');
 
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const onlineCaptureRef = useRef<OnlineMeetingCapture | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<number | null>(null);
   const elapsedRef = useRef(0);
@@ -79,11 +91,14 @@ export function MeetingRecorderModal({
   const rafRef = useRef<number | null>(null);
   const phaseRef = useRef<RecorderPhase>('idle');
   phaseRef.current = phase;
+  const stopRecorderCleanlyRef = useRef<(discard: boolean) => void>(() => {});
 
   const isMicSupported =
     typeof navigator !== 'undefined' &&
     Boolean(navigator.mediaDevices?.getUserMedia) &&
     typeof MediaRecorder !== 'undefined';
+
+  const onlineSupport = detectOnlineMeetingSupport();
 
   const cleanupResources = useCallback(() => {
     if (timerRef.current !== null) {
@@ -98,11 +113,17 @@ export function MeetingRecorderModal({
       void audioCtxRef.current.close().catch(() => {});
       audioCtxRef.current = null;
     }
+    if (onlineCaptureRef.current) {
+      onlineCaptureRef.current.stopAll();
+      onlineCaptureRef.current = null;
+    }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
     setAudioLevel(0);
+    setMeetingLevel(0);
+    setMicLevel(0);
   }, []);
 
   const stopRecorderCleanly = useCallback(
@@ -133,19 +154,35 @@ export function MeetingRecorderModal({
     },
     [cleanupResources]
   );
+  stopRecorderCleanlyRef.current = stopRecorderCleanly;
 
-  // Warn user before leaving/refreshing while actively recording or paused.
+  // Warn user before leaving/refreshing and stop all tracks on pagehide while active.
   useEffect(() => {
     if (phase === 'idle') return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = '';
     };
+    const onPageHide = () => {
+      discardOnStopRef.current = true;
+      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+        try {
+          recorderRef.current.stop();
+        } catch {
+          // Ignore teardown error.
+        }
+      }
+      cleanupResources();
+    };
     window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [phase]);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  }, [phase, cleanupResources]);
 
-  // Stop mic immediately if modal closes (e.g., route change or Back/Forward).
+  // Stop mic and tab share immediately if modal closes (e.g., route change or Back/Forward).
   useEffect(() => {
     if (open) return;
     if (phaseRef.current !== 'idle') {
@@ -154,12 +191,14 @@ export function MeetingRecorderModal({
       cleanupResources();
     }
     setConfirmDiscardOpen(false);
+    setErrorCanRetry(false);
   }, [open, cleanupResources, stopRecorderCleanly]);
 
   // Escape handling and initial focus.
   useEffect(() => {
     if (!open) return;
     setErrorMsg(null);
+    setErrorCanRetry(false);
     closeBtnRef.current?.focus({ preventScroll: true });
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -212,6 +251,8 @@ export function MeetingRecorderModal({
 
     setStarting(true);
     setErrorMsg(null);
+    setErrorCanRetry(false);
+    setActiveMode('record');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
@@ -323,6 +364,118 @@ export function MeetingRecorderModal({
     }
   };
 
+  const handleStartOnlineRecording = async () => {
+    if (!consent || starting || phase !== 'idle') return;
+    if (!onlineSupport.supported) {
+      setErrorMsg(
+        onlineSupport.reason ?? 'Online meeting recording requires desktop Chrome or Edge.'
+      );
+      setErrorCanRetry(false);
+      return;
+    }
+
+    setStarting(true);
+    setErrorMsg(null);
+    setErrorCanRetry(false);
+    setActiveMode('online');
+
+    try {
+      const capture = await startOnlineMeetingCapture({
+        onShareEnded: () => {
+          // User ended tab sharing from browser UI: keep everything recorded so far.
+          stopRecorderCleanlyRef.current(false);
+        },
+      });
+      onlineCaptureRef.current = capture;
+
+      const tickLevels = () => {
+        if (!onlineCaptureRef.current) return;
+        if (phaseRef.current === 'recording') {
+          const levels = onlineCaptureRef.current.getLevels();
+          setMeetingLevel(levels.meetingLevel);
+          setMicLevel(levels.micLevel);
+        } else {
+          setMeetingLevel(0);
+          setMicLevel(0);
+        }
+        rafRef.current = window.requestAnimationFrame(tickLevels);
+      };
+      rafRef.current = window.requestAnimationFrame(tickLevels);
+
+      const chosenMime = pickRecordingMimeType();
+      const recorder = chosenMime
+        ? new MediaRecorder(capture.mixedStream, { mimeType: chosenMime, audioBitsPerSecond: 64_000 })
+        : new MediaRecorder(capture.mixedStream, { audioBitsPerSecond: 64_000 });
+      recorderRef.current = recorder;
+      chunksRef.current = [];
+      elapsedRef.current = 0;
+      bytesRef.current = 0;
+      discardOnStopRef.current = false;
+      setElapsedSec(0);
+      setRecordedBytes(0);
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          chunksRef.current.push(ev.data);
+          bytesRef.current += ev.data.size;
+          setRecordedBytes(bytesRef.current);
+          if (bytesRef.current >= SAFE_RECORD_BYTES_LIMIT) {
+            stopRecorderCleanly(false);
+          }
+        }
+      };
+
+      recorder.onstop = () => {
+        const shouldDiscard = discardOnStopRef.current;
+        const mimeType = recorder.mimeType || chosenMime || 'audio/webm';
+        const finalDuration = elapsedRef.current;
+        const blobs = [...chunksRef.current];
+        cleanupResources();
+        recorderRef.current = null;
+        chunksRef.current = [];
+        elapsedRef.current = 0;
+        bytesRef.current = 0;
+        setPhase('idle');
+        setElapsedSec(0);
+        setRecordedBytes(0);
+
+        if (shouldDiscard) return;
+
+        const combined = new Blob(blobs, { type: mimeType });
+        if (combined.size === 0) {
+          setErrorMsg(
+            'No audio was captured. Make sure "Share tab audio" is enabled and your mic is working, then retry.'
+          );
+          setErrorCanRetry(true);
+          return;
+        }
+        const ext = extensionForMime(mimeType);
+        const stamp = new Date().toISOString().slice(11, 16).replace(':', '');
+        onAudioReady({
+          blob: combined,
+          fileName: `online-meeting-${stamp}.${ext}`,
+          consentConfirmed: true,
+          durationSec: Math.max(1, finalDuration),
+        });
+      };
+
+      recorder.start(1000);
+      setPhase('recording');
+      startTimer();
+    } catch (err) {
+      cleanupResources();
+      if (err instanceof OnlineMeetingCaptureError) {
+        setErrorMsg(err.message);
+        setErrorCanRetry(err.canRetry);
+      } else {
+        setErrorMsg('Could not start online meeting recording. Please retry.');
+        setErrorCanRetry(true);
+      }
+    } finally {
+      setStarting(false);
+    }
+  };
+
   const handlePauseToggle = () => {
     const recorder = recorderRef.current;
     if (!recorder) return;
@@ -331,6 +484,8 @@ export function MeetingRecorderModal({
         recorder.pause();
         setPhase('paused');
         setAudioLevel(0);
+        setMeetingLevel(0);
+        setMicLevel(0);
       } else if (phase === 'paused' && recorder.state === 'paused') {
         recorder.resume();
         setPhase('recording');
@@ -449,13 +604,13 @@ export function MeetingRecorderModal({
             <span className="text-[13px] leading-[19px] text-ink font-medium">
               All participants agreed to be recorded
               <span className="block text-[12px] font-normal text-ink-3 mt-0.5">
-                Required before starting the microphone or transcribing an uploaded recording.
+                Required before starting a recording or transcribing an uploaded file.
               </span>
             </span>
           </label>
 
           {/* Mode switch */}
-          <div role="tablist" aria-label="Audio input method" className="grid grid-cols-2 gap-1 p-1 rounded-full border border-line bg-surface-sunk">
+          <div role="tablist" aria-label="Audio input method" className="grid grid-cols-3 gap-1 p-1 rounded-full border border-line bg-surface-sunk">
             <button
               type="button"
               role="tab"
@@ -464,8 +619,9 @@ export function MeetingRecorderModal({
               onClick={() => {
                 setTab('record');
                 setErrorMsg(null);
+                setErrorCanRetry(false);
               }}
-              className={`min-h-[36px] rounded-full text-[13px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+              className={`min-h-[36px] px-2 rounded-full text-[12px] sm:text-[13px] font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
                 tab === 'record' ? 'bg-primary-fill text-primary-text' : 'text-ink-2 hover:text-ink'
               }`}
             >
@@ -475,13 +631,31 @@ export function MeetingRecorderModal({
             <button
               type="button"
               role="tab"
+              aria-selected={tab === 'online'}
+              disabled={phase !== 'idle'}
+              onClick={() => {
+                setTab('online');
+                setErrorMsg(null);
+                setErrorCanRetry(false);
+              }}
+              className={`min-h-[36px] px-2 rounded-full text-[12px] sm:text-[13px] font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                tab === 'online' ? 'bg-primary-fill text-primary-text' : 'text-ink-2 hover:text-ink'
+              }`}
+            >
+              <Monitor size={14} aria-hidden="true" />
+              <span>Online meeting</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={tab === 'upload'}
               disabled={phase !== 'idle'}
               onClick={() => {
                 setTab('upload');
                 setErrorMsg(null);
+                setErrorCanRetry(false);
               }}
-              className={`min-h-[36px] rounded-full text-[13px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+              className={`min-h-[36px] px-2 rounded-full text-[12px] sm:text-[13px] font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
                 tab === 'upload' ? 'bg-primary-fill text-primary-text' : 'text-ink-2 hover:text-ink'
               }`}
             >
@@ -493,9 +667,20 @@ export function MeetingRecorderModal({
           {errorMsg && (
             <div
               role="alert"
-              className="rounded-[12px] border border-conflict-border bg-conflict-bg px-3.5 py-2.5 text-[13px] leading-[19px] text-conflict"
+              className="rounded-[12px] border border-conflict-border bg-conflict-bg px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-[13px] leading-[19px] text-conflict"
             >
-              {errorMsg}
+              <p className="min-w-0 flex-1">{errorMsg}</p>
+              {tab === 'online' && errorCanRetry && onlineSupport.supported && phase === 'idle' && (
+                <button
+                  type="button"
+                  disabled={!consent || starting}
+                  onClick={() => void handleStartOnlineRecording()}
+                  className="min-h-[32px] px-3 rounded-full border border-conflict-border bg-surface text-ink text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer hover:bg-surface-sunk disabled:opacity-45 disabled:cursor-not-allowed"
+                >
+                  <RefreshCw size={12} aria-hidden="true" />
+                  <span>Retry</span>
+                </button>
+              )}
             </div>
           )}
 
@@ -545,6 +730,160 @@ export function MeetingRecorderModal({
                       style={{ width: `${Math.max(4, Math.round(audioLevel * 100))}%` }}
                     />
                   </div>
+
+                  <div className="flex flex-wrap items-center justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={handlePauseToggle}
+                      className="min-h-[40px] px-4 rounded-full border border-line-strong bg-surface text-ink text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer hover:bg-surface-sunk"
+                    >
+                      {phase === 'recording' ? (
+                        <>
+                          <Pause size={14} aria-hidden="true" />
+                          <span>Pause</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play size={14} aria-hidden="true" />
+                          <span>Resume</span>
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleStopAndUse}
+                      className="min-h-[40px] px-5 rounded-full bg-primary-fill text-primary-text text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer hover:opacity-90"
+                    >
+                      <Square size={13} aria-hidden="true" />
+                      <span>Stop and transcribe</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDiscard}
+                      className="min-h-[40px] px-4 rounded-full border border-line bg-transparent text-ink-2 text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer hover:text-conflict hover:border-conflict-border"
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                      <span>Discard</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : tab === 'online' ? (
+            <div className="rounded-[18px] border border-line bg-surface-raised p-5 space-y-4">
+              {!onlineSupport.supported ? (
+                <div className="text-center space-y-2 py-2">
+                  <p className="text-[14px] font-medium text-ink">
+                    Record online meeting is not supported in this browser
+                  </p>
+                  <p className="text-[13px] leading-[19px] text-ink-2">
+                    {onlineSupport.reason ??
+                      'Use desktop Chrome or Edge to capture tab audio and your microphone.'}
+                  </p>
+                </div>
+              ) : phase === 'idle' ? (
+                <div className="space-y-4">
+                  <div className="space-y-1 text-center">
+                    <p className="text-[14px] font-medium text-ink">
+                      Record online meeting
+                    </p>
+                    <p className="text-[12px] text-ink-3">
+                      Captures both tab audio and your mic with echo cancellation. Screen video is never saved.
+                    </p>
+                  </div>
+
+                  <ol className="rounded-[14px] border border-line bg-surface px-4 py-3 space-y-2 text-left text-[13px] leading-[19px] text-ink-2">
+                    {ONLINE_MEETING_STEPS.map((step) => (
+                      <li key={step.number} className="flex items-start gap-2.5">
+                        <span className="mt-[1px] inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-line-strong bg-surface-sunk text-[11px] font-medium text-ink">
+                          {step.number}
+                        </span>
+                        <span>{step.text}</span>
+                      </li>
+                    ))}
+                  </ol>
+
+                  <div className="flex justify-center pt-1">
+                    <button
+                      type="button"
+                      disabled={!consent || starting}
+                      onClick={() => void handleStartOnlineRecording()}
+                      className="min-h-[44px] px-6 rounded-full bg-primary-fill text-primary-text text-[14px] font-medium inline-flex items-center gap-2 cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      <Monitor size={16} aria-hidden="true" />
+                      <span>
+                        {starting ? 'Waiting for tab & mic...' : 'Start recording'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-4 text-center">
+                  <div className="space-y-1">
+                    <p className="font-mono text-[30px] leading-[36px] text-ink tabular-nums">
+                      {formatTimestamp(elapsedSec)}
+                      <span className="text-[14px] text-ink-3 font-normal"> / 10:00</span>
+                    </p>
+                    <p className="text-[12px] text-ink-2">
+                      {phase === 'recording'
+                        ? activeMode === 'online'
+                          ? 'Recording online meeting'
+                          : 'Recording in progress'
+                        : 'Recording paused'}{' '}
+                      · {formatAudioSize(recordedBytes)}
+                    </p>
+                  </div>
+
+                  {/* Dual audio level indicators for meeting tab audio and local mic */}
+                  <div className="w-full max-w-[320px] mx-auto space-y-2.5 text-left">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[12px] text-ink-2">
+                        <span>Meeting audio</span>
+                        <span className="text-ink-3 tabular-nums">
+                          {phase === 'recording' && meetingLevel > 0.04 ? 'Active' : 'Quiet'}
+                        </span>
+                      </div>
+                      <div
+                        role="meter"
+                        aria-label="Meeting audio"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={Math.round(meetingLevel * 100)}
+                        className="h-2 w-full rounded-full bg-surface-sunk overflow-hidden"
+                      >
+                        <div
+                          className="h-full rounded-full bg-ink transition-[width] duration-75"
+                          style={{ width: `${Math.max(3, Math.round(meetingLevel * 100))}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[12px] text-ink-2">
+                        <span>Your mic</span>
+                        <span className="text-ink-3 tabular-nums">
+                          {phase === 'recording' && micLevel > 0.04 ? 'Active' : 'Quiet'}
+                        </span>
+                      </div>
+                      <div
+                        role="meter"
+                        aria-label="Your mic"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={Math.round(micLevel * 100)}
+                        className="h-2 w-full rounded-full bg-surface-sunk overflow-hidden"
+                      >
+                        <div
+                          className="h-full rounded-full bg-ink transition-[width] duration-75"
+                          style={{ width: `${Math.max(3, Math.round(micLevel * 100))}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <p className="text-[12px] text-ink-3">
+                    Only mixed audio is recorded. Ending tab sharing saves what was recorded so far.
+                  </p>
 
                   <div className="flex flex-wrap items-center justify-center gap-2.5">
                     <button

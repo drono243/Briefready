@@ -24,6 +24,12 @@ import {
   renameSpeakerInSegments,
   validateMeetingAudioBytes,
 } from '../src/lib/meetingValidation.ts';
+import {
+  ONLINE_MEETING_STEPS,
+  classifyOnlineMeetingError,
+  detectOnlineMeetingSupport,
+  hasDisplayAudioTrack,
+} from '../src/lib/onlineMeetingAudio.ts';
 
 let passed = 0;
 let failed = 0;
@@ -342,6 +348,83 @@ async function runTests() {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  await test('7. Record online meeting checks browser support, tab audio, errors, mixing, cleanup, and display-capture header', () => {
+    const chromeWinUa =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+    const edgeWinUa =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0';
+    const firefoxUa =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:132.0) Gecko/20100101 Firefox/132.0';
+    const safariUa =
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
+    const androidChromeUa =
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+
+    const fullApis = {
+      isMobile: false,
+      hasGetDisplayMedia: true,
+      hasGetUserMedia: true,
+      hasMediaRecorder: true,
+      hasAudioContext: true,
+    };
+
+    assert.equal(detectOnlineMeetingSupport({ ...fullApis, userAgent: chromeWinUa }).supported, true);
+    assert.equal(detectOnlineMeetingSupport({ ...fullApis, userAgent: edgeWinUa }).supported, true);
+    assert.equal(detectOnlineMeetingSupport({ ...fullApis, userAgent: firefoxUa }).supported, false);
+    assert.equal(detectOnlineMeetingSupport({ ...fullApis, userAgent: safariUa }).supported, false);
+    assert.equal(detectOnlineMeetingSupport({ ...fullApis, userAgent: androidChromeUa }).supported, false);
+    assert.equal(detectOnlineMeetingSupport({ ...fullApis, userAgent: chromeWinUa, isMobile: true }).supported, false);
+    assert.equal(
+      detectOnlineMeetingSupport({ ...fullApis, userAgent: chromeWinUa, hasGetDisplayMedia: false }).supported,
+      false
+    );
+
+    assert.equal(ONLINE_MEETING_STEPS.length, 3);
+    assert.ok(ONLINE_MEETING_STEPS.some((s) => s.text.includes('Share tab audio')));
+
+    assert.equal(hasDisplayAudioTrack({ getAudioTracks: () => [] }), false);
+    assert.equal(hasDisplayAudioTrack({ getAudioTracks: () => [{ readyState: 'ended' }] }), false);
+    assert.equal(hasDisplayAudioTrack({ getAudioTracks: () => [{ readyState: 'live' }] }), true);
+
+    const cancelled = classifyOnlineMeetingError(Object.assign(new Error('cancelled by user'), { name: 'AbortError' }), 'display');
+    assert.equal(cancelled.code, 'PICKER_CANCELLED');
+    assert.equal(cancelled.canRetry, true);
+
+    const displayDenied = classifyOnlineMeetingError(Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' }), 'display');
+    assert.equal(displayDenied.code, 'DISPLAY_DENIED');
+    assert.equal(displayDenied.canRetry, true);
+
+    const micDenied = classifyOnlineMeetingError(Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' }), 'mic');
+    assert.equal(micDenied.code, 'MIC_DENIED');
+    assert.equal(micDenied.canRetry, true);
+
+    const micBusy = classifyOnlineMeetingError(Object.assign(new Error('busy'), { name: 'NotReadableError' }), 'mic');
+    assert.equal(micBusy.code, 'MIC_BUSY');
+    assert.equal(micBusy.canRetry, true);
+
+    const helperSrc = fs.readFileSync(path.resolve('src/lib/onlineMeetingAudio.ts'), 'utf8');
+    assert.match(helperSrc, /getDisplayMedia/);
+    assert.match(helperSrc, /video:\s*true/);
+    assert.match(helperSrc, /echoCancellation:\s*true/);
+    assert.match(helperSrc, /createMediaStreamDestination/);
+    assert.match(helperSrc, /destination\.stream\.getAudioTracks\(\)/);
+    assert.match(helperSrc, /NO_TAB_AUDIO/);
+    assert.match(helperSrc, /addEventListener\('ended'/);
+
+    const modalSrc = fs.readFileSync(path.resolve('src/components/MeetingRecorderModal.tsx'), 'utf8');
+    assert.match(modalSrc, /Online meeting/);
+    assert.match(modalSrc, /Record online meeting/);
+    assert.match(modalSrc, /Meeting audio/);
+    assert.match(modalSrc, /Your mic/);
+    assert.match(modalSrc, /pagehide/);
+    assert.match(modalSrc, /stopRecorderCleanlyRef\.current\(false\)/);
+    assert.match(modalSrc, /Record live/);
+    assert.match(modalSrc, /Upload audio/);
+
+    const serverAppSrc = fs.readFileSync(path.resolve('server/app.ts'), 'utf8');
+    assert.match(serverAppSrc, /display-capture=\(self\)/);
   });
 
   console.log(`\nSummary: ${passed} passed, ${failed} failed`);
