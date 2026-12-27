@@ -10,19 +10,19 @@ import type {
   OcrStoredFile,
 } from '../types/ocr.ts';
 
-export const MAX_OCR_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
+export const MAX_OCR_FILE_BYTES = 3 * 1024 * 1024; // 3 MB (fits Vercel 4.5 MB limit after base64)
 export const MAX_OCR_PAGES = 50;
 export const MAX_OCR_LINES_PER_PAGE = 500;
 export const MAX_OCR_LINE_LENGTH = 1000;
 export const MAX_OCR_NOTE_LENGTH = 300;
-// Base64 overhead for a 10 MB binary file is ~13.34 MB. Allow a small margin for JSON framing.
+// Base64 overhead (~33%) for a 3 MB binary file is ~4.00 MB (4,194,304 bytes). Allow margin for JSON framing.
 export const MAX_OCR_BASE64_LENGTH = Math.ceil((MAX_OCR_FILE_BYTES * 4) / 3) + 1024;
 
 export const OCR_ALLOWED_EXTENSIONS = new Set(['pdf', 'jpg', 'jpeg', 'png']);
 
 export const OCR_FILE_ERROR_MESSAGES: Record<OcrFileErrorCode, string> = {
   EMPTY: 'This file is empty. Please choose a PDF, JPG, or PNG with readable content.',
-  TOO_LARGE: 'This file is larger than 10 MB. Please upload a smaller PDF, JPG, or PNG.',
+  TOO_LARGE: 'This file is larger than 3 MB. Please upload a smaller PDF, JPG, or PNG.',
   UNSUPPORTED_TYPE: 'Unsupported file type. Please upload a PDF, JPG, or PNG file.',
   PASSWORD_PROTECTED:
     'This PDF is password-protected. Please remove the password and upload it again.',
@@ -128,7 +128,7 @@ function bytesToLatin1Snippet(bytes: Uint8Array, start: number, end: number): st
 
 /**
  * Checks whether a PDF appears encrypted/password-protected using raw dictionary markers.
- * Scans head and tail chunks as well as the full buffer for files up to 10 MB.
+ * Scans head and tail chunks as well as the full buffer for files up to 3 MB.
  */
 export function isPdfEncryptedHeuristic(bytes: Uint8Array): boolean {
   const encryptPattern = /\/Encrypt\s*(?:<<|\d+\s+\d+\s+R)/;

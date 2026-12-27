@@ -3,6 +3,7 @@ import {
   FileExtractError,
 } from './fileExtract.ts';
 import {
+  MAX_OCR_FILE_BYTES,
   OCR_FILE_ERROR_MESSAGES,
   getFileExtension,
   validateOcrFileBytes,
@@ -141,11 +142,13 @@ async function runServerOcr(params: {
   if (!response.ok) {
     const canRetry = response.status === 429 || response.status >= 500;
     const message =
-      response.status === 429
-        ? payload?.error || 'Too many scans right now. Wait a moment and retry.'
-        : response.status === 504
-          ? payload?.error || 'Reading this file timed out. Try again or use a smaller file.'
-          : payload?.error || 'Could not extract text from this file right now. Please retry.';
+      response.status === 413
+        ? payload?.error || OCR_FILE_ERROR_MESSAGES.TOO_LARGE
+        : response.status === 429
+          ? payload?.error || 'Too many scans right now. Wait a moment and retry.'
+          : response.status === 504
+            ? payload?.error || 'Reading this file timed out. Try again or use a smaller file.'
+            : payload?.error || 'Could not extract text from this file right now. Please retry.';
     throw new UnifiedUploadError(message, canRetry);
   }
 
@@ -230,8 +233,11 @@ export async function processUploadedFile(
     }
   }
 
-  // 2. Images go straight through magic-byte checks + server OCR.
+  // 2. Images go straight through size/magic-byte checks + server OCR.
   if (isImage) {
+    if (file.size > MAX_OCR_FILE_BYTES) {
+      throw new UnifiedUploadError(OCR_FILE_ERROR_MESSAGES.TOO_LARGE, false);
+    }
     onStatus('Checking image...');
     const buffer = await file.arrayBuffer();
     const bytes = new Uint8Array(buffer);
@@ -251,7 +257,7 @@ export async function processUploadedFile(
   }
 
   // 3. PDF: try instant local text extraction first (if <= 5 MB).
-  //    If it has no selectable text (scanned PDF) or is > 5 MB (up to 10 MB), run server OCR.
+  //    If it has no selectable text (scanned PDF) or is > 5 MB, require <= 3 MB for server OCR.
   onStatus('Reading PDF...');
   if (file.size <= 5 * 1024 * 1024) {
     try {
@@ -285,6 +291,9 @@ export async function processUploadedFile(
     }
   }
 
+  if (file.size > MAX_OCR_FILE_BYTES) {
+    throw new UnifiedUploadError(OCR_FILE_ERROR_MESSAGES.TOO_LARGE, false);
+  }
   onStatus('Checking scanned PDF...');
   const buffer = await file.arrayBuffer();
   const bytes = new Uint8Array(buffer);

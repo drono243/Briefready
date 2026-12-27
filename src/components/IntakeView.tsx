@@ -722,7 +722,7 @@ export const IntakeView = memo(function IntakeView({
                 </button>
               </div>
               <span className="text-[13px] leading-[20px] text-ink-3">
-                PDF, DOCX, TXT, MD, JPG, PNG, MP3, WAV, M4A, WEBM, MP4
+                Docs (PDF, DOCX, TXT, MD up to 5 MB) · Scans/images (PDF, JPG, PNG) &amp; audio (MP3, WAV, M4A, WEBM, MP4) up to 3 MB
               </span>
             </div>
           </div>

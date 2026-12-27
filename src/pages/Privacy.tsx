@@ -146,8 +146,10 @@ export default function Privacy({
             choose <strong className="font-medium text-ink">Record online meeting</strong> (desktop Chrome
             or Edge), your browser mixes tab audio and echo-cancelled mic audio locally using the Web
             Audio API—screen video is never recorded or uploaded. Audio is sent to{' '}
-            <code className="font-mono text-[13px] text-ink">/api/transcribe</code> (larger files above
-            8 MB use the Gemini Files API) and is not permanently saved on our server.
+            <code className="font-mono text-[13px] text-ink">/api/transcribe</code> (inline within
+            Vercel&apos;s 4.5 MB request limit after base64 encoding; live and online recordings
+            encode at 32 kbps and stop automatically at 10 minutes or before 3 MB while keeping what
+            was recorded) and is not permanently saved on our server.
           </li>
         </ul>
       </InfoSection>
@@ -249,8 +251,8 @@ export default function Privacy({
           does not permanently save submitted client requests, replies, generated briefs, scanned
           files, or meeting audio on our server. Files sent to <code className="font-mono text-[13px] text-ink">/api/ocr</code>{' '}
           or <code className="font-mono text-[13px] text-ink">/api/transcribe</code> are processed
-          transiently to return text or transcript segments (larger audio files above 8 MB are
-          uploaded via the Gemini Files API).
+          transiently to return text or transcript segments (capped at {MAX_OCR_MB} MB / {MAX_MEETING_MB} MB
+          so base64 JSON stays below Vercel&apos;s 4.5 MB serverless request body limit).
         </p>
         <p>To operate the service safely and prevent abuse, our backend handles limited technical data:</p>
         <ul className="list-disc pl-5 space-y-1.5">

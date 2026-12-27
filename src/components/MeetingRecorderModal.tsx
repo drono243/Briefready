@@ -4,6 +4,7 @@ import { Mic, Monitor, Pause, Play, RefreshCw, Square, Trash2, Upload, X } from 
 import {
   MAX_MEETING_DURATION_SEC,
   MAX_MEETING_FILE_BYTES,
+  MEETING_FILE_ERROR_MESSAGES,
   formatAudioSize,
   formatTimestamp,
 } from '../lib/meetingValidation.ts';
@@ -32,7 +33,8 @@ interface MeetingRecorderModalProps {
 type RecorderPhase = 'idle' | 'recording' | 'paused';
 type ModalTab = 'record' | 'online' | 'upload';
 
-const SAFE_RECORD_BYTES_LIMIT = MAX_MEETING_FILE_BYTES - 512 * 1024; // 19.5 MB
+const RECORDING_BITRATE_BPS = 32_000; // 32 kbps (~2.4 MB for a full 10-minute call)
+const SAFE_RECORD_BYTES_LIMIT = MAX_MEETING_FILE_BYTES - 256 * 1024; // 2.75 MB (auto-stop safely before 3 MB)
 
 function pickRecordingMimeType(): string | undefined {
   if (typeof MediaRecorder === 'undefined') return undefined;
@@ -290,8 +292,8 @@ export function MeetingRecorderModal({
 
       const chosenMime = pickRecordingMimeType();
       const recorder = chosenMime
-        ? new MediaRecorder(stream, { mimeType: chosenMime, audioBitsPerSecond: 64_000 })
-        : new MediaRecorder(stream, { audioBitsPerSecond: 64_000 });
+        ? new MediaRecorder(stream, { mimeType: chosenMime, audioBitsPerSecond: RECORDING_BITRATE_BPS })
+        : new MediaRecorder(stream, { audioBitsPerSecond: RECORDING_BITRATE_BPS });
       recorderRef.current = recorder;
       chunksRef.current = [];
       elapsedRef.current = 0;
@@ -302,6 +304,10 @@ export function MeetingRecorderModal({
 
       recorder.ondataavailable = (ev) => {
         if (ev.data && ev.data.size > 0) {
+          if (bytesRef.current + ev.data.size > MAX_MEETING_FILE_BYTES) {
+            stopRecorderCleanly(false);
+            return;
+          }
           chunksRef.current.push(ev.data);
           bytesRef.current += ev.data.size;
           setRecordedBytes(bytesRef.current);
@@ -404,8 +410,8 @@ export function MeetingRecorderModal({
 
       const chosenMime = pickRecordingMimeType();
       const recorder = chosenMime
-        ? new MediaRecorder(capture.mixedStream, { mimeType: chosenMime, audioBitsPerSecond: 64_000 })
-        : new MediaRecorder(capture.mixedStream, { audioBitsPerSecond: 64_000 });
+        ? new MediaRecorder(capture.mixedStream, { mimeType: chosenMime, audioBitsPerSecond: RECORDING_BITRATE_BPS })
+        : new MediaRecorder(capture.mixedStream, { audioBitsPerSecond: RECORDING_BITRATE_BPS });
       recorderRef.current = recorder;
       chunksRef.current = [];
       elapsedRef.current = 0;
@@ -416,6 +422,10 @@ export function MeetingRecorderModal({
 
       recorder.ondataavailable = (ev) => {
         if (ev.data && ev.data.size > 0) {
+          if (bytesRef.current + ev.data.size > MAX_MEETING_FILE_BYTES) {
+            stopRecorderCleanly(false);
+            return;
+          }
           chunksRef.current.push(ev.data);
           bytesRef.current += ev.data.size;
           setRecordedBytes(bytesRef.current);
@@ -530,7 +540,7 @@ export function MeetingRecorderModal({
       return;
     }
     if (file.size > MAX_MEETING_FILE_BYTES) {
-      setErrorMsg('This file is larger than 20 MB. Please upload a shorter or compressed recording.');
+      setErrorMsg(MEETING_FILE_ERROR_MESSAGES.TOO_LARGE);
       return;
     }
     onAudioReady({
@@ -574,7 +584,7 @@ export function MeetingRecorderModal({
           <div>
             <h2 className="text-[16px] font-semibold text-ink">Record meeting</h2>
             <p className="text-[12px] text-ink-3">
-              Max 10 minutes or 20 MB · MP3, WAV, M4A, WEBM, MP4
+              Max 10 minutes or 3 MB · MP3, WAV, M4A, WEBM, MP4
             </p>
           </div>
           <button
@@ -953,7 +963,7 @@ export function MeetingRecorderModal({
                 Drop a meeting recording here, or choose a file
               </p>
               <p className="text-[12px] text-ink-3">
-                MP3, WAV, M4A, WEBM, or MP4 · up to 20 MB and 10 minutes
+                MP3, WAV, M4A, WEBM, or MP4 · up to 3 MB and 10 minutes
               </p>
               <button
                 type="button"

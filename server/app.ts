@@ -275,11 +275,11 @@ for (const apiPath of ['/api/review', '/api/followup', '/api/scope-check', '/api
   });
 }
 
-// Allow up to 28 MB strictly on /api/transcribe (20 MB audio encoded as base64 is ~26.7 MB).
-app.use('/api/transcribe', express.json({ limit: '28mb', strict: true }));
+// Allow up to 4.2 MB strictly on /api/transcribe (3 MB audio base64 is ~4.00 MB, safely below Vercel's 4.5 MB limit).
+app.use('/api/transcribe', express.json({ limit: '4.2mb', strict: true }));
 
-// Allow up to 15 MB strictly on /api/ocr (10 MB binary file encoded as base64 is ~13.4 MB).
-app.use('/api/ocr', express.json({ limit: '15mb', strict: true }));
+// Allow up to 4.2 MB strictly on /api/ocr (3 MB binary file base64 is ~4.00 MB, safely below Vercel's 4.5 MB limit).
+app.use('/api/ocr', express.json({ limit: '4.2mb', strict: true }));
 
 // Allow up to 128 KB strictly on /api/followup (original + up to 6 replies + new reply + 60 compact items).
 app.use('/api/followup', express.json({ limit: '128kb', strict: true }));
@@ -317,9 +317,9 @@ app.use(
       const isTranscribeRoute = req.originalUrl.startsWith('/api/transcribe');
       res.status(413).json({
         error: isTranscribeRoute
-          ? 'This file is larger than 20 MB. Please upload a shorter or compressed recording.'
+          ? 'This file is larger than 3 MB. Please upload a shorter or compressed recording.'
           : isOcrRoute
-            ? 'This file is larger than 10 MB. Please upload a smaller PDF, JPG, or PNG.'
+            ? 'This file is larger than 3 MB. Please upload a smaller PDF, JPG, or PNG.'
             : `Request body is too large. Shorten the request to ${MAX_REQUEST_CHARS.toLocaleString('en-US')} characters or fewer.`,
         code: isOcrRoute || isTranscribeRoute ? 'TOO_LARGE' : 'BODY_TOO_LARGE',
         requestId,
@@ -1119,7 +1119,7 @@ app.post('/api/ocr', async (req: ApiRequest, res: Response) => {
       errorClass: 'SchemaValidationError',
     });
     res.status(400).json({
-      error: 'Please upload a valid PDF, JPG, or PNG file under 10 MB.',
+      error: 'Please upload a valid PDF, JPG, or PNG file under 3 MB.',
       code: 'INVALID_BODY',
       requestId,
     });
@@ -1167,8 +1167,8 @@ app.post('/api/ocr', async (req: ApiRequest, res: Response) => {
     return;
   }
 
-  // Scale rate-limit weight by file size (2 units minimum, up to 5 for a 10 MB upload).
-  const rateUnits = Math.max(2, Math.ceil(bytes.byteLength / (2 * 1024 * 1024)));
+  // Scale rate-limit weight by file size (2 units minimum, up to 3 for a 3 MB upload).
+  const rateUnits = Math.max(2, Math.ceil(bytes.byteLength / (1.5 * 1024 * 1024)));
   const { decision, release } = acquireReviewLimit(ip, rateUnits);
   if (!decision.allowed) {
     res.setHeader('Retry-After', String(decision.retryAfterSeconds));
@@ -1278,7 +1278,7 @@ app.post('/api/transcribe', async (req: ApiRequest, res: Response) => {
     res.status(400).json({
       error: missingConsent
         ? 'Confirm that all participants agreed to be recorded before transcribing.'
-        : 'Please upload a valid MP3, WAV, M4A, WEBM, or MP4 audio file under 20 MB.',
+        : 'Please upload a valid MP3, WAV, M4A, WEBM, or MP4 audio file under 3 MB.',
       code: missingConsent ? 'CONSENT_REQUIRED' : 'INVALID_BODY',
       requestId,
     });
@@ -1342,8 +1342,8 @@ app.post('/api/transcribe', async (req: ApiRequest, res: Response) => {
     return;
   }
 
-  // Scale rate-limit weight by file size (2 minimum, up to 8 for a 20 MB upload).
-  const rateUnits = Math.max(2, Math.ceil(bytes.byteLength / (2.5 * 1024 * 1024)));
+  // Scale rate-limit weight by file size (2 minimum, up to 3 for a 3 MB upload).
+  const rateUnits = Math.max(2, Math.ceil(bytes.byteLength / (1.5 * 1024 * 1024)));
   const { decision, release } = acquireReviewLimit(ip, rateUnits);
   if (!decision.allowed) {
     res.setHeader('Retry-After', String(decision.retryAfterSeconds));

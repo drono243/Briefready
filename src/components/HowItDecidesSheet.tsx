@@ -137,7 +137,7 @@ export function HowItDecidesSheet({ open, onClose, config }: HowItDecidesSheetPr
               Reviews run on the server using <span className="text-ink-2">{config.reviewModel}</span>. If the review service is temporarily unavailable, backup pattern rules flag missing decisions and vague words so you can keep working.
             </p>
             <p>
-              Text-selectable files (PDF, DOCX, TXT, MD) are read locally in your browser. Scanned PDFs/images use <span className="text-ink-2">/api/ocr</span> (max 10 MB) and consented meeting audio uses <span className="text-ink-2">/api/transcribe</span> (max 20 MB / 10 min). Nothing is saved to a server database—your projects, drafts, OCR previews, and recordings autosave only in this browser&apos;s IndexedDB.
+              Text-selectable files (PDF, DOCX, TXT, MD) are read locally in your browser. Scanned PDFs/images use <span className="text-ink-2">/api/ocr</span> (max 3 MB) and consented meeting audio uses <span className="text-ink-2">/api/transcribe</span> (max 3 MB / 10 min). Nothing is saved to a server database—your projects, drafts, OCR previews, and recordings autosave only in this browser&apos;s IndexedDB.
             </p>
           </div>
         </div>

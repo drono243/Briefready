@@ -150,9 +150,16 @@ async function runTests() {
     assert.equal(spoofed.ok, false);
     if (!spoofed.ok) assert.equal(spoofed.errorCode, 'CORRUPT');
 
-    // Reject oversized (>20 MB)
-    assert.equal(MAX_MEETING_FILE_BYTES, 20 * 1024 * 1024);
+    // Reject oversized (>3 MB)
+    assert.equal(MAX_MEETING_FILE_BYTES, 3 * 1024 * 1024);
     assert.equal(INLINE_AUDIO_MAX_BYTES, 8 * 1024 * 1024);
+    const oversizedAudio = new Uint8Array(MAX_MEETING_FILE_BYTES + 1);
+    const oversizedCheck = validateMeetingAudioBytes(oversizedAudio, 'huge.mp3');
+    assert.equal(oversizedCheck.ok, false);
+    if (!oversizedCheck.ok) {
+      assert.equal(oversizedCheck.errorCode, 'TOO_LARGE');
+      assert.match(oversizedCheck.message ?? '', /3 MB/);
+    }
   });
 
   await test('2. detects silent WAV buffers and passes real sample meeting WAV', () => {
@@ -331,6 +338,23 @@ async function runTests() {
       const silentJson = (await silentRes.json()) as { code?: string };
       assert.equal(silentJson.code, 'SILENT_OR_UNREADABLE');
 
+      // Oversized JSON body (> 4.2 MB) -> 413 TOO_LARGE with 3 MB message
+      const bigBody = JSON.stringify({
+        fileName: 'huge.mp3',
+        mimeType: 'audio/mpeg',
+        dataBase64: 'A'.repeat(4_500_000),
+        consentConfirmed: true,
+      });
+      const r413 = await fetch(`${baseUrl}/api/transcribe`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: bigBody,
+      });
+      assert.equal(r413.status, 413);
+      const body413 = (await r413.json()) as { code?: string; error?: string };
+      assert.equal(body413.code, 'TOO_LARGE');
+      assert.match(body413.error ?? '', /3 MB/);
+
       // Security headers allow microphone=(self) and media-src blob: (enforced in production mode)
       const serverAppSrc = fs.readFileSync(path.resolve('server/app.ts'), 'utf8');
       assert.match(serverAppSrc, /microphone=\(self\)/);
@@ -422,9 +446,14 @@ async function runTests() {
     assert.match(modalSrc, /stopRecorderCleanlyRef\.current\(false\)/);
     assert.match(modalSrc, /Record live/);
     assert.match(modalSrc, /Upload audio/);
+    assert.match(modalSrc, /RECORDING_BITRATE_BPS\s*=\s*32_000/);
+    assert.match(modalSrc, /audioBitsPerSecond:\s*RECORDING_BITRATE_BPS/);
+    assert.match(modalSrc, /bytesRef\.current\s*\+\s*ev\.data\.size\s*>\s*MAX_MEETING_FILE_BYTES/);
+    assert.match(modalSrc, /3 MB/);
 
     const serverAppSrc = fs.readFileSync(path.resolve('server/app.ts'), 'utf8');
     assert.match(serverAppSrc, /display-capture=\(self\)/);
+    assert.match(serverAppSrc, /limit:\s*'4\.2mb'/);
   });
 
   console.log(`\nSummary: ${passed} passed, ${failed} failed`);

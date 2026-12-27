@@ -110,12 +110,12 @@ Every feature below is implemented in the current repository:
 
 - **Evidence Verification:** Every extracted requirement includes `evidenceType` (`direct_quote`, `paraphrase`, or `assumption`), `evidence[]` spans (`sourceId`, `exactText`), `confidence`, and a one-line `reason`. Server code (`locateQuoteInText`, `src/lib/evidenceVerify.ts`) independently verifies every `exactText` against the stated source (ignoring only case, spacing, and quote-mark style) and assigns the code-verified label: **Direct quote**, **Paraphrase**, **Assumption**, **Uncertain**, **Unsupported**, or **Unverified**. Unsupported quotes lose quotation styling and cannot stay **Confirmed**.
 - **Requirement classification:** Sorts every extracted point into **Confirmed**, **Unclear**, or **Missing** across 12 fixed decision topics (`goal`, `audience`, `pages`, `features`, `content`, `assets`, `timeline`, `budget`, `hosting`, `maintenance`, `approval`, `definition of done`).
-- **Scanned PDF & Image Support (OCR):** Single unified upload area supports `.pdf`, `.jpg`, `.jpeg`, and `.png` up to **10 MB** (plus `.docx`, `.txt`, `.md`). Text-selectable documents extract locally in the browser (`pdfjs-dist` worker, `mammoth` worker) and go straight to analysis. Scanned PDFs and images extract automatically via `POST /api/ocr` (strict JSON `pages[] > lines[] > { text, uncertain, note }`, magic-byte validation, password-protected PDF detection), followed by a compact **Quick check** card for uncertain lines only, **View in source** (file, page, highlighted line), and **Edit text and re-analyse**. Includes a fictional sample scan.
+- **Scanned PDF & Image Support (OCR):** Single unified upload area supports `.pdf`, `.jpg`, `.jpeg`, and `.png` up to **3 MB** for OCR (plus local text-selectable `.pdf`, `.docx`, `.txt`, `.md` up to **5 MB**). Text-selectable documents extract locally in the browser (`pdfjs-dist` worker, `mammoth` worker) and go straight to analysis. Scanned PDFs and images extract automatically via `POST /api/ocr` (strict JSON `pages[] > lines[] > { text, uncertain, note }`, magic-byte validation, password-protected PDF detection, clear `413` handling), followed by a compact **Quick check** card for uncertain lines only, **View in source** (file, page, highlighted line), and **Edit text and re-analyse**. Includes a fictional sample scan.
 - **Meeting-to-Review:** Next to upload, **Record meeting** supports three modes behind a mandatory **"All participants agreed to be recorded"** consent gate (also enforced server-side):
-  - **Record live** (in-person microphone, max **10 minutes** / **20 MB**), with Pause, Stop and transcribe, Discard confirmation, and live level bar.
-  - **Record online meeting** (desktop Chrome or Edge): captures tab audio via `getDisplayMedia` (requiring video+audio, never recording screen video) and local microphone via `getUserMedia` with echo cancellation, mixes both into an audio-only stream via the Web Audio API, displays **Meeting audio** and **Your mic** level meters, blocks starting if `"Share tab audio"` is off (with Retry), and keeps everything recorded if tab sharing ends.
-  - **Upload audio:** `.mp3`, `.wav`, `.m4a`, `.webm`, and `.mp4` up to **20 MB** / **10 minutes**.
-  - Audio is transcribed verbatim via `POST /api/transcribe` (inline under `8 MB`, Gemini Files API above `8 MB`), reviewed via a compact **Quick check** card with editable speaker names and playback, and linked from extracted items by speaker, timestamp, and exact quote (clicking jumps and plays that moment). Includes a fictional sample meeting with a changed-budget conflict (`$3,500` vs `$3,200`).
+  - **Record live** (in-person microphone, **32 kbps**, auto-stops at **10 minutes** or before **3 MB** while keeping the recording), with Pause, Stop and transcribe, Discard confirmation, and live level bar.
+  - **Record online meeting** (desktop Chrome or Edge): captures tab audio via `getDisplayMedia` (requiring video+audio, never recording screen video) and local microphone via `getUserMedia` with echo cancellation, mixes both into an audio-only stream via the Web Audio API at **32 kbps** (auto-stops at **10 minutes** or before **3 MB**, keeping the recording), displays **Meeting audio** and **Your mic** level meters, blocks starting if `"Share tab audio"` is off (with Retry), and keeps everything recorded if tab sharing ends.
+  - **Upload audio:** `.mp3`, `.wav`, `.m4a`, `.webm`, and `.mp4` up to **3 MB** / **10 minutes** (keeps base64 JSON safely under Vercel's **4.5 MB** request body limit).
+  - Audio is transcribed verbatim inline via `POST /api/transcribe`, reviewed via a compact **Quick check** card with editable speaker names and playback, and linked from extracted items by speaker, timestamp, and exact quote (clicking jumps and plays that moment). Includes a fictional sample meeting with a changed-budget conflict (`$3,500` vs `$3,200`).
 - **Vague wording & missing-decision detection:** Deterministic rules flag subjective terms, budgets without a currency, dates without a year, and omitted topics from the 12-item checklist (`quote: null`). Modal wording (*may*, *might*, *preferably*) is preserved rather than turned into *must*.
 - **Conflict warnings:** Three-layer conflict detection (deterministic scope/value/exclusion rules plus model-reported pairs) quotes both conflicting statements side by side and adds a neutral clarification question without picking a side.
 - **Editable project brief, checklist & prioritised questions:** Built client-side strictly from **Confirmed** items with zero extra model calls, plus inline editing, copy/export (Markdown, plain text, Chat, Email), and follow-up reply updates (`POST /api/followup`, up to 6 replies).
@@ -167,7 +167,7 @@ flowchart TB
         MW["Security Middleware<br/>(Origin check, JSON caps, Rate limit, Zod, Magic bytes)"]
         Routes["API Routes<br/>(/api/review, /api/ocr, /api/transcribe,<br/>/api/followup, /api/scope-check,<br/>/api/feedback, /api/config, /api/health, /api/diag)"]
         Verify["Evidence Verification & Rules Engine<br/>(server/rules.ts, src/lib/evidenceVerify.ts)"]
-        GeminiWrap["Gemini Client<br/>(server/gemini.ts, random delimiter, Files API >8 MB)"]
+        GeminiWrap["Gemini Client<br/>(server/gemini.ts, random delimiter, inline <=3 MB)"]
     end
 
     External["Google Gemini API<br/>(@google/genai, store: false)"]
@@ -423,7 +423,7 @@ Checks a new client message against a locked scope version.
 
 Extracts text line-by-line from scanned PDFs and images using Gemini.
 
-- **Content-Type:** `application/json` · **Body cap:** `15 MB` (base64 framing for max **10 MB** file)
+- **Content-Type:** `application/json` · **Body cap:** `4.2 MB` (base64 framing for max **3 MB** file, safely under Vercel's **4.5 MB** limit)
 - **Request body (strict Zod schema):** `{ fileName, mimeType: "application/pdf" | "image/jpeg" | "image/png", dataBase64 }`
 - **Validation:** Verifies file magic bytes (never trusts extensions alone), rejects empty/oversized/corrupt files and password-protected PDFs (`422`), and treats document contents strictly as data.
 - **Response (`200`):** `{ pages: [{ page, lines: [{ text, uncertain, note? }] }], modelUsed }`.
@@ -433,9 +433,9 @@ Extracts text line-by-line from scanned PDFs and images using Gemini.
 
 Transcribes consented meeting audio into speaker-diarized, timestamped segments using Gemini.
 
-- **Content-Type:** `application/json` · **Body cap:** `28 MB` (base64 framing for max **20 MB** file)
+- **Content-Type:** `application/json` · **Body cap:** `4.2 MB` (base64 framing for max **3 MB** file, safely under Vercel's **4.5 MB** limit)
 - **Request body (strict Zod schema):** `{ fileName, mimeType: "audio/mpeg" | "audio/wav" | "audio/mp4" | "audio/webm" | "video/mp4", dataBase64, consentConfirmed: true, durationSec? }`
-- **Validation:** Requires `consentConfirmed: true` (`400 CONSENT_REQUIRED`), verifies audio magic bytes, rejects silent WAV recordings (`400 SILENT_OR_UNREADABLE`), caps duration at **10 minutes**, and uses the Gemini Files API automatically for payloads over **8 MB**.
+- **Validation:** Requires `consentConfirmed: true` (`400 CONSENT_REQUIRED`), verifies audio magic bytes, rejects silent WAV recordings (`400 SILENT_OR_UNREADABLE`), caps duration at **10 minutes** and size at **3 MB** (inline within Vercel's **4.5 MB** limit; live/online capture records at **32 kbps** and auto-stops before **3 MB**).
 - **Response (`200`):** `{ segments: [{ start, end, speaker, text, uncertain, note? }], modelUsed }`.
 - **Errors:** `400` (`CONSENT_REQUIRED`, `INVALID_BODY`, `EMPTY`, `CORRUPT`, `SILENT_OR_UNREADABLE`), `403`, `413` (`TOO_LARGE`), `415` (`UNSUPPORTED_TYPE`), `429`, `500`.
 
@@ -464,7 +464,7 @@ Automated unit and end-to-end test frameworks (such as Vitest or Playwright) are
 | --- | --- | --- |
 | `npm run lint` | TypeScript compilation check (`tsc --noEmit`) | Passed (0 errors) |
 | `npm run lint:security` | ESLint checks on `public/theme-init.js`, `scripts/security-check.mjs`, and `eslint.config.mjs`, plus static scanning across `src/`, `server/`, `api/`, `server.ts`, and `public/` for forbidden DOM sinks, `eval`, and key literals | Passed |
-| `npm test` | Runs `auth`, `evidence-verification`, `ocr`, `meeting` (including online meeting browser/audio checks), `requirement-reasoning`, `navigation-state`, and `smoke` suites | Passed |
+| `npm test` | Runs `auth` (`8/8`), `evidence-verification` (`10/10`), `ocr` (`9/9`, including `3 MB` & `413` checks), `meeting` (`7/7`, including `3 MB`, `32 kbps`, auto-stop, `413`, and online-meeting checks; no API key required), `requirement-reasoning` (`32/32`), `navigation-state` (`6/6`), and `smoke` (`7/7`) | Passed (**79/79**, 0 failed) |
 | `npm run build && npm run verify:prod` | Production Vite build into `dist/`, inline-script CSP check, LICENSE & SPA rewrite check, and gzipped bundle budget verification | Passed (`Entry chunk: 45.05 KB gz`, budget `60 KB`) |
 | `bun audit` | Dependency vulnerability scan against `bun.lock` (`357` packages) | Passed (`0` vulnerabilities) |
 
@@ -505,8 +505,8 @@ Real beta submissions can be sent via the `/contact` quick feedback form (`POST 
 ### Round 3 capabilities delivered
 
 1. **Evidence Verification (`src/lib/evidenceVerify.ts`, `server/rules.ts`):** Distinguishes `direct_quote`, `paraphrase`, and `assumption` in structured JSON, verifies every `exactText` in code against the stated source, maps exact character offsets, strips quote styling on unverified text, and displays explicit labels (**Direct quote**, **Paraphrase**, **Assumption**, **Uncertain**, **Unsupported**, **Unverified**).
-2. **Scanned PDF & Image Support / OCR (`POST /api/ocr`, `OcrQuickCheckCard`, `OcrSourceModal`):** Supports PDF, JPG, and PNG up to **10 MB** in one unified upload flow alongside local DOCX/TXT/MD, with automatic extraction, compact Quick check for uncertain lines, View in source highlighting, and Edit text and re-analyse.
-3. **Meeting-to-Review (`POST /api/transcribe`, `MeetingRecorderModal`, `onlineMeetingAudio.ts`, `MeetingQuickCheckCard`):** Supports in-person recording, **Record online meeting** (desktop Chrome/Edge tab audio + mic via Web Audio API), and audio upload (`MP3`, `WAV`, `M4A`, `WEBM`, `MP4`, max **20 MB** / **10 min**) with mandatory participant consent, Quick check with speaker renaming, timestamped playback links, and conflict detection.
+2. **Scanned PDF & Image Support / OCR (`POST /api/ocr`, `OcrQuickCheckCard`, `OcrSourceModal`):** Supports scanned PDF, JPG, and PNG up to **3 MB** (fits Vercel's **4.5 MB** body limit after base64) in one unified upload flow alongside local DOCX/TXT/MD, with automatic extraction, compact Quick check for uncertain lines, View in source highlighting, clear `413` error handling, and Edit text and re-analyse.
+3. **Meeting-to-Review (`POST /api/transcribe`, `MeetingRecorderModal`, `onlineMeetingAudio.ts`, `MeetingQuickCheckCard`):** Supports in-person recording, **Record online meeting** (desktop Chrome/Edge tab audio + mic via Web Audio API), and audio upload (`MP3`, `WAV`, `M4A`, `WEBM`, `MP4`, max **3 MB** / **10 min**, recorded at **32 kbps** with auto-stop before **3 MB**) with mandatory participant consent, Quick check with speaker renaming, timestamped playback links, clear `413` handling, and conflict detection.
 
 ### Remaining planned / longer-term possibilities (not implemented)
 

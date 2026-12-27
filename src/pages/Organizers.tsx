@@ -247,7 +247,7 @@ const TECH_CHOICES: Array<{
     Icon: Upload,
     layer: 'File Reading, OCR & Audio',
     choice: 'pdfjs-dist + mammoth + /api/ocr + /api/transcribe (Web Audio API)',
-    reason: 'Text-selectable files stay in the browser. Scanned PDFs/images use /api/ocr (10 MB max) and consented meeting audio uses /api/transcribe (20 MB / 10 min max, Gemini Files API above 8 MB). Online meetings mix tab audio and mic in the browser on desktop Chrome/Edge without saving screen video.',
+    reason: 'Text-selectable files stay in the browser. Scanned PDFs/images use /api/ocr (3 MB max) and consented meeting audio uses /api/transcribe (3 MB / 10 min max, recorded at 32 kbps) so base64 JSON stays under Vercel\'s 4.5 MB body limit. Online meetings mix tab audio and mic in the browser on desktop Chrome/Edge without saving screen video.',
   },
   {
     Icon: Database,
@@ -1164,7 +1164,7 @@ export default function Organizers({
                     {
                       Icon: SlidersHorizontal,
                       title: 'Size limits & consent gate',
-                      detail: `64 KB JSON on /api/review and /api/scope-check; 128 KB on /api/followup; 15 MB on /api/ocr (${MAX_OCR_MB} MB file); 28 MB on /api/transcribe (${MAX_MEETING_MB} MB / ${MAX_MEETING_MIN} min audio, server-enforced consentConfirmed: true).`,
+                      detail: `64 KB JSON on /api/review and /api/scope-check; 128 KB on /api/followup; 4.2 MB on /api/ocr (${MAX_OCR_MB} MB file) and /api/transcribe (${MAX_MEETING_MB} MB / ${MAX_MEETING_MIN} min audio, server-enforced consentConfirmed: true) to fit Vercel's 4.5 MB limit after base64.`,
                     },
                     {
                       Icon: TriangleAlert,
@@ -1201,7 +1201,7 @@ export default function Organizers({
                       existing item or locked-scope context), scanned PDFs/images sent to{' '}
                       <code className="font-mono text-[12px]">/api/ocr</code>, and consented meeting
                       audio sent to <code className="font-mono text-[12px]">/api/transcribe</code>{' '}
-                      (using Gemini Files API above 8 MB).
+                      (inline, capped at {MAX_MEETING_MB} MB to fit Vercel&apos;s 4.5 MB limit).
                     </p>
                   </div>
                   <div className="rounded-lg border border-confirmed-border bg-confirmed-bg p-4 space-y-1.5">

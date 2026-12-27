@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import { app } from '../server/app.ts';
 import {
   MAX_OCR_FILE_BYTES,
@@ -158,7 +160,8 @@ async function runTests() {
     assert.equal(validateOcrFileBytes(new Uint8Array(0), 'empty.pdf').errorCode, 'EMPTY');
     assert.equal(validateOcrClientFileMeta({ name: 'empty.pdf', size: 0, type: 'application/pdf' }).errorCode, 'EMPTY');
 
-    // Oversized (> 10 MB)
+    // Oversized (> 3 MB)
+    assert.equal(MAX_OCR_FILE_BYTES, 3 * 1024 * 1024);
     const oversized = new Uint8Array(MAX_OCR_FILE_BYTES + 1);
     assert.equal(validateOcrFileBytes(oversized, 'huge.pdf').errorCode, 'TOO_LARGE');
     assert.equal(
@@ -333,6 +336,27 @@ async function runTests() {
       assert.equal(rEnc.status, 422);
       const encBody = (await rEnc.json()) as { code?: string };
       assert.equal(encBody.code, 'PASSWORD_PROTECTED');
+
+      // Oversized body (> 4.2 MB JSON) -> 413 TOO_LARGE with 3 MB message
+      const bigBody = JSON.stringify({
+        fileName: 'huge.png',
+        mimeType: 'image/png',
+        dataBase64: 'A'.repeat(4_500_000),
+      });
+      const r413 = await fetch(`${baseUrl}/api/ocr`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: bigBody,
+      });
+      assert.equal(r413.status, 413);
+      const body413 = (await r413.json()) as { code?: string; error?: string };
+      assert.equal(body413.code, 'TOO_LARGE');
+      assert.match(body413.error ?? '', /3 MB/);
+
+      // Client handles 413 cleanly without relying on JSON body
+      const ocrClientSrc = fs.readFileSync(path.resolve('src/lib/ocrClient.ts'), 'utf8');
+      assert.match(ocrClientSrc, /response\.status === 413/);
+      assert.match(ocrClientSrc, /OCR_FILE_ERROR_MESSAGES\.TOO_LARGE/);
     } finally {
       await new Promise<void>((resolve, reject) =>
         server.close((err) => (err ? reject(err) : resolve()))

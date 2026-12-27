@@ -39,13 +39,13 @@ const CAPABILITIES: Array<{ Icon: LucideIcon; title: string; description: string
     Icon: Upload,
     title: 'Scanned PDF & image OCR',
     description:
-      'Upload text-selectable PDF, DOCX, TXT, or MD files locally—or scanned PDF, JPG, and PNG files (up to 10 MB) via server OCR with Quick check, View in source highlighting, and edit & re-analyse.',
+      'Upload text-selectable PDF, DOCX, TXT, or MD files locally—or scanned PDF, JPG, and PNG files (up to 3 MB) via server OCR with Quick check, View in source highlighting, and edit & re-analyse.',
   },
   {
     Icon: Mic,
     title: 'Meeting-to-Review',
     description:
-      'Record in-person, capture an online meeting on desktop Chrome/Edge (tab audio + mic, audio only, dual level meters), or upload MP3, WAV, M4A, WEBM, or MP4 (up to 20 MB / 10 min) with mandatory participant consent, speaker renaming, and timestamped playback.',
+      'Record in-person, capture an online meeting on desktop Chrome/Edge (tab audio + mic, audio only, dual level meters, 32 kbps), or upload MP3, WAV, M4A, WEBM, or MP4 (up to 3 MB / 10 min) with mandatory participant consent, speaker renaming, and timestamped playback.',
   },
   {
     Icon: Highlighter,

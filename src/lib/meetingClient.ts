@@ -1,5 +1,6 @@
 import {
   MAX_MEETING_DURATION_SEC,
+  MAX_MEETING_FILE_BYTES,
   MEETING_FILE_ERROR_MESSAGES,
   isWavBufferSilent,
   validateMeetingAudioBytes,
@@ -107,6 +108,9 @@ export async function transcribeMeetingAudio(params: {
     );
   }
 
+  if (blob.size > MAX_MEETING_FILE_BYTES) {
+    throw new MeetingUploadError(MEETING_FILE_ERROR_MESSAGES.TOO_LARGE, false);
+  }
   onStatus('Checking audio...');
   const arrayBuffer = await blob.arrayBuffer();
   const bytes = new Uint8Array(arrayBuffer);

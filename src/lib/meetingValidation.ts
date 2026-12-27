@@ -9,21 +9,21 @@ import type {
   MeetingTranscriptionPayload,
 } from '../types/meeting.ts';
 
-export const MAX_MEETING_FILE_BYTES = 20 * 1024 * 1024; // 20 MB
+export const MAX_MEETING_FILE_BYTES = 3 * 1024 * 1024; // 3 MB (fits Vercel 4.5 MB limit after base64)
 export const MAX_MEETING_DURATION_SEC = 10 * 60; // 10 minutes
-export const INLINE_AUDIO_MAX_BYTES = 8 * 1024 * 1024; // 8 MB inline threshold (above -> Files API)
+export const INLINE_AUDIO_MAX_BYTES = 8 * 1024 * 1024; // 8 MB inline threshold (3 MB uploads always go inline)
 export const MAX_MEETING_SEGMENTS = 1000;
 export const MAX_MEETING_SEGMENT_TEXT = 2000;
 export const MAX_MEETING_SPEAKER_LEN = 80;
 export const MAX_MEETING_NOTE_LEN = 300;
-// Base64 overhead for a 20 MB binary file is ~26.67 MB.
+// Base64 overhead (~33%) for a 3 MB binary file is ~4.00 MB (4,194,304 bytes).
 export const MAX_MEETING_BASE64_LENGTH = Math.ceil((MAX_MEETING_FILE_BYTES * 4) / 3) + 2048;
 
 export const MEETING_ALLOWED_EXTENSIONS = new Set(['mp3', 'wav', 'm4a', 'webm', 'mp4']);
 
 export const MEETING_FILE_ERROR_MESSAGES: Record<MeetingFileErrorCode, string> = {
   EMPTY: 'This audio file is empty. Please record or upload a valid recording.',
-  TOO_LARGE: 'This file is larger than 20 MB. Please upload a shorter or compressed recording.',
+  TOO_LARGE: 'This file is larger than 3 MB. Please upload a shorter or compressed recording.',
   UNSUPPORTED_TYPE: 'Unsupported format. Upload an MP3, WAV, M4A, WEBM, or MP4 file.',
   CORRUPT: 'This audio file appears damaged or unreadable. Please export a fresh copy and retry.',
   SILENT_OR_UNREADABLE:
