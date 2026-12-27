@@ -86,9 +86,11 @@ export default function Terms({
       <InfoSection id="what-it-does" title="2. What BriefReady does">
         <p>
           BriefReady is a project-request review tool that helps freelancers, agencies, and small
-          teams organize client messages into structured requirements, identify vague wording and
-          missing decisions, flag conflicting statements, draft clarification questions, compare
-          follow-up replies, and check new asks against a locked scope list.
+          teams organize client messages, scanned documents, images, and consented meeting recordings
+          into evidence-backed requirements (Direct quote, Paraphrase, Assumption, Uncertain,
+          Unsupported, or Unverified), identify vague wording and missing decisions, flag
+          conflicting statements, draft clarification questions, compare follow-up replies, and
+          check new asks against a locked scope list.
         </p>
         <p>
           BriefReady does <strong className="font-medium text-ink">not</strong> provide legal,
@@ -100,11 +102,12 @@ export default function Terms({
       <InfoSection id="user-responsibilities" title="3. User responsibilities">
         <p>When using BriefReady, you are responsible for:</p>
         <ul className="list-disc pl-5 space-y-1.5">
-          <li>Making sure you have the right to paste, upload, and process the client messages or documents you submit.</li>
+          <li>Making sure you have the right to paste, upload, scan, and process the client messages, images, or documents you submit.</li>
+          <li>Obtaining consent from <strong className="font-medium text-ink">all participants</strong> before recording an in-person or online meeting or uploading meeting audio for transcription, and complying with applicable recording-consent laws in your jurisdiction.</li>
           <li>Avoiding submission of sensitive regulated data (such as passwords, payment details, health records, or confidential secrets) that should not be processed by an external AI API.</li>
-          <li>Keeping your own backups of important project briefs and client communications rather than relying on temporary browser local storage.</li>
+          <li>Keeping your own backups of important project briefs, recordings, and client communications rather than relying on browser local storage.</li>
           <li>Understanding that optional accounts are stored only in this browser (no cloud sync, email verification, or password reset) and that anyone with access to your browser profile can access local data.</li>
-          <li>Reviewing every message, question, and brief before sending it to a client or relying on it to quote price or timelines.</li>
+          <li>Reviewing every message, OCR line, transcript segment, question, and brief before sending it to a client or relying on it to quote price or timelines.</li>
         </ul>
       </InfoSection>
 
@@ -134,9 +137,15 @@ export default function Terms({
 
       <InfoSection id="verification" title="6. Accuracy and verification responsibilities">
         <p>
-          You must independently verify all labels, extracted quotes, conflict flags, questions,
-          checklists, and generated briefs before treating them as agreed project specifications or
-          sharing them with clients.
+          You must independently verify all labels, extracted quotes, OCR text, meeting transcript
+          segments, speaker labels, conflict flags, questions, checklists, and generated briefs
+          before treating them as agreed project specifications or sharing them with clients.
+        </p>
+        <p>
+          Optical character recognition (OCR) and speech-to-text transcription can misread handwriting,
+          low-resolution scans, overlapping voices, or background noise, and may mark passages as{' '}
+          <code className="font-mono text-[13px] text-ink">[unclear]</code>. Always compare flagged
+          lines against the original document or audio playback before relying on them.
         </p>
         <p>
           If you edit a line, mark a requirement as Confirmed, resolve a conflict, or lock a scope

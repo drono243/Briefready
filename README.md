@@ -4,7 +4,7 @@
 
 **Turn unclear client requests into clear, actionable project briefs.**
 
-Paste a client message or drop a local document. BriefReady sorts every statement into **Confirmed**, **Unclear**, or **Missing** using exact quotes from the client's own text, then builds an editable brief, a deliverables checklist, and prioritised questions to send back before you quote.
+Paste a client message, upload a document (PDF, DOCX, TXT, MD, JPG, PNG), or record/upload a meeting (in-person, online Chrome/Edge tab audio, or audio file). BriefReady verifies every extracted point directly against the source (**Direct quote**, **Paraphrase**, **Assumption**, **Uncertain**, **Unsupported**, or **Unverified**), sorts decisions into **Confirmed**, **Unclear**, or **Missing**, and builds an editable brief, deliverables checklist, and prioritised questions before you quote.
 
 <p>
   <a href="https://briefready-gules.vercel.app/"><img src="https://img.shields.io/badge/Live_Demo-briefready--gules.vercel.app-111111?style=flat-square" alt="Live Demo" /></a>
@@ -108,22 +108,22 @@ Freelance projects rarely start with a complete specification. Clients send shor
 
 Every feature below is implemented in the current repository:
 
+- **Evidence Verification:** Every extracted requirement includes `evidenceType` (`direct_quote`, `paraphrase`, or `assumption`), `evidence[]` spans (`sourceId`, `exactText`), `confidence`, and a one-line `reason`. Server code (`locateQuoteInText`, `src/lib/evidenceVerify.ts`) independently verifies every `exactText` against the stated source (ignoring only case, spacing, and quote-mark style) and assigns the code-verified label: **Direct quote**, **Paraphrase**, **Assumption**, **Uncertain**, **Unsupported**, or **Unverified**. Unsupported quotes lose quotation styling and cannot stay **Confirmed**.
 - **Requirement classification:** Sorts every extracted point into **Confirmed**, **Unclear**, or **Missing** across 12 fixed decision topics (`goal`, `audience`, `pages`, `features`, `content`, `assets`, `timeline`, `budget`, `hosting`, `maintenance`, `approval`, `definition of done`).
-- **Evidence-backed extraction:** Each Confirmed or Unclear item keeps a verbatim client quote and links back to the original text with character offsets. Users can also select any phrase on the paper to add manual Confirmed or Unclear marks.
-- **Exact quote verification:** The server ignores model-supplied offsets and searches for each quote verbatim in the source text (`locateQuoteInText`). Confirmed items whose quote cannot be located, exceeds 15 words, or contains a flagged vague term are automatically downgraded to **Unclear**.
-- **Vague wording detection:** Deterministic rules run on every request to catch subjective terms, budgets without a currency, and holiday/relative/month dates without a year.
-- **Missing decision detection:** Absent topics from the 12-item checklist are added explicitly as **Missing** items with `quote: null` and plain-language reasons.
-- **Conflict warnings:** Three-layer conflict detection (deterministic scope/value/exclusion rules plus model-reported pairs) highlights statements that pull against each other, quotes both sides, and adds a neutral clarification question without picking a side.
-- **Editable project brief:** Generated client-side strictly from **Confirmed** items with zero model calls. Sections with no confirmed evidence display `To be confirmed`. Supports inline edits, reset-to-confirmed, copy as Markdown, copy as plain text, and `.md` file download.
-- **Deliverables checklist:** Checkable, editable, addable, and removable list derived from Confirmed items and reconciled automatically when notes change.
-- **Prioritised client questions:** Sorted by priority (P1, P2, P3), pre-selected up to 7 questions by default, editable inline, with live **Chat** and **Email** message previews.
-- **Follow-up reply updates:** Paste up to 6 client replies (up to 6,000 characters each) via `POST /api/followup`. Proposed status updates and new items require explicit user approval before modifying the brief, with per-item change history.
-- **Scope lock & change check:** Lock Confirmed points into versioned snapshots (up to 5 versions) inside the **Scope** tab, build an agreement message for Chat or Email, and check new client requests (up to 6,000 characters) against the locked scope via `POST /api/scope-check`.
-- **Browser-local document extraction:** Read `.pdf` (up to 30 pages), `.docx`, `.txt`, and `.md` files up to **5 MB** entirely in the browser using `pdfjs-dist` (module worker) and `mammoth` (dedicated `src/workers/docxExtract.worker.ts` module worker with main-thread fallback). Raw files are never uploaded; only extracted text is sent for review.
-- **Multi-project management & review history:** Organize separate client projects on the `/projects` (**My Projects**) dashboard with create, rename/edit, archive/restore, delete (with confirmation), search, filter (**Active / Archived / All**), and sort (**Recently updated / Recently created**). Each new review inside a project appends a new version (`Review #N`) without overwriting prior reviews; older reviews can be reopened in read-only mode to inspect history.
-- **Browser-local persistence & backup export/import:** Projects and versioned review histories are stored locally in your browser's **IndexedDB** (`briefready_projects_db`) and are not automatically synced to any cloud account. Single projects and their full review history can be exported as versioned JSON backups (`schemaVersion: 1`) and re-imported with Zod validation and remapped IDs. Legacy `localStorage` workspace drafts (`briefready_workspace_draft_v1`) migrate non-destructively once into IndexedDB; unsubmitted intake drafts fall back to `localStorage` (up to **400 KB**, **7 days**).
-- **Optional local browser accounts (`/signup`, `/login`):** Create or log in to an optional local-only account stored in browser **IndexedDB** (`briefready_auth_db`) with WebCrypto **PBKDF2-SHA256** (`600,000` iterations) and a built-in demo account. There are zero server calls for auth, and every feature remains fully usable without signing in.
-- **Light & dark themes + supporting pages:** Semantic CSS tokens power both themes, with lazy-loaded `/projects`, `/organizers`, `/about`, `/contact`, `/privacy`, `/terms`, `/signup`, and `/login` pages accessible from the navbar and footer.
+- **Scanned PDF & Image Support (OCR):** Single unified upload area supports `.pdf`, `.jpg`, `.jpeg`, and `.png` up to **10 MB** (plus `.docx`, `.txt`, `.md`). Text-selectable documents extract locally in the browser (`pdfjs-dist` worker, `mammoth` worker) and go straight to analysis. Scanned PDFs and images extract automatically via `POST /api/ocr` (strict JSON `pages[] > lines[] > { text, uncertain, note }`, magic-byte validation, password-protected PDF detection), followed by a compact **Quick check** card for uncertain lines only, **View in source** (file, page, highlighted line), and **Edit text and re-analyse**. Includes a fictional sample scan.
+- **Meeting-to-Review:** Next to upload, **Record meeting** supports three modes behind a mandatory **"All participants agreed to be recorded"** consent gate (also enforced server-side):
+  - **Record live** (in-person microphone, max **10 minutes** / **20 MB**), with Pause, Stop and transcribe, Discard confirmation, and live level bar.
+  - **Record online meeting** (desktop Chrome or Edge): captures tab audio via `getDisplayMedia` (requiring video+audio, never recording screen video) and local microphone via `getUserMedia` with echo cancellation, mixes both into an audio-only stream via the Web Audio API, displays **Meeting audio** and **Your mic** level meters, blocks starting if `"Share tab audio"` is off (with Retry), and keeps everything recorded if tab sharing ends.
+  - **Upload audio:** `.mp3`, `.wav`, `.m4a`, `.webm`, and `.mp4` up to **20 MB** / **10 minutes**.
+  - Audio is transcribed verbatim via `POST /api/transcribe` (inline under `8 MB`, Gemini Files API above `8 MB`), reviewed via a compact **Quick check** card with editable speaker names and playback, and linked from extracted items by speaker, timestamp, and exact quote (clicking jumps and plays that moment). Includes a fictional sample meeting with a changed-budget conflict (`$3,500` vs `$3,200`).
+- **Vague wording & missing-decision detection:** Deterministic rules flag subjective terms, budgets without a currency, dates without a year, and omitted topics from the 12-item checklist (`quote: null`). Modal wording (*may*, *might*, *preferably*) is preserved rather than turned into *must*.
+- **Conflict warnings:** Three-layer conflict detection (deterministic scope/value/exclusion rules plus model-reported pairs) quotes both conflicting statements side by side and adds a neutral clarification question without picking a side.
+- **Editable project brief, checklist & prioritised questions:** Built client-side strictly from **Confirmed** items with zero extra model calls, plus inline editing, copy/export (Markdown, plain text, Chat, Email), and follow-up reply updates (`POST /api/followup`, up to 6 replies).
+- **Scope lock & change check:** Lock Confirmed points into versioned snapshots (up to 5 versions) inside the **Scope** tab and check new client asks via `POST /api/scope-check`.
+- **Per-review URLs & autosave:** Dedicated routes (`/reviews/new`, `/reviews/:id`, `/reviews/:id/loading`, `/reviews/:id/check`, `/reviews/:id/results`) with per-review IndexedDB drafts (`briefready_review_drafts_db` storing text, OCR file previews, recorded/uploaded audio blobs, edits, confirmations, results, and step) and a per-review task registry so concurrent reviews never mix data and late/cancelled AI responses cannot overwrite the open review.
+- **Multi-project management & backups:** Independent projects on `/projects` (**My Projects**) in IndexedDB (`briefready_projects_db`) with versioned review histories, search/filter/sort, and Zod-validated JSON backup export/import.
+- **Optional local browser accounts (`/signup`, `/login`):** Optional local-only accounts in IndexedDB (`briefready_auth_db`) with WebCrypto **PBKDF2-SHA256** (`600,000` iterations) and zero server auth calls.
+- **Light & dark themes + supporting pages:** Semantic CSS tokens power both themes, with lazy-loaded `/projects`, `/organizers`, `/about`, `/contact`, `/privacy`, `/terms`, `/signup`, and `/login` pages plus a Not Found page for invalid URLs.
 
 ---
 
@@ -164,24 +164,24 @@ flowchart TB
     end
 
     subgraph Server["Express API (server/app.ts / Vercel api/index.ts)"]
-        MW["Security Middleware<br/>(Origin check, JSON cap, Rate limit, Zod)"]
-        Routes["API Routes<br/>(/api/review, /api/followup, /api/scope-check,<br/>/api/config, /api/health, /api/diag)"]
-        Verify["Verification & Rules Engine<br/>(server/rules.ts)"]
-        GeminiWrap["Gemini Client<br/>(server/gemini.ts, random delimiter)"]
+        MW["Security Middleware<br/>(Origin check, JSON caps, Rate limit, Zod, Magic bytes)"]
+        Routes["API Routes<br/>(/api/review, /api/ocr, /api/transcribe,<br/>/api/followup, /api/scope-check,<br/>/api/feedback, /api/config, /api/health, /api/diag)"]
+        Verify["Evidence Verification & Rules Engine<br/>(server/rules.ts, src/lib/evidenceVerify.ts)"]
+        GeminiWrap["Gemini Client<br/>(server/gemini.ts, random delimiter, Files API >8 MB)"]
     end
 
     External["Google Gemini API<br/>(@google/genai, store: false)"]
 
-    Extract -- "Extracted plain text only" --> UI
+    Extract -- "Extracted text (or base64 scan/audio)" --> UI
     UI <--> Builders
     UI <--> IDB
     UI -- "POST JSON (same-origin)" --> MW
     MW --> Routes
     Routes --> GeminiWrap
-    GeminiWrap -- "Untrusted text inside random delimiter" --> External
+    GeminiWrap -- "Untrusted text/file inside random delimiter" --> External
     External -- "Structured JSON" --> GeminiWrap
     GeminiWrap --> Verify
-    Verify -- "Verified ReviewResult / Proposals / Verdicts" --> UI
+    Verify -- "Verified ReviewResult / OCR / Transcript" --> UI
 ```
 
 ---
@@ -235,21 +235,25 @@ briefready/
 ├── src/
 │   ├── components/               # Workspace & shared UI (AnnotatedPaper, NotesRail, BriefPanel,
 │   │                             #   AskPanel, ScopePanel, ConflictCard, ReplyComposer,
-│   │                             #   SuggestedChangesCard, DropdownMenu, ProjectContextBar,
-│   │                             #   ProjectModal, OrganizersSpeedSection, UploadModal, Header, Footer, etc.)
+│   │                             #   OcrQuickCheckCard, OcrSourceModal, OcrDocumentViewer,
+│   │                             #   MeetingRecorderModal, MeetingQuickCheckCard, MeetingTranscriptModal,
+│   │                             #   ConfirmDialog, ProjectContextBar, ProjectModal, Header, Footer, etc.)
 │   ├── landing/                  # Home page storytelling sections, GSAP setup & example JSONs
-│   ├── lib/                      # Client logic & shared schemas (apiError, askBuilder, briefBuilder,
-│   │                             #   conflicts, docxZip, fileExtract, followup, limits, notesFilter,
-│   │                             #   projectSchemas, projectStore, projectUtils, routeTransition,
-│   │                             #   schemas, scopeBuilder, scroll, siteConfig, theme, topics,
-│   │                             #   workspaceDraft, workspaceState)
-│   ├── pages/                    # Lazy-loaded pages (Projects, Organizers, About, Contact, Privacy, Terms, NotFound)
+│   ├── lib/                      # Client logic & shared schemas (evidenceVerify, ocrClient, ocrStore,
+│   │                             #   ocrValidation, meetingClient, meetingStore, meetingValidation,
+│   │                             #   onlineMeetingAudio, reviewDraftStore, reviewTaskRegistry,
+│   │                             #   askBuilder, briefBuilder, conflicts, fileExtract, followup,
+│   │                             #   projectSchemas, projectStore, routeTransition, schemas,
+│   │                             #   scopeBuilder, siteConfig, theme, topics, workspaceState)
+│   ├── pages/                    # Lazy-loaded pages (Projects, Organizers, About, Contact, Privacy, Terms, Auth, NotFound)
 │   ├── workers/
 │   │   └── docxExtract.worker.ts # Web Worker for DOCX extraction via mammoth
 │   ├── types/
+│   │   ├── meeting.ts            # Meeting recording, segment & source location types
+│   │   ├── ocr.ts                # OCR page, line, file & source location types
 │   │   ├── project.ts            # Project, review history & JSON export bundle types
-│   │   └── review.ts             # Shared TypeScript interfaces, limits & sample requests
-│   ├── App.tsx                   # Root state, workspace coordination & History API routing
+│   │   └── review.ts             # Shared TypeScript interfaces, evidence labels & sample requests
+│   ├── App.tsx                   # Root state, per-review persistence & History API routing
 │   ├── index.css                 # Tailwind v4 imports, semantic light/dark tokens & transitions
 │   └── main.tsx                  # React entry point
 ├── .env.example                  # Documented environment variable placeholders (no secrets)
@@ -415,6 +419,26 @@ Checks a new client message against a locked scope version.
 - **Response (`200`):** `{ items[], droppedCount, partial, partialReason? }` where each item carries verdict `inside`, `new`, `changes`, or `unclear`.
 - **Errors:** Same status codes as `/api/review`, plus `400` (`NO_LOCKED_SCOPE`).
 
+### `POST /api/ocr`
+
+Extracts text line-by-line from scanned PDFs and images using Gemini.
+
+- **Content-Type:** `application/json` · **Body cap:** `15 MB` (base64 framing for max **10 MB** file)
+- **Request body (strict Zod schema):** `{ fileName, mimeType: "application/pdf" | "image/jpeg" | "image/png", dataBase64 }`
+- **Validation:** Verifies file magic bytes (never trusts extensions alone), rejects empty/oversized/corrupt files and password-protected PDFs (`422`), and treats document contents strictly as data.
+- **Response (`200`):** `{ pages: [{ page, lines: [{ text, uncertain, note? }] }], modelUsed }`.
+- **Errors:** `400` (`INVALID_BODY`, `INVALID_BASE64`, `EMPTY`, `CORRUPT`), `403`, `413` (`TOO_LARGE`), `415` (`UNSUPPORTED_TYPE`), `422` (`PASSWORD_PROTECTED`), `429`, `500`.
+
+### `POST /api/transcribe`
+
+Transcribes consented meeting audio into speaker-diarized, timestamped segments using Gemini.
+
+- **Content-Type:** `application/json` · **Body cap:** `28 MB` (base64 framing for max **20 MB** file)
+- **Request body (strict Zod schema):** `{ fileName, mimeType: "audio/mpeg" | "audio/wav" | "audio/mp4" | "audio/webm" | "video/mp4", dataBase64, consentConfirmed: true, durationSec? }`
+- **Validation:** Requires `consentConfirmed: true` (`400 CONSENT_REQUIRED`), verifies audio magic bytes, rejects silent WAV recordings (`400 SILENT_OR_UNREADABLE`), caps duration at **10 minutes**, and uses the Gemini Files API automatically for payloads over **8 MB**.
+- **Response (`200`):** `{ segments: [{ start, end, speaker, text, uncertain, note? }], modelUsed }`.
+- **Errors:** `400` (`CONSENT_REQUIRED`, `INVALID_BODY`, `EMPTY`, `CORRUPT`, `SILENT_OR_UNREADABLE`), `403`, `413` (`TOO_LARGE`), `415` (`UNSUPPORTED_TYPE`), `429`, `500`.
+
 ---
 
 ## Security and Privacy
@@ -440,14 +464,11 @@ Automated unit and end-to-end test frameworks (such as Vitest or Playwright) are
 | --- | --- | --- |
 | `npm run lint` | TypeScript compilation check (`tsc --noEmit`) | Passed (0 errors) |
 | `npm run lint:security` | ESLint checks on `public/theme-init.js`, `scripts/security-check.mjs`, and `eslint.config.mjs`, plus static scanning across `src/`, `server/`, `api/`, `server.ts`, and `public/` for forbidden DOM sinks, `eval`, and key literals | Passed |
-| `npm run build` | Production Vite build verification into `dist/` | Passed (`2.28s`) |
+| `npm test` | Runs `auth`, `evidence-verification`, `ocr`, `meeting` (including online meeting browser/audio checks), `requirement-reasoning`, `navigation-state`, and `smoke` suites | Passed |
+| `npm run build && npm run verify:prod` | Production Vite build into `dist/`, inline-script CSP check, LICENSE & SPA rewrite check, and gzipped bundle budget verification | Passed (`Entry chunk: 45.05 KB gz`, budget `60 KB`) |
 | `bun audit` | Dependency vulnerability scan against `bun.lock` (`357` packages) | Passed (`0` vulnerabilities) |
-| Targeted Node checks (`npx tsx`) | `GEMINI_MODEL` normalization/validation, `modelUsed: null` fallback when `GEMINI_API_KEY` is unset, `IDB_UNAVAILABLE` error path, and verbatim quote matching across all 3 built-in samples (`very-vague`: `1/2/10/0`, `partly-clear`: `4/5/6/0`, `contradictory`: `2/7/7/1` confirmed/unclear/missing/conflicts) | Passed |
-| Live Chromium + Gemini walkthrough | `GET /api/health` (`gemini-3.5-flash-lite` -> `200 OK`), live Gemini reviews on `Partly clear` and `Contradictory` (`partial: false`), Brief/Ask/Scope Lock (`Scope v1`), and `/projects` IndexedDB persistence with 2 separate projects (`1280x860`) | Passed (0 console errors, 0 page errors) |
 
-End-to-end workflows (samples, file parsing, review workspace, follow-up comparison, conflict cards, scope lock, and `/organizers`) are also checked manually in the browser.
-
-Automated unit, API smoke, and production CSP/budget checks are now wired via `npm test`, `npm run verify:prod`, and `.github/workflows/ci.yml` (with a ready-to-run Playwright suite in `tests/e2e/app.spec.ts` executed in CI with Chromium).
+> **Manual verification note:** Live two-device Google Meet calls (for **Record online meeting** tab-audio + mic capture) and interactive browser Back/Forward/microphone flows require real desktop Chrome or Edge hardware and cannot be driven from a headless container.
 
 ### Structured User Feedback Log
 
@@ -481,18 +502,16 @@ Real beta submissions can be sent via the `/contact` quick feedback form (`POST 
 
 *Additional implemented capability:* **Multi-Project Management & Review History** (`/projects`, `src/lib/projectStore.ts`, `ProjectContextBar`) lets freelancers keep independent client projects, versioned review histories, read-only past snapshots, and Zod-validated JSON export/import backups locally in browser IndexedDB.
 
-### Planned Round 3 priorities
+### Round 3 capabilities delivered
 
-The following improvements are **planned for Round 3** and are **not yet implemented**:
+1. **Evidence Verification (`src/lib/evidenceVerify.ts`, `server/rules.ts`):** Distinguishes `direct_quote`, `paraphrase`, and `assumption` in structured JSON, verifies every `exactText` in code against the stated source, maps exact character offsets, strips quote styling on unverified text, and displays explicit labels (**Direct quote**, **Paraphrase**, **Assumption**, **Uncertain**, **Unsupported**, **Unverified**).
+2. **Scanned PDF & Image Support / OCR (`POST /api/ocr`, `OcrQuickCheckCard`, `OcrSourceModal`):** Supports PDF, JPG, and PNG up to **10 MB** in one unified upload flow alongside local DOCX/TXT/MD, with automatic extraction, compact Quick check for uncertain lines, View in source highlighting, and Edit text and re-analyse.
+3. **Meeting-to-Review (`POST /api/transcribe`, `MeetingRecorderModal`, `onlineMeetingAudio.ts`, `MeetingQuickCheckCard`):** Supports in-person recording, **Record online meeting** (desktop Chrome/Edge tab audio + mic via Web Audio API), and audio upload (`MP3`, `WAV`, `M4A`, `WEBM`, `MP4`, max **20 MB** / **10 min**) with mandatory participant consent, Quick check with speaker renaming, timestamped playback links, and conflict detection.
 
-1. **Smarter evidence verification:** Explicitly distinguish exact verbatim quotes, paraphrased statements, and inferred details instead of treating non-verbatim wording uniformly.
-2. **OCR for scanned PDFs and photos:** Add optical character recognition for image-based PDFs and photos with confidence warnings so low-confidence text is flagged before quoting.
-3. **Hindi and Hinglish support:** Improve detection, vague-term rules, and prompt handling for Hindi and mixed Hindi-English (Hinglish) client messages.
+### Remaining planned / longer-term possibilities (not implemented)
 
-### Longer-term possibilities (not implemented)
-
+- Hindi, Hinglish, and additional regional language tuning (such as Gujarati)
 - Cloud accounts with sync across devices and cross-device history
-- Speech-to-text for voice notes and additional regional languages (such as Gujarati)
 - Client approval links, estimate/invoice drafts, Gmail and WhatsApp imports, and reusable project templates
 
 ## Team & Solo Contribution

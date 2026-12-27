@@ -14,7 +14,7 @@ export const SITE_CONFIG = {
   teamName: 'Team Iflixeditor',
   repoUrl: 'https://github.com/drono243/Briefready',
   liveUrl: 'https://briefready-gules.vercel.app',
-  policyUpdatedDate: 'December 21, 2026',
+  policyUpdatedDate: 'December 27, 2026',
   supportEmailPlaceholder: 'support@your-domain.example',
 } as const;
 

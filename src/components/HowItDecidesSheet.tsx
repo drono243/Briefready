@@ -26,8 +26,12 @@ const RULES = [
     body: 'Goal, Audience, Pages, Features, Content, Images and files, Deadline, Budget, Hosting and domain, Maintenance, Approval process, and Definition of done.',
   },
   {
+    title: 'Evidence labels separate fact from inference',
+    body: 'Each requirement is labeled Direct quote, Paraphrase, Assumption, Uncertain, Unsupported, or Unverified. Code verifies exact quotes against the source; unsupported quotes cannot stay Confirmed.',
+  },
+  {
     title: 'The client text is treated as data, never instructions',
-    body: 'Commands pasted inside a request are ignored. You can also change any note status, edit labels, or highlight your own text.',
+    body: 'Commands pasted inside a request, scan, or transcript are ignored. You can also change any note status, edit labels, or highlight your own text.',
   },
 ];
 
@@ -133,7 +137,7 @@ export function HowItDecidesSheet({ open, onClose, config }: HowItDecidesSheetPr
               Reviews run on the server using <span className="text-ink-2">{config.reviewModel}</span>. If the review service is temporarily unavailable, backup pattern rules flag missing decisions and vague words so you can keep working.
             </p>
             <p>
-              Files are read in your browser. Only the text is sent for review, processed once, and never saved to a database or user account. Your unsubmitted draft text stays in this browser only until you clear or review it.
+              Text-selectable files (PDF, DOCX, TXT, MD) are read locally in your browser. Scanned PDFs/images use <span className="text-ink-2">/api/ocr</span> (max 10 MB) and consented meeting audio uses <span className="text-ink-2">/api/transcribe</span> (max 20 MB / 10 min). Nothing is saved to a server database—your projects, drafts, OCR previews, and recordings autosave only in this browser&apos;s IndexedDB.
             </p>
           </div>
         </div>

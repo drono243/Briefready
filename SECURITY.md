@@ -4,7 +4,7 @@ This document records the safeguards implemented in BriefReady, the controls ver
 
 ## Threat Model
 
-BriefReady handles untrusted client-supplied text and locally parsed documents (PDF, DOCX, TXT, MD) and calls a server-side Gemini model using `GEMINI_API_KEY`. The main risks addressed are:
+BriefReady handles untrusted client-supplied text, locally parsed documents (text-selectable PDF, DOCX, TXT, MD), scanned PDFs/images sent to `/api/ocr` (max `10 MB`), and consented meeting audio sent to `/api/transcribe` (max `20 MB` / `10 min`), and calls a server-side Gemini model using `GEMINI_API_KEY`. The main risks addressed are:
 
 - **API key exposure** through client bundles, source maps, logs, or error messages.
 - **Quota drain and server exhaustion** via oversized bodies, rapid automated submissions, concurrent requests, or unused endpoints.
@@ -23,10 +23,12 @@ BriefReady handles untrusted client-supplied text and locally parsed documents (
 - `x-powered-by` is disabled (`app.disable('x-powered-by')`).
 - `trust proxy` is set to `1` so `req.ip` resolves from a single trusted proxy hop rather than a spoofable client header.
 - `POST /api/review`, `POST /api/followup`, and `POST /api/scope-check` accept only `application/json` (`415` otherwise), cap JSON bodies (`64kb` on `/api/review` and `/api/scope-check`, `128kb` on `/api/followup`; `413` if exceeded), reject malformed JSON (`400`, no stack trace), and validate payloads against strict Zod schemas (`400`).
+- `POST /api/ocr` caps JSON bodies at `15mb` (base64 framing for a `10 MB` PDF, JPG, or PNG file), checks file magic bytes (`%PDF-`, JPEG, PNG), detects password-protected PDFs (`422`), and validates `pages[] > lines[]` output strictly with Zod.
+- `POST /api/transcribe` caps JSON bodies at `28mb` (base64 framing for a `20 MB` MP3, WAV, M4A, WEBM, or MP4 file), enforces `consentConfirmed: true` (`400 CONSENT_REQUIRED`), checks audio magic bytes, rejects silent WAV buffers (`400 SILENT_OR_UNREADABLE`), caps duration at `10 minutes`, and routes files over `8 MB` through the Gemini Files API.
 - Input text is stripped of NUL and ASCII control characters (preserving `\n` and `\t`), normalized to NFC, trimmed, and bounded (`20` to `12,000` characters on `/api/review`, up to `6,000` characters for new replies/scope checks).
 - Requests with an `Origin` header must match the same origin (from `Host` or validated `X-Forwarded-Host` behind the single trusted proxy), `APP_URL`, Vercel host environment variables, or an origin listed in `ALLOWED_ORIGINS`; otherwise the server responds `403`. No wildcard CORS headers are sent. `OPTIONS` preflight requests return `204` without permissive CORS headers.
 - Server timeouts in `server.ts`: `requestTimeout = 70s`, `headersTimeout = 66s`, `keepAliveTimeout = 65s` (above typical reverse-proxy idle windows and the `25s` per-call model timeout).
-- Unused server upload/Q&A endpoints (`/api/analyze-file`, `/api/ask-file`) have been removed; unknown `/api/*` routes return JSON `404`. (`GET /api/diag` returns `404` unless `DIAG_TOKEN` is configured.)
+- Legacy unused upload/Q&A endpoints (`/api/analyze-file`, `/api/ask-file`) have been removed; unknown `/api/*` routes return JSON `404`. (`GET /api/diag` returns `404` unless `DIAG_TOKEN` is configured.)
 - All unexpected errors return a generic JSON error with a `requestId` and never a stack trace or internal error message.
 
 ### Abuse and Cost Controls (`server/rateLimit.ts`)
@@ -51,11 +53,11 @@ BriefReady handles untrusted client-supplied text and locally parsed documents (
 - Downloaded briefs use a `Blob` with `type: text/markdown;charset=utf-8` and a filename stripped of path/control characters, capped at `80` characters.
 - Client-side file extraction (`src/lib/fileExtract.ts`) enforces a 5 MB file cap, validates magic bytes (`%PDF-`, ZIP central directory with `word/document.xml` and <= 50 MB uncompressed size, UTF-8 without NUL), runs `pdfjs-dist` (`6.5.438`) in a dedicated module worker with `isEvalSupported: false`, `enableXfa: false`, `disableFontFace: true`, max 30 pages, and a 15-second watchdog. Files never leave the browser.
 
-### Browser Storage (`src/lib/projectStore.ts`, `src/lib/projectSchemas.ts`, `src/lib/workspaceDraft.ts`)
-- Multi-project metadata and versioned review histories persist locally in browser **IndexedDB** (`briefready_projects_db`, version `1`, with `projects`, `reviews`, and `meta` stores). Data stays local to the browser and is not automatically synced to a cloud account. Storage quota exhaustion (`QuotaExceededError`) is mapped to an actionable `IDB_QUOTA_EXCEEDED` message prompting users to export and remove old projects.
+### Browser Storage (`src/lib/projectStore.ts`, `src/lib/reviewDraftStore.ts`, `src/lib/projectSchemas.ts`, `src/lib/workspaceDraft.ts`)
+- Multi-project metadata and versioned review histories persist locally in browser **IndexedDB** (`briefready_projects_db`, version `1`, with `projects`, `reviews`, and `meta` stores). Per-review autosaved drafts persist separately in **IndexedDB** (`briefready_review_drafts_db`, keyed by `reviewId`), storing typed text, uploaded OCR previews, recorded/uploaded audio blobs, edits, confirmations, results, and the active step so switching reviews or refreshing never mixes or loses data. Data stays local to the browser and is not automatically synced to a cloud account. Storage quota exhaustion (`QuotaExceededError`) is mapped to an actionable `IDB_QUOTA_EXCEEDED` message prompting users to export and remove old projects.
 - Exported project backups (`schemaVersion: 1`, `app: 'BriefReady'`) are strictly validated on import with Zod (`ProjectExportBundleSchema`), enforce field and array limits, strip unknown fields, and remap all project and review IDs so existing projects cannot be overwritten.
 - Unsubmitted intake drafts in `localStorage` (`briefready_draft_v1`) include schema versioning (`version: 1`) and `savedAt`, are wrapped in `try/catch`, capped at `400 KB` (`MAX_DRAFT_BYTES`), expire after `7 days`, and are validated with Zod on load. Legacy `briefready_workspace_draft_v1` drafts migrate once into IndexedDB non-destructively (kept as a local backup).
-- **New request** flushes the current project to IndexedDB and opens a blank intake without deleting saved projects. Files, file names, and secrets are never persisted.
+- **New request** creates a fresh isolated `reviewId` draft without deleting saved projects or previous reviews' OCR/audio data. Deleting a project, recording, or uploaded file requires explicit confirmation. Secrets are never persisted.
 
 ### Optional Local Browser Accounts (`src/lib/auth.ts`)
 - BriefReady provides optional local-only Sign up and Log in routes (`/signup`, `/login`) with zero server calls, zero cookies, and zero feature gating. Every tool feature remains usable without signing in.
@@ -70,11 +72,11 @@ BriefReady handles untrusted client-supplied text and locally parsed documents (
 ### Security Headers (Production Only)
 When `NODE_ENV=production`, the server sends:
 - `Content-Security-Policy`:
-  `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests`
+  `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; media-src 'self' blob: data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests`
 - `Strict-Transport-Security: max-age=31536000`
 - `X-Content-Type-Options: nosniff`
 - `Referrer-Policy: no-referrer`
-- `Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()`
+- `Permissions-Policy: camera=(), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=()`
 - `Cross-Origin-Opener-Policy: same-origin`
 - `Cache-Control: no-store` on every `/api/*` response (both dev and production).
 

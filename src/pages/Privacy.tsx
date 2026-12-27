@@ -2,6 +2,8 @@ import { ExternalLink } from 'lucide-react';
 import type { AppRoute } from '../lib/routeTransition.ts';
 import type { ThemeMode } from '../lib/theme.ts';
 import { MAX_DRAFT_BYTES, MAX_FILE_BYTES, MAX_PDF_PAGES } from '../lib/limits.ts';
+import { MAX_OCR_FILE_BYTES, MAX_OCR_PAGES } from '../lib/ocrValidation.ts';
+import { MAX_MEETING_DURATION_SEC, MAX_MEETING_FILE_BYTES } from '../lib/meetingValidation.ts';
 import { MAX_REPLIES, MAX_REPLY_CHARS, MAX_REQUEST_CHARS, MAX_SCOPE_CHECK_CHARS } from '../types/review.ts';
 import {
   buildSupportMailto,
@@ -24,7 +26,7 @@ interface PrivacyProps {
 const TOC: TocItem[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'information-submitted', label: 'What you submit' },
-  { id: 'uploaded-files', label: 'Uploaded files' },
+  { id: 'uploaded-files', label: 'Files, OCR & audio' },
   { id: 'ai-processing', label: 'Gemini API processing' },
   { id: 'local-storage', label: 'Browser storage' },
   { id: 'backend-storage', label: 'Backend storage & logs' },
@@ -36,6 +38,9 @@ const TOC: TocItem[] = [
 ];
 
 const MAX_FILE_MB = Math.round(MAX_FILE_BYTES / (1024 * 1024));
+const MAX_OCR_MB = Math.round(MAX_OCR_FILE_BYTES / (1024 * 1024));
+const MAX_MEETING_MB = Math.round(MAX_MEETING_FILE_BYTES / (1024 * 1024));
+const MAX_MEETING_MIN = Math.round(MAX_MEETING_DURATION_SEC / 60);
 const MAX_DRAFT_KB = Math.round(MAX_DRAFT_BYTES / 1024);
 
 export default function Privacy({
@@ -63,9 +68,10 @@ export default function Privacy({
       <InfoCallout title="Key summary">
         <ul className="list-disc pl-5 space-y-1">
           <li>No account is required, and BriefReady has no server-side user database. Optional accounts live strictly in this browser, passwords are hashed on your device, and nothing about accounts is sent to our server.</li>
-          <li>PDF, DOCX, TXT, and MD files are read locally in your browser; the file itself is never uploaded to our server.</li>
-          <li>When you run a review, follow-up comparison, or scope check, the submitted text is sent through our server to Google&apos;s Gemini API.</li>
-          <li>Your projects and review history are stored locally in your browser (IndexedDB), do not sync across devices, and can be exported as JSON backups.</li>
+          <li>Text-selectable PDF, DOCX, TXT, and MD files are read locally in your browser; the file itself is never uploaded.</li>
+          <li>Scanned PDFs/images (up to {MAX_OCR_MB} MB) are sent to <code className="font-mono text-[13px]">/api/ocr</code> for text extraction, and consented meeting audio (up to {MAX_MEETING_MB} MB / {MAX_MEETING_MIN} min) is sent to <code className="font-mono text-[13px]">/api/transcribe</code>. Online meetings mix tab audio and mic locally and never save screen video.</li>
+          <li>When you click <strong className="font-medium text-ink">Get results</strong>, compare a reply, or run a scope check, the submitted text is sent through our server to Google&apos;s Gemini API.</li>
+          <li>Your projects, drafts, OCR previews, and recordings are stored locally in your browser (IndexedDB), do not sync across devices, and can be exported as JSON backups.</li>
         </ul>
       </InfoCallout>
 
@@ -84,11 +90,22 @@ export default function Privacy({
       </InfoSection>
 
       <InfoSection id="information-submitted" title="2. What information you submit">
-        <p>BriefReady works fully without an account. If you choose to create an optional local account, your email and a PBKDF2-SHA256 password hash stay strictly in your browser (never sent to our server). When you run a feature, only the text below is sent:</p>
+        <p>BriefReady works fully without an account. If you choose to create an optional local account, your email and a PBKDF2-SHA256 password hash stay strictly in your browser (never sent to our server). Depending on the feature you use, you may submit:</p>
         <ul className="list-disc pl-5 space-y-1.5">
           <li>
             <strong className="font-medium text-ink">Project request reviews:</strong> Pasted text or
-            text extracted from a file, up to {MAX_REQUEST_CHARS.toLocaleString('en-US')} characters.
+            text extracted from a document, scan, or transcript, up to {MAX_REQUEST_CHARS.toLocaleString('en-US')} characters.
+          </li>
+          <li>
+            <strong className="font-medium text-ink">Scanned PDFs and images (OCR):</strong> Scanned
+            PDF, JPG, or PNG files up to {MAX_OCR_MB} MB (maximum {MAX_OCR_PAGES} pages) sent to{' '}
+            <code className="font-mono text-[13px] text-ink">/api/ocr</code> solely to extract text lines.
+          </li>
+          <li>
+            <strong className="font-medium text-ink">Meeting audio and recordings:</strong> MP3, WAV,
+            M4A, WEBM, or MP4 audio up to {MAX_MEETING_MB} MB and {MAX_MEETING_MIN} minutes sent to{' '}
+            <code className="font-mono text-[13px] text-ink">/api/transcribe</code> only after you
+            confirm that all participants agreed to be recorded.
           </li>
           <li>
             <strong className="font-medium text-ink">Follow-up reply comparisons:</strong> Up to{' '}
@@ -104,29 +121,45 @@ export default function Privacy({
         </ul>
       </InfoSection>
 
-      <InfoSection id="uploaded-files" title="3. How uploaded files are handled">
-        <p>
-          When you select or drop a <strong className="font-medium text-ink">PDF, DOCX, TXT, or MD</strong>{' '}
-          file (up to {MAX_FILE_MB} MB, maximum {MAX_PDF_PAGES} pages for PDFs), BriefReady reads and
-          extracts the text <strong className="font-medium text-ink">entirely inside your browser</strong>:
-        </p>
+      <InfoSection id="uploaded-files" title="3. How uploaded files, OCR, and audio are handled">
+        <p>BriefReady handles each input type differently depending on whether it can be read locally:</p>
         <ul className="list-disc pl-5 space-y-1.5">
-          <li>PDF files are parsed locally in a dedicated browser worker using <code className="font-mono text-[13px] text-ink">pdfjs-dist</code> with JavaScript evaluation and interactive XFA forms disabled.</li>
-          <li>DOCX files are parsed locally using <code className="font-mono text-[13px] text-ink">mammoth</code> after checking archive structure and uncompressed size limits.</li>
-          <li>TXT and MD files are decoded locally as UTF-8 plain text.</li>
+          <li>
+            <strong className="font-medium text-ink">Text-selectable PDF, DOCX, TXT, and MD (up to {MAX_FILE_MB} MB, {MAX_PDF_PAGES} PDF pages):</strong>{' '}
+            Parsed <strong className="font-medium text-ink">entirely inside your browser</strong> using{' '}
+            <code className="font-mono text-[13px] text-ink">pdfjs-dist</code> (JavaScript and XFA forms disabled),{' '}
+            <code className="font-mono text-[13px] text-ink">mammoth</code> (archive size checks), or UTF-8 decoding.
+            The original file and filename are never uploaded to our server.
+          </li>
+          <li>
+            <strong className="font-medium text-ink">Scanned PDFs and images (PDF, JPG, PNG up to {MAX_OCR_MB} MB):</strong>{' '}
+            When a PDF has no selectable text or you upload a JPG/PNG image, the file is validated by
+            magic bytes (password-protected PDFs are rejected) and sent over HTTPS to{' '}
+            <code className="font-mono text-[13px] text-ink">/api/ocr</code> so Gemini can extract
+            verbatim lines. The server does not permanently save the file.
+          </li>
+          <li>
+            <strong className="font-medium text-ink">Meeting audio (MP3, WAV, M4A, WEBM, MP4 up to {MAX_MEETING_MB} MB / {MAX_MEETING_MIN} min):</strong>{' '}
+            Before microphone capture, tab-audio capture, or file upload begins, you must confirm{' '}
+            <em>&ldquo;All participants agreed to be recorded&rdquo;</em>; the server also enforces{' '}
+            <code className="font-mono text-[13px] text-ink">consentConfirmed: true</code>. When you
+            choose <strong className="font-medium text-ink">Record online meeting</strong> (desktop Chrome
+            or Edge), your browser mixes tab audio and echo-cancelled mic audio locally using the Web
+            Audio API—screen video is never recorded or uploaded. Audio is sent to{' '}
+            <code className="font-mono text-[13px] text-ink">/api/transcribe</code> (larger files above
+            8 MB use the Gemini Files API) and is not permanently saved on our server.
+          </li>
         </ul>
-        <p>
-          The original file and its filename are never uploaded to BriefReady&apos;s server and are
-          not stored in browser local storage. Only the extracted plain text that you choose to place
-          in the input box and submit is sent to the server for review.
-        </p>
       </InfoSection>
 
-      <InfoSection id="ai-processing" title="4. How text is sent to Google&apos;s Gemini API">
+      <InfoSection id="ai-processing" title="4. How data is sent to Google&apos;s Gemini API">
         <p>
-          When you click <strong className="font-medium text-ink">Review request</strong>, compare a
-          follow-up reply, or run a scope check, your browser sends the relevant text over HTTPS to
-          our Express API (<code className="font-mono text-[13px] text-ink">/api/review</code>,{' '}
+          When you click <strong className="font-medium text-ink">Get results</strong>, upload a
+          scanned document/image, transcribe a meeting recording, compare a follow-up reply, or run
+          a scope check, your browser sends the relevant payload over HTTPS to our Express API (
+          <code className="font-mono text-[13px] text-ink">/api/review</code>,{' '}
+          <code className="font-mono text-[13px] text-ink">/api/ocr</code>,{' '}
+          <code className="font-mono text-[13px] text-ink">/api/transcribe</code>,{' '}
           <code className="font-mono text-[13px] text-ink">/api/followup</code>, or{' '}
           <code className="font-mono text-[13px] text-ink">/api/scope-check</code>).
         </p>
@@ -164,6 +197,12 @@ export default function Privacy({
             store) and each versioned review&apos;s request text, items, edits, checklist, questions,
             follow-up replies, conflicts, and locked scope snapshots (<code className="font-mono text-[13px] text-ink">reviews</code>{' '}
             store), plus a lightweight pointer to the currently open project and migration status.
+          </li>
+          <li>
+            <code className="font-mono text-[13px] text-ink">briefready_review_drafts_db</code> (IndexedDB)
+            &mdash; Autosaves each review by unique review ID so refreshes or Back/Forward never lose
+            work: source text, OCR page previews, uploaded or recorded meeting audio blobs, edits,
+            confirmations, results, and the current step.
           </li>
           <li>
             <code className="font-mono text-[13px] text-ink">briefready_draft_v1</code> (localStorage)
@@ -207,7 +246,11 @@ export default function Privacy({
       <InfoSection id="backend-storage" title="6. Backend storage and technical logs">
         <p>
           BriefReady does <strong className="font-medium text-ink">not</strong> run a database and
-          does not save submitted client requests, replies, generated briefs, or files on our server.
+          does not permanently save submitted client requests, replies, generated briefs, scanned
+          files, or meeting audio on our server. Files sent to <code className="font-mono text-[13px] text-ink">/api/ocr</code>{' '}
+          or <code className="font-mono text-[13px] text-ink">/api/transcribe</code> are processed
+          transiently to return text or transcript segments (larger audio files above 8 MB are
+          uploaded via the Gemini Files API).
         </p>
         <p>To operate the service safely and prevent abuse, our backend handles limited technical data:</p>
         <ul className="list-disc pl-5 space-y-1.5">
@@ -333,10 +376,13 @@ export default function Privacy({
       <InfoSection id="security" title="10. Security practices and limitations">
         <p>
           BriefReady applies practical security safeguards, including HTTPS in production, strict
-          Content Security Policy and security headers in production mode, server-side secret storage
-          for <code className="font-mono text-[13px] text-ink">GEMINI_API_KEY</code>, Zod input and
-          output validation, same-origin checks, request size and rate limits, and React escaping to
-          prevent script injection.
+          Content Security Policy (<code className="font-mono text-[13px] text-ink">media-src &apos;self&apos; blob: data:</code>)
+          and <code className="font-mono text-[13px] text-ink">Permissions-Policy</code> restricting
+          browser media to <code className="font-mono text-[13px] text-ink">microphone=(self), display-capture=(self)</code>,
+          server-side secret storage for <code className="font-mono text-[13px] text-ink">GEMINI_API_KEY</code>,
+          Zod input and output validation, magic-byte file checks, password-protected PDF and silent
+          audio rejection, server-enforced meeting consent checks, same-origin checks, request size
+          and rate limits, and React escaping to prevent script injection.
         </p>
         <p>
           However, no web application can guarantee absolute security. BriefReady does{' '}

@@ -9,6 +9,8 @@ import {
   Lock,
   MessageSquare,
   MessageSquareReply,
+  Mic,
+  Upload,
   type LucideIcon,
 } from 'lucide-react';
 import type { AppRoute } from '../lib/routeTransition.ts';
@@ -29,15 +31,27 @@ interface AboutProps {
 const CAPABILITIES: Array<{ Icon: LucideIcon; title: string; description: string }> = [
   {
     Icon: CircleCheck,
-    title: 'Evidence-backed requirements',
+    title: 'Evidence Verification',
     description:
-      'Every confirmed requirement is verified by server code against the client message. If the quote does not match verbatim, it cannot stay Confirmed.',
+      'Every requirement carries a verified label (Direct quote, Paraphrase, Assumption, Uncertain, Unsupported, or Unverified). Code checks exact quotes character by character against the source; unsupported quotes cannot stay Confirmed.',
+  },
+  {
+    Icon: Upload,
+    title: 'Scanned PDF & image OCR',
+    description:
+      'Upload text-selectable PDF, DOCX, TXT, or MD files locally—or scanned PDF, JPG, and PNG files (up to 10 MB) via server OCR with Quick check, View in source highlighting, and edit & re-analyse.',
+  },
+  {
+    Icon: Mic,
+    title: 'Meeting-to-Review',
+    description:
+      'Record in-person, capture an online meeting on desktop Chrome/Edge (tab audio + mic, audio only, dual level meters), or upload MP3, WAV, M4A, WEBM, or MP4 (up to 20 MB / 10 min) with mandatory participant consent, speaker renaming, and timestamped playback.',
   },
   {
     Icon: Highlighter,
     title: 'Original client quotes',
     description:
-      'Points stay anchored to exact phrases in the original message, highlighted in place so you can jump straight back to the source wording.',
+      'Points stay anchored to exact phrases in the original message, scanned page, or meeting timestamp so you can jump straight back to the source wording.',
   },
   {
     Icon: CircleQuestionMark,
@@ -115,9 +129,10 @@ export default function About({
 
       <InfoSection id="the-solution" title="The solution">
         <p>
-          Paste one client message or read a PDF, DOCX, TXT, or MD file right in your browser.
-          BriefReady sorts every detail into what is clearly stated, what needs plain clarification,
-          and what was never decided.
+          Paste one client message, upload a document or scanned photo (PDF, DOCX, TXT, MD, JPG,
+          PNG), or bring in a consented meeting recording. BriefReady extracts the source cleanly,
+          runs a compact Quick check only when lines look uncertain, and sorts every detail into
+          what is clearly stated, what needs clarification, and what was never decided.
         </p>
         <p>
           From there, you get a clean project brief built only from confirmed points, a deliverables
@@ -162,9 +177,10 @@ export default function About({
         <p>
           BriefReady is built and maintained by <strong className="font-medium text-ink">{SITE_CONFIG.teamName}</strong>.
           It is designed to be lightweight and direct: accounts are optional and stored only in this
-          browser (passwords are hashed on your device and never sent to the server), uploaded files
-          are parsed locally in your browser, and your projects, review history, and drafts remain
-          in your own browser storage without automatic cloud sync.
+          browser (passwords are hashed on your device and never sent to the server), text-selectable
+          documents are parsed locally in your browser, scanned PDFs/images and consented meeting
+          audio are processed only when you submit them, and your projects, drafts, OCR previews,
+          and recordings stay in your own browser IndexedDB without automatic cloud sync.
         </p>
         <p>
           If you are reviewing BriefReady for a hackathon, technical notes and Round 1 research

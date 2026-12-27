@@ -49,6 +49,8 @@ import {
   TOPIC_LABELS,
 } from '../types/review.ts';
 import { MAX_DRAFT_BYTES, MAX_FILE_BYTES, MAX_PDF_PAGES } from '../lib/limits.ts';
+import { MAX_OCR_FILE_BYTES, MAX_OCR_PAGES } from '../lib/ocrValidation.ts';
+import { MAX_MEETING_DURATION_SEC, MAX_MEETING_FILE_BYTES } from '../lib/meetingValidation.ts';
 import { Footer, type FooterNavigateOptions } from '../components/Footer.tsx';
 import { StatusChip } from '../components/StatusChip.tsx';
 import { OrganizersSpeedSection } from '../components/OrganizersSpeedSection.tsx';
@@ -95,6 +97,9 @@ const CONTRADICTORY_SAMPLE =
   'We want a simple site, just a landing page, but customers should be able to create accounts, pay online and chat with support. Launch before Diwali. Keep it minimal but premium.';
 
 const MAX_FILE_MB = Math.round(MAX_FILE_BYTES / (1024 * 1024));
+const MAX_OCR_MB = Math.round(MAX_OCR_FILE_BYTES / (1024 * 1024));
+const MAX_MEETING_MB = Math.round(MAX_MEETING_FILE_BYTES / (1024 * 1024));
+const MAX_MEETING_MIN = Math.round(MAX_MEETING_DURATION_SEC / 60);
 const MAX_DRAFT_KB = Math.round(MAX_DRAFT_BYTES / 1024);
 
 const REDDIT_EVIDENCE: Array<{ url: string; label: string; summary: string }> = [
@@ -136,18 +141,28 @@ const IGNITION_URL =
 const WORKING_FEATURES: Array<{ Icon: LucideIcon; title: string; detail: string }> = [
   {
     Icon: FileText,
-    title: 'Paste or try three samples',
-    detail: `Paste up to ${MAX_REQUEST_CHARS.toLocaleString('en-US')} characters, or start from Very vague, Partly clear, or Contradictory.`,
+    title: 'Paste or try built-in samples',
+    detail: `Paste up to ${MAX_REQUEST_CHARS.toLocaleString('en-US')} characters, or start from Very vague, Partly clear, Contradictory, a fictional scanned brief, or a fictional meeting recording.`,
+  },
+  {
+    Icon: FileCheck,
+    title: 'Evidence Verification',
+    detail: 'Every extracted requirement carries a verified label (Direct quote, Paraphrase, Assumption, Uncertain, Unsupported, or Unverified). Code checks exact quotes and recomputes offsets; unsupported quotes cannot stay Confirmed.',
   },
   {
     Icon: Upload,
-    title: 'Browser-only file reading',
-    detail: `Read PDF (up to ${MAX_PDF_PAGES} pages), DOCX, TXT, and MD files up to ${MAX_FILE_MB} MB right in the browser.`,
+    title: 'Unified document upload & OCR',
+    detail: `Upload text-selectable PDF (up to ${MAX_PDF_PAGES} pages), DOCX, TXT, or MD files locally up to ${MAX_FILE_MB} MB—or scanned PDF, JPG, and PNG files up to ${MAX_OCR_MB} MB (${MAX_OCR_PAGES} pages) via /api/ocr with Quick check, View in source, and edit & re-analyse.`,
+  },
+  {
+    Icon: Mic,
+    title: 'Meeting-to-Review',
+    detail: `Upload MP3, WAV, M4A, WEBM, or MP4 (up to ${MAX_MEETING_MB} MB / ${MAX_MEETING_MIN} min), record in-person, or record an online meeting on desktop Chrome/Edge (tab audio + mic, audio only, dual level meters). Mandatory consent gate, speaker rename, timestamped playback, and conflict flags.`,
   },
   {
     Icon: Highlighter,
     title: 'Annotated original',
-    detail: 'Jump straight to quoted text on the ruled paper and add your own proofreader marks.',
+    detail: 'Jump straight to quoted text on the ruled paper, highlight lines in scanned pages, or jump to the exact timestamp in a meeting transcript.',
   },
   {
     Icon: History,
@@ -157,7 +172,7 @@ const WORKING_FEATURES: Array<{ Icon: LucideIcon; title: string; detail: string 
   {
     Icon: GitCompareArrows,
     title: 'Conflict warnings',
-    detail: 'Flags statements that pull against each other, quotes both sides, and never picks a side.',
+    detail: 'Flags statements that pull against each other across messages or meeting segments, quotes both sides, and never picks a side.',
   },
   {
     Icon: ClipboardList,
@@ -186,8 +201,8 @@ const WORKING_FEATURES: Array<{ Icon: LucideIcon; title: string; detail: string 
   },
   {
     Icon: SunMoon,
-    title: 'Themes, keyboard, local storage',
-    detail: `Light and dark modes, keyboard friendly controls, and browser-local storage (IndexedDB projects + ${MAX_DRAFT_KB} KB intake draft fallback).`,
+    title: 'Per-review URLs, themes & autosave',
+    detail: `Each review has its own URL (/reviews/:id(/*)) with IndexedDB autosave (briefready_projects_db + briefready_review_drafts_db for text, OCR previews, audio blobs, edits, and step), light/dark modes, and ${MAX_DRAFT_KB} KB intake draft fallback.`,
   },
 ];
 
@@ -230,15 +245,15 @@ const TECH_CHOICES: Array<{
   },
   {
     Icon: Upload,
-    layer: 'File Reading',
-    choice: 'pdfjs-dist + mammoth',
-    reason: 'Files are read on the user device and the file itself is never uploaded; only the extracted text goes for review.',
+    layer: 'File Reading, OCR & Audio',
+    choice: 'pdfjs-dist + mammoth + /api/ocr + /api/transcribe (Web Audio API)',
+    reason: 'Text-selectable files stay in the browser. Scanned PDFs/images use /api/ocr (10 MB max) and consented meeting audio uses /api/transcribe (20 MB / 10 min max, Gemini Files API above 8 MB). Online meetings mix tab audio and mic in the browser on desktop Chrome/Edge without saving screen video.',
   },
   {
     Icon: Database,
     layer: 'Storage',
     choice: 'Browser IndexedDB (no server database)',
-    reason: 'Multi-project records and versioned review histories stay locally in the browser with JSON export/import. Optional accounts are local-only with no sign-up wall.',
+    reason: 'Multi-project records, review histories (briefready_projects_db), and per-review autosave drafts including OCR previews and audio blobs (briefready_review_drafts_db) stay locally in the browser with JSON export/import. Optional accounts are local-only.',
   },
   {
     Icon: Eye,
@@ -257,26 +272,26 @@ const CHANGES_ALONG_THE_WAY: Array<{
   {
     topic: 'File reading',
     before: 'Earlier the server sent uploaded files to the model.',
-    now: 'Now the browser extracts the text locally.',
-    why: 'Better privacy, fewer server endpoints, and less to attack.',
+    now: 'Text-selectable PDF, DOCX, TXT, and MD files are extracted locally in the browser. Scanned PDFs/images go to /api/ocr and consented meeting audio goes to /api/transcribe.',
+    why: 'Keeps ordinary documents private on-device while unlocking scanned briefs, photos, and recorded meetings.',
   },
   {
     topic: 'File types',
     before: 'Earlier PDF, DOCX, XLSX, and PPTX.',
-    now: 'Now PDF, DOCX, TXT, and MD.',
-    why: 'We kept the text formats a client brief can be read from reliably.',
+    now: 'Now PDF, DOCX, TXT, MD, JPG, PNG, and meeting audio (MP3, WAV, M4A, WEBM, MP4).',
+    why: 'Covers real client briefs arriving as chat messages, docs, scans, phone photos, or calls.',
   },
   {
     topic: 'Input',
-    before: 'Round 1 plan said pasted text only; file upload was not planned.',
-    now: 'Both pasted text and local PDF, DOCX, TXT, and MD files are accepted.',
-    why: 'Real briefs often arrive as documents rather than plain chat messages.',
+    before: 'Round 1 plan said pasted text only; file upload and audio were not planned.',
+    now: 'Unified intake accepts pasted text, documents/images with automatic OCR Quick check, and meetings (Record live, Record online meeting on desktop Chrome/Edge, or audio upload).',
+    why: 'All three inputs share the same flow: add source → loading → Quick check (only if needed) → results.',
   },
   {
     topic: 'Framework',
     before: 'Round 1 plan said Next.js with TypeScript.',
     now: 'React 19 with Vite and an Express API (serverless on Vercel).',
-    why: 'For a one-page tool nothing needed server rendering, and the build environment we used produces this setup.',
+    why: 'For a focused tool nothing needed server rendering, and this setup supports the API routes and per-review SPA routing cleanly.',
   },
   {
     topic: 'Models',
@@ -287,20 +302,20 @@ const CHANGES_ALONG_THE_WAY: Array<{
   {
     topic: 'Quote rule',
     before: 'Round 1 plan said items without an exact quote are removed or sent to manual review.',
-    now: 'A Confirmed item whose quote cannot be found verbatim, exceeds 15 words, or contains a vague term is downgraded to Unclear with a reason.',
-    why: 'The user still sees the point, and nothing is hidden or invented.',
+    now: 'Evidence Verification labels every requirement (Direct quote, Paraphrase, Assumption, Uncertain, Unsupported, or Unverified). Code checks exactText character by character and recomputes offsets; unsupported quotes lose quote styling and cannot stay Confirmed.',
+    why: 'The user sees exactly where every requirement came from, and nothing is fabricated or silently hidden.',
   },
   {
     topic: 'Automated tests',
     before: 'Round 1 plan listed Vitest and Playwright.',
-    now: 'No Vitest or Playwright suites exist in this repo. Verification uses TypeScript check, security lint, Vite build, and manual testing.',
-    why: 'Time went into making the core review flow and security controls solid.',
+    now: 'Node test suites run via npm test (covering evidence verification, OCR, meeting/online meeting audio, and navigation/state) alongside TypeScript check, security lint, Vite build, and verify:prod.',
+    why: 'Catches regressions in quote verification, validation, consent gating, and state isolation without heavy browser-runner overhead.',
   },
   {
     topic: 'Beyond the Round 1 plan',
     before: 'Single pasted request reviewed once.',
-    now: 'Delivered three core workflow improvements (1. follow-up replies with approval, 2. conflict warnings, 3. scope lock with change check) plus multi-project management and review history in IndexedDB.',
-    why: 'Real client threads keep moving, and freelancers juggle multiple projects that should never overwrite each other.',
+    now: 'Delivered the three Round 3 commitments (Evidence Verification, Scanned PDF & Image OCR, Meeting-to-Review with Record online meeting), plus follow-up replies, conflict warnings, scope lock, multi-project history, and per-review URLs with IndexedDB autosave.',
+    why: 'Real client threads move across documents and calls, and freelancers need proof and continuity across refreshes.',
   },
 ];
 
@@ -326,18 +341,8 @@ const COMING_NEXT: Array<{ Icon: LucideIcon; title: string; detail: string }> = 
     detail: 'Import messages from Gmail or WhatsApp and set follow-up reminders.',
   },
   {
-    Icon: FileCheck,
-    title: 'Smarter evidence verification (Round 3)',
-    detail: 'Explicitly separate exact verbatim quotes, paraphrased statements, and inferred details.',
-  },
-  {
-    Icon: Mic,
-    title: 'OCR and voice notes (Round 3)',
-    detail: 'OCR for scanned PDFs and photos with confidence warnings, plus speech-to-text for voice notes.',
-  },
-  {
     Icon: Languages,
-    title: 'Hindi, Hinglish & regional languages (Round 3)',
+    title: 'Hindi, Hinglish & regional languages',
     detail: 'Support for Hindi, Hinglish (mixed Hindi-English), Gujarati, and other regional languages.',
   },
   {
@@ -637,7 +642,7 @@ export default function Organizers({
                       },
                       {
                         step: 'Review it',
-                        note: 'Click "Review request" (or press Ctrl / Cmd + Enter).',
+                        note: 'Click "Get results" (or press Ctrl / Cmd + Enter).',
                       },
                       {
                         step: 'See Confirmed, Unclear, Missing, and the conflict warning',
@@ -912,33 +917,33 @@ export default function Organizers({
                     {[
                       {
                         step: '1',
-                        title: 'Input text',
-                        text: 'Pasted text or browser-extracted file text (normalized to NFC, control chars stripped).',
+                        title: 'Input source',
+                        text: 'Pasted text, browser-extracted doc text, OCR lines from scanned PDFs/images, or consented meeting transcript segments (normalized before analysis).',
                       },
                       {
                         step: '2',
                         title: 'Model reads it',
-                        text: 'Gemini reads inside a random delimiter with store: false, no tools, and a strict JSON schema.',
+                        text: 'Gemini reads inside a random delimiter with store: false, no tools, and a strict JSON schema returning evidenceType, exactText, confidence, and reason.',
                       },
                       {
                         step: '3',
-                        title: 'Server verifies quotes',
-                        text: 'Code searches for each quote verbatim in the original text and recomputes character offsets.',
+                        title: 'Code verifies evidence',
+                        text: 'Server code searches for each exactText in the stated source (ignoring only case, spacing, and quote-mark style) and recomputes character offsets.',
                       },
                       {
                         step: '4',
-                        title: 'Quote gate',
-                        text: 'Found (15 words or fewer, no vague words) can be Confirmed. Not found, longer than 15 words, or vague becomes Unclear.',
+                        title: 'Evidence labels & gate',
+                        text: 'Labels every requirement Direct quote, Paraphrase, Assumption, Uncertain, Unsupported, or Unverified. Unsupported quotes lose quote styling and cannot stay Confirmed.',
                       },
                       {
                         step: '5',
                         title: 'Extra fixed rules',
-                        text: 'Rules flag vague words, budgets without currency (such as 40k), and dates without a year.',
+                        text: 'Rules flag vague words, budgets without currency (such as 40k), dates without a year, and hedge words ("may", "might", "preferably").',
                       },
                       {
                         step: '6',
                         title: 'User edits and approves',
-                        text: 'You stay in control: mark, edit, resolve conflicts, approve replies, and lock scope.',
+                        text: 'You stay in control: Quick check uncertain OCR/audio lines, jump to View in source or playback timestamps, edit text, resolve conflicts, and lock scope.',
                       },
                     ].map((node) => (
                       <div
@@ -960,13 +965,13 @@ export default function Organizers({
                     <div className="rounded-lg border border-confirmed-border bg-confirmed-bg px-4 py-3 flex items-start gap-2.5">
                       <CircleCheck size={16} strokeWidth={1.75} aria-hidden="true" className="text-confirmed mt-0.5 shrink-0" />
                       <p className="text-xs leading-[18px] text-ink">
-                        <span className="font-medium">Found cleanly:</span> eligible to stay Confirmed with exact character offsets.
+                        <span className="font-medium">Direct quote verified:</span> exactText matches the source verbatim and is eligible to stay Confirmed with exact offsets.
                       </p>
                     </div>
                     <div className="rounded-lg border border-unclear-border bg-unclear-bg px-4 py-3 flex items-start gap-2.5">
                       <CircleQuestionMark size={16} strokeWidth={1.75} aria-hidden="true" className="text-unclear mt-0.5 shrink-0" />
                       <p className="text-xs leading-[18px] text-ink">
-                        <span className="font-medium">Not found, over 15 words, or vague:</span> downgraded automatically to Unclear.
+                        <span className="font-medium">Paraphrase, Assumption, Uncertain, or Unsupported:</span> clearly labeled with a reason; unsupported quotes cannot stay Confirmed.
                       </p>
                     </div>
                   </div>
@@ -1158,8 +1163,8 @@ export default function Organizers({
                     },
                     {
                       Icon: SlidersHorizontal,
-                      title: 'Size limits',
-                      detail: `64 KB JSON on /api/review and /api/scope-check; 128 KB on /api/followup. Max ${MAX_REQUEST_CHARS.toLocaleString('en-US')} request chars, ${MAX_REPLY_CHARS.toLocaleString('en-US')} reply/scope chars, ${MAX_FILE_MB} MB file.`,
+                      title: 'Size limits & consent gate',
+                      detail: `64 KB JSON on /api/review and /api/scope-check; 128 KB on /api/followup; 15 MB on /api/ocr (${MAX_OCR_MB} MB file); 28 MB on /api/transcribe (${MAX_MEETING_MB} MB / ${MAX_MEETING_MIN} min audio, server-enforced consentConfirmed: true).`,
                     },
                     {
                       Icon: TriangleAlert,
@@ -1192,9 +1197,11 @@ export default function Organizers({
                       Sent to Gemini (via our server)
                     </p>
                     <p className="text-ink-2">
-                      The sanitized text you submit for review, follow-up comparison, or scope
-                      check, plus compact existing item or locked-scope labels and quotes when you
-                      compare a reply or check a change.
+                      Submitted text for review, follow-up comparison, or scope check (plus compact
+                      existing item or locked-scope context), scanned PDFs/images sent to{' '}
+                      <code className="font-mono text-[12px]">/api/ocr</code>, and consented meeting
+                      audio sent to <code className="font-mono text-[12px]">/api/transcribe</code>{' '}
+                      (using Gemini Files API above 8 MB).
                     </p>
                   </div>
                   <div className="rounded-lg border border-confirmed-border bg-confirmed-bg p-4 space-y-1.5">
@@ -1202,9 +1209,12 @@ export default function Organizers({
                       Stays in your browser
                     </p>
                     <p className="text-ink">
-                      Uploaded PDF, DOCX, TXT, and MD files, file names, theme preference, brief
-                      edits, checklist ticks, and saved projects/review histories (browser IndexedDB,
-                      plus legacy localStorage draft up to {MAX_DRAFT_KB} KB).
+                      Text-selectable PDF, DOCX, TXT, and MD files and filenames, screen video
+                      (never recorded during online meetings), optional local accounts, theme, brief
+                      edits, checklist ticks, and saved projects/drafts/recordings in IndexedDB (
+                      <code className="font-mono text-[12px]">briefready_projects_db</code> and{' '}
+                      <code className="font-mono text-[12px]">briefready_review_drafts_db</code>,
+                      plus {MAX_DRAFT_KB} KB intake draft fallback).
                     </p>
                   </div>
                 </div>
@@ -1299,23 +1309,23 @@ export default function Organizers({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {[
                     {
-                      title: 'No scanned PDFs or images yet',
-                      detail: `PDFs must contain selectable text (up to ${MAX_PDF_PAGES} pages, ${MAX_FILE_MB} MB); OCR is planned for later.`,
+                      title: 'OCR, audio & online-meeting limits',
+                      detail: `Scanned PDFs/images are capped at ${MAX_OCR_MB} MB (${MAX_OCR_PAGES} pages); meeting audio is capped at ${MAX_MEETING_MB} MB and ${MAX_MEETING_MIN} min. Record online meeting requires desktop Chrome or Edge with "Share tab audio", and live two-device Google Meet testing still needs real devices.`,
                     },
                     {
                       title: 'Saved only in this browser',
                       detail:
-                        'Projects and review histories live in IndexedDB (no automatic cross-device sync). Clearing browser storage removes them unless exported as JSON.',
+                        'Projects, review histories, OCR previews, and audio recordings live in IndexedDB (no automatic cross-device sync). Clearing browser storage removes them unless exported as JSON.',
                     },
                     {
-                      title: 'The model can miss things',
+                      title: 'AI output can miss things',
                       detail:
-                        'AI review helps catch gaps faster, so always read and verify before sending to a client.',
+                        'OCR, transcripts, and AI reviews help catch gaps faster, so always verify flagged lines, [unclear] markers, and quotes before sending to a client.',
                     },
                     {
-                      title: 'Per-instance rate limits and manual tests',
+                      title: 'Per-instance rate limits & test scope',
                       detail:
-                        'Rate limits live in server memory per instance and reset on restart. There is no Vitest or Playwright suite yet.',
+                        'Rate limits live in server memory per instance and reset on restart. Automated npm test suites cover unit/API logic, while end-to-end Playwright browser tests are not set up yet.',
                     },
                   ].map((limit) => (
                     <div
@@ -1357,9 +1367,11 @@ export default function Organizers({
                     with AI tools and then checked and corrected by the author.
                   </p>
                   <p className="text-[14px] leading-[22px] text-ink-3">
-                    No external training or evaluation dataset is used (only 3 synthetic built-in
-                    sample requests and the public Round 1 reference links above). At runtime, the
-                    review, follow-up, and scope-check routes call Google&apos;s Gemini API.
+                    No external training or evaluation dataset is used (only the built-in synthetic
+                    sample requests, a fictional scanned brief, a fictional sample meeting with a
+                    changed-budget conflict of $3,500 vs $3,200, and the public Round 1 reference
+                    links above). At runtime, the review, follow-up, scope-check, OCR, and
+                    transcribe routes call Google&apos;s Gemini API.
                   </p>
                 </div>
               </Reveal>
