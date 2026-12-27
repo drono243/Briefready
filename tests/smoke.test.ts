@@ -134,6 +134,95 @@ try {
     assert.ok(typeof body.id === 'string' && body.id.length > 0);
     assert.equal(body.delivery, 'log');
   });
+  await test('Locking scope preserves concrete page names and currency amounts with client confirmation unticked', async () => {
+    const {
+      buildScopeMessageParts,
+      createNextScopeVersion,
+      getItemScopeBadge,
+      getScopeItemDetailQuote,
+      hasChangesSinceLastLock,
+    } = await import('../src/lib/scopeBuilder.ts');
+
+    const items = [
+      {
+        id: 'pages-1',
+        status: 'confirmed' as const,
+        category: 'Pages / Sections',
+        label: 'Four pages',
+        quote: 'Four pages: Home, About, Services, and Contact.',
+        start: 0,
+        end: 47,
+        reason: 'Stated directly in the request.',
+        topic: 'pages' as const,
+        origin: 'model' as const,
+      },
+      {
+        id: 'budget-1',
+        status: 'confirmed' as const,
+        category: 'Budget',
+        label: 'Project budget',
+        quote: null,
+        evidence: [{ sourceId: 'request', exactText: 'Total budget is ₹40,000.', found: true }],
+        start: 48,
+        end: 72,
+        reason: 'Stated directly in the request.',
+        topic: 'budget' as const,
+        origin: 'model' as const,
+      },
+      {
+        id: 'feat-1',
+        status: 'confirmed' as const,
+        category: 'Features',
+        label: 'Contact form',
+        quote: 'Contact form.',
+        start: 73,
+        end: 86,
+        reason: 'Stated directly in the request.',
+        topic: 'features' as const,
+        origin: 'model' as const,
+      },
+    ];
+
+    const lockedScope = createNextScopeVersion({
+      existingScope: undefined,
+      items,
+      includeWording: false,
+      format: 'chat',
+      includePending: false,
+      now: 1735689600000,
+    });
+    assert.ok(lockedScope, 'Expected locked scope version to be created');
+    const latest = lockedScope.versions[0];
+    assert.equal(latest.clientConfirmedAt, null, 'Client confirmation must start unticked');
+
+    const pagesItem = latest.items.find((i) => i.id === 'pages-1');
+    const budgetItem = latest.items.find((i) => i.id === 'budget-1');
+    const featItem = latest.items.find((i) => i.id === 'feat-1');
+    assert.ok(pagesItem && budgetItem && featItem);
+
+    assert.equal(
+      getScopeItemDetailQuote(pagesItem),
+      'Four pages: Home, About, Services, and Contact.'
+    );
+    assert.equal(getScopeItemDetailQuote(budgetItem), 'Total budget is ₹40,000.');
+    assert.equal(getScopeItemDetailQuote(featItem), null, 'Redundant quote should not duplicate label');
+
+    assert.ok(latest.message.includes('Home, About, Services, and Contact'));
+    assert.ok(latest.message.includes('₹40,000'));
+
+    const chatPreview = buildScopeMessageParts({
+      items,
+      lockedItems: latest.items,
+      notAgreedTopics: latest.notAgreed,
+      includeWording: false,
+      format: 'chat',
+    });
+    assert.ok(chatPreview.body.includes('Home, About, Services, and Contact'));
+    assert.ok(chatPreview.body.includes('₹40,000'));
+
+    assert.equal(getItemScopeBadge(items[1], lockedScope), 'in-scope');
+    assert.equal(hasChangesSinceLastLock(items, undefined, lockedScope), false);
+  });
 } finally {
   await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
 }

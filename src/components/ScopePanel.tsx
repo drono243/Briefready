@@ -21,6 +21,7 @@ import {
   formatScopeDateOnly,
   formatScopeDateTime,
   getLatestScopeVersion,
+  getScopeItemDetailQuote,
   hasChangesSinceLastLock,
 } from '../lib/scopeBuilder.ts';
 import { DISPLAY_TOPIC_NAMES } from '../lib/topics.ts';
@@ -543,21 +544,31 @@ const ScopePanel = memo(function ScopePanel({
 
           <div className="rounded-[18px] border border-line bg-surface-raised p-4 space-y-3">
             <h3 className="text-[13px] leading-[18px] font-medium text-ink-2">In scope</h3>
-            <ul className="space-y-2">
-              {latestVersion.items.map((item) => (
-                <li
-                  key={item.id}
-                  className="flex items-start gap-2.5 text-[14px] leading-[20px] text-ink"
-                >
-                  <CheckSmallIcon size={15} className="mt-0.5 text-ink shrink-0" />
-                  <div className="min-w-0">
-                    <span className="font-medium">{item.label}</span>
-                    <span className="text-ink-3 text-[13px] ml-1.5">
-                      ({DISPLAY_TOPIC_NAMES[item.topic]})
-                    </span>
-                  </div>
-                </li>
-              ))}
+            <ul className="space-y-2.5">
+              {latestVersion.items.map((item) => {
+                const detailQuote = getScopeItemDetailQuote(item);
+                return (
+                  <li
+                    key={item.id}
+                    className="flex items-start gap-2.5 text-[14px] leading-[20px] text-ink"
+                  >
+                    <CheckSmallIcon size={15} className="mt-0.5 text-ink shrink-0" />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-baseline gap-x-1.5">
+                        <span className="font-medium">{item.label}</span>
+                        <span className="text-ink-3 text-[13px]">
+                          ({DISPLAY_TOPIC_NAMES[item.topic]})
+                        </span>
+                      </div>
+                      {detailQuote && (
+                        <p className="mt-0.5 text-[13px] leading-[19px] text-ink-2 break-words [overflow-wrap:anywhere]">
+                          &ldquo;{detailQuote}&rdquo;
+                        </p>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
 
             {latestVersion.notAgreed.length > 0 && (
@@ -578,24 +589,34 @@ const ScopePanel = memo(function ScopePanel({
                 </h3>
               </div>
               <ul className="space-y-2">
-                {scope.pending.map((item) => (
-                  <li
-                    key={item.label}
-                    className="flex items-center justify-between gap-2 text-[13px] leading-[19px] text-ink-2"
-                  >
-                    <span className="truncate">
-                      <span className="font-medium text-ink">{item.label}</span>
-                      {' '}({DISPLAY_TOPIC_NAMES[item.topic]})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onRemovePendingItem(item.label)}
-                      className="text-[12px] underline underline-offset-4 text-ink-2 hover:text-ink shrink-0 cursor-pointer"
+                {scope.pending.map((item) => {
+                  const detailQuote = getScopeItemDetailQuote(item);
+                  return (
+                    <li
+                      key={item.label}
+                      className="flex items-start justify-between gap-2 text-[13px] leading-[19px] text-ink-2"
                     >
-                      Remove
-                    </button>
-                  </li>
-                ))}
+                      <div className="min-w-0">
+                        <div>
+                          <span className="font-medium text-ink">{item.label}</span>
+                          {' '}({DISPLAY_TOPIC_NAMES[item.topic]})
+                        </div>
+                        {detailQuote && (
+                          <p className="mt-0.5 text-[12px] leading-[17px] text-ink-3 break-words [overflow-wrap:anywhere]">
+                            &ldquo;{detailQuote}&rdquo;
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onRemovePendingItem(item.label)}
+                        className="text-[12px] underline underline-offset-4 text-ink-2 hover:text-ink shrink-0 cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           )}

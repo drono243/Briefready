@@ -229,7 +229,7 @@ Rules you must always follow:
    f) Write ONE clear, specific question covering ONE decision. Never emit duplicate or overlapping questions (even across different topics), never invent contradictions, and never assume unstated facts.
    Priority: 1 (changes scope, cost, or deadline), 2 (content, dependencies, and responsibilities), 3 (preferences).
 10. Use only allowed category values: ${ALLOWED_MODEL_CATEGORIES.join(', ')}. Keep label <= ${MAX_LABEL_LENGTH} chars, reason <= ${MAX_REASON_LENGTH} chars, question <= ${MAX_QUESTION_LENGTH} chars, max ${MAX_MODEL_ITEMS} items, max ${MAX_MODEL_QUESTIONS} questions.
-11. Keep every label, reason, and question plain, specific, and short. Never use em dashes or marketing hype words.
+11. Keep every label, reason, and question plain, specific, and short. Preserve exact figures, currency amounts, dates, and named pages or deliverables in labels rather than generic placeholders like "Project budget" or "Four pages". Never use em dashes or marketing hype words.
 12. Include a "conflicts" array ONLY for genuine "actual_conflict" pairs that cannot both hold (kind: "scope", "value", or "exclusion"). Do NOT put compatible requirements, design preferences + features, sub-budgets inside totals, undecided A-vs-B choices, optional/outside-scope additions, unlimited revisions, client-supplied dependencies, or approval gates in "conflicts". Each conflict must include exact verbatim "quoteA" and "quoteB" substrings (15 words or fewer each) and a plain "reason" (<= ${MAX_CONFLICT_REASON_LENGTH} chars). Never pick a side. Max ${MAX_MODEL_CONFLICTS} conflicts.
 13. Evidence verification rules (REQUIRED on every item):
     - Return "id", "category", "statement", "evidenceType", "evidence", "confidence", and "reason".

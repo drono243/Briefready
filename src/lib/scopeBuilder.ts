@@ -46,6 +46,69 @@ export function detectProjectTypeLabel(items: ReviewItem[]): string {
   return `the ${noun}`;
 }
 
+function normalizeComparisonText(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}₹$€£¥]+/gu, ' ')
+    .trim();
+}
+
+const CONCRETE_FIGURE_RE =
+  /(?:[₹$€£¥]\s?\d[\d,.]*|\b(?:rs\.?|inr|usd|gbp|eur)\s*\d[\d,.]*|\b\d[\d,.]*\s*(?:inr|usd|gbp|eur|rupees?|dollars?|pounds?|euros?|k)\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*(?:\s+\d{4})?\b)/i;
+
+const ENUMERATED_LIST_RE = /(?:[^,\n]+,\s*[^,\n]+|\b\w+\s*\/\s*\w+\b)/;
+
+/**
+ * Returns the verbatim quote for a review item, falling back to its first
+ * verified evidence span when `quote` is blank.
+ */
+export function getEffectiveScopeQuote(item: ReviewItem): string | null {
+  const direct = item.quote?.trim();
+  if (direct) return direct;
+  const fromEvidence = item.evidence?.find((span) => span.exactText?.trim())?.exactText?.trim();
+  return fromEvidence || null;
+}
+
+/**
+ * Returns `item.quote` when it adds wording beyond `item.label`
+ * (ignoring case and punctuation while keeping currency symbols).
+ */
+export function getScopeItemDetailQuote(item: {
+  label: string;
+  quote: string | null;
+}): string | null {
+  const quote = item.quote?.trim();
+  if (!quote) return null;
+  const normLabel = normalizeComparisonText(item.label);
+  const normQuote = normalizeComparisonText(quote);
+  if (!normQuote || normQuote === normLabel || normLabel.includes(normQuote)) {
+    return null;
+  }
+  return quote;
+}
+
+/**
+ * Ensures concrete agreed figures, dates, and named page lists are never
+ * dropped behind generic labels like "Four pages" or "Project budget".
+ */
+function shouldIncludeConcreteQuote(item: ScopeLockedItem, detailQuote: string): boolean {
+  if (item.topic === 'pages' || item.topic === 'budget' || item.topic === 'timeline') {
+    return true;
+  }
+  if (ENUMERATED_LIST_RE.test(detailQuote)) {
+    return true;
+  }
+  const figureMatch = CONCRETE_FIGURE_RE.exec(detailQuote);
+  if (figureMatch) {
+    const normLabel = normalizeComparisonText(item.label);
+    const normFigure = normalizeComparisonText(figureMatch[0]);
+    if (normFigure && !normLabel.includes(normFigure)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Splits current items into confirmed locked-item snapshots and topics that
  * are not agreed yet (missing, unclear, or carrying an open conflict).
@@ -71,7 +134,7 @@ export function buildScopeSnapshotData(
     id: item.id,
     label: humanizeNoteLabel(item),
     topic: item.topic,
-    quote: item.quote ? item.quote.trim() : null,
+    quote: getEffectiveScopeQuote(item),
     sourceId: getItemSourceId(item),
   }));
 
@@ -138,10 +201,11 @@ export function buildScopeMessageParts(params: {
     if (group.length === 0) continue;
     lines.push(`${DISPLAY_TOPIC_NAMES[topic]}:`);
     for (const item of group) {
-      const quoteSuffix =
-        params.includeWording && item.quote && item.quote.trim().length > 0
-          ? ` ("${item.quote.trim()}")`
-          : '';
+      const detailQuote = getScopeItemDetailQuote(item);
+      const showQuote =
+        detailQuote !== null &&
+        (params.includeWording || shouldIncludeConcreteQuote(item, detailQuote));
+      const quoteSuffix = showQuote ? ` ("${detailQuote}")` : '';
       lines.push(`- ${item.label}${quoteSuffix}`);
     }
     lines.push('');
@@ -238,7 +302,7 @@ export function getItemScopeBadge(
   if (!locked) return null;
 
   const currentLabel = humanizeNoteLabel(item).trim();
-  const currentQuote = (item.quote ?? '').trim();
+  const currentQuote = getEffectiveScopeQuote(item) ?? '';
   const lockedQuote = (locked.quote ?? '').trim();
   const changed =
     item.status !== 'confirmed' ||
