@@ -30,13 +30,24 @@ import {
 } from './types/review.ts';
 import { buildConflictQuestionText } from './lib/conflicts.ts';
 import {
+  buildReviewPath,
   getRouteFromPathname,
+  parseLocation,
   ROUTE_PATHS,
   runAuthMorphTransition,
   runCircularRouteTransition,
   syncDocumentMeta,
   type AppRoute,
+  type ReviewRouteStep,
 } from './lib/routeTransition.ts';
+import {
+  cancelReviewTask,
+  finishReviewTask,
+  getActiveReviewTask,
+  isReviewTaskCurrent,
+  startReviewTask,
+  subscribeReviewTasks,
+} from './lib/reviewTaskRegistry.ts';
 import type { ResolvedAccount } from './lib/auth.ts';
 import { trackEvent } from './lib/analytics.ts';
 import {
@@ -78,22 +89,21 @@ function buildMeetingTranscriptLocal(segments: MeetingSegment[]): string {
     .trim();
 }
 
-type OcrStoreModule = typeof import('./lib/ocrStore.ts');
-let ocrStorePromise: Promise<OcrStoreModule> | null = null;
-const loadOcrStore = (): Promise<OcrStoreModule> => {
-  if (!ocrStorePromise) {
-    ocrStorePromise = import('./lib/ocrStore.ts');
-  }
-  return ocrStorePromise;
-};
+function generateLocalDraftId(): string {
+  const rand =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().slice(0, 8)
+      : Math.random().toString(36).slice(2, 10);
+  return `rev_${Date.now().toString(36)}_${rand}`;
+}
 
-type MeetingStoreModule = typeof import('./lib/meetingStore.ts');
-let meetingStorePromise: Promise<MeetingStoreModule> | null = null;
-const loadMeetingStore = (): Promise<MeetingStoreModule> => {
-  if (!meetingStorePromise) {
-    meetingStorePromise = import('./lib/meetingStore.ts');
+type ReviewDraftStoreModule = typeof import('./lib/reviewDraftStore.ts');
+let reviewDraftStorePromise: Promise<ReviewDraftStoreModule> | null = null;
+const loadReviewDraftStore = (): Promise<ReviewDraftStoreModule> => {
+  if (!reviewDraftStorePromise) {
+    reviewDraftStorePromise = import('./lib/reviewDraftStore.ts');
   }
-  return meetingStorePromise;
+  return reviewDraftStorePromise;
 };
 import {
   createNextScopeVersion,
@@ -205,6 +215,9 @@ const MeetingTranscriptModal = lazy(() =>
     default: m.MeetingTranscriptModal,
   }))
 );
+const ConfirmDialog = lazy(() =>
+  import('./components/ConfirmDialog.tsx').then((m) => ({ default: m.ConfirmDialog }))
+);
 const NotFound = lazy(() => import('./pages/NotFound.tsx'));
 
 const AUTH_SESSION_STORAGE_KEY = 'briefready_auth_session_v1';
@@ -269,10 +282,25 @@ function WorkspaceLoadingSkeleton() {
 }
 
 export default function App() {
+  const initialLocRef = useRef<ReturnType<typeof parseLocation> | null>(null);
+  if (initialLocRef.current === null) {
+    initialLocRef.current =
+      typeof window !== 'undefined'
+        ? parseLocation(window.location.pathname)
+        : { route: 'tool', reviewId: null, reviewStep: null, isNewReview: false };
+  }
+  const initialLoc = initialLocRef.current;
+
   const shouldHydrateOnBootRef = useRef<boolean | null>(null);
   const legacyMigrationPendingRef = useRef<boolean>(false);
   if (shouldHydrateOnBootRef.current === null) {
     if (typeof window === 'undefined') {
+      shouldHydrateOnBootRef.current = false;
+      legacyMigrationPendingRef.current = false;
+    } else if (initialLoc.reviewId) {
+      shouldHydrateOnBootRef.current = true;
+      legacyMigrationPendingRef.current = false;
+    } else if (initialLoc.isNewReview || initialLoc.route !== 'tool') {
       shouldHydrateOnBootRef.current = false;
       legacyMigrationPendingRef.current = false;
     } else {
@@ -292,9 +320,23 @@ export default function App() {
   }
 
   const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme());
-  const [route, setRoute] = useState<AppRoute>(() =>
-    typeof window !== 'undefined' ? getRouteFromPathname(window.location.pathname) : 'tool'
+  const [route, setRoute] = useState<AppRoute>(() => initialLoc.route);
+  const [currentDraftId, setCurrentDraftId] = useState<string>(() =>
+    initialLoc.reviewId ?? generateLocalDraftId()
   );
+  const currentDraftIdRef = useRef(currentDraftId);
+  currentDraftIdRef.current = currentDraftId;
+  const [draftHydrated, setDraftHydrated] = useState<boolean>(
+    () => !initialLoc.reviewId && !shouldHydrateOnBootRef.current
+  );
+  const [, setTaskTick] = useState(0);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    tone?: 'default' | 'danger';
+    action: 'start_over' | 'remove_ocr' | 'delete_meeting';
+  } | null>(null);
   const organizersBtnRef = useRef<HTMLButtonElement>(null);
   const authBtnRef = useRef<HTMLAnchorElement>(null);
   const returnRouteRef = useRef<Exclude<AppRoute, 'not-found' | 'signup' | 'login'>>('tool');
@@ -305,7 +347,7 @@ export default function App() {
     shouldHydrateOnBootRef.current ? 'loading' : 'intake'
   );
   const [text, setText] = useState<string>(() =>
-    shouldHydrateOnBootRef.current ? '' : loadDraftText()
+    shouldHydrateOnBootRef.current || initialLoc.isNewReview ? '' : loadDraftText()
   );
   const [review, setReview] = useState<ReviewResult | null>(null);
   const [error, setError] = useState<{ message: string; canRetry?: boolean } | null>(null);
@@ -321,23 +363,39 @@ export default function App() {
     fileModel: 'gemini-helium',
   });
 
-  // Inline OCR Quick check & scan-source modal state (persisted in IndexedDB).
+  // Inline OCR Quick check & scan-source modal state (persisted per reviewId in IndexedDB).
   const [ocrState, setOcrState] = useState<IntakeOcrState | null>(null);
-  const [ocrHydrated, setOcrHydrated] = useState(false);
   const [ocrModalOpen, setOcrModalOpen] = useState(false);
   const [ocrModalPage, setOcrModalPage] = useState(1);
   const [ocrModalLineId, setOcrModalLineId] = useState<string | null>(null);
   const ocrStateRef = useRef<IntakeOcrState | null>(null);
   ocrStateRef.current = ocrState;
 
-  // Inline Meeting-to-Review Quick check & transcript modal state (persisted in IndexedDB).
+  // Inline Meeting-to-Review Quick check & transcript modal state (persisted per reviewId in IndexedDB).
   const [meetingState, setMeetingState] = useState<IntakeMeetingState | null>(null);
-  const [meetingHydrated, setMeetingHydrated] = useState(false);
   const [meetingModalOpen, setMeetingModalOpen] = useState(false);
   const [meetingModalSegmentId, setMeetingModalSegmentId] = useState<string | null>(null);
   const [meetingPlayNonce, setMeetingPlayNonce] = useState(0);
   const meetingStateRef = useRef<IntakeMeetingState | null>(null);
   meetingStateRef.current = meetingState;
+
+  const syncReviewUrl = useCallback(
+    (reviewId: string, step: ReviewRouteStep, mode: 'push' | 'replace' = 'push') => {
+      if (typeof window === 'undefined') return;
+      const target = buildReviewPath(reviewId, step);
+      if (window.location.pathname === target) return;
+      if (mode === 'replace') {
+        window.history.replaceState({ route: 'tool', reviewId, step }, '', target);
+      } else {
+        window.history.pushState({ route: 'tool', reviewId, step }, '', target);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    return subscribeReviewTasks(() => setTaskTick((n) => n + 1));
+  }, []);
 
   // Multi-project management state
   const [activeProject, setActiveProject] = useState<ProjectRecord | null>(null);
@@ -463,6 +521,8 @@ export default function App() {
     setScopeCheckResetToken((n) => n + 1);
     setScopeCheckLoading(false);
     setScopeCheckError(null);
+    setOcrModalOpen(false);
+    setMeetingModalOpen(false);
     setError(null);
   }, []);
 
@@ -518,14 +578,146 @@ export default function App() {
     [resetTransientWorkspaceState, setActiveProjectFlag]
   );
 
-  // Skip IndexedDB entirely on fresh visits with no active flag or legacy draft.
-  // For returning users, lazily load projectStore and only run legacy migration when pending.
+  const openReviewById = useCallback(
+    async (
+      targetId: string,
+      requestedStep: ReviewRouteStep | null,
+      options?: { replaceUrl?: boolean }
+    ) => {
+      resetTransientWorkspaceState();
+      setCurrentDraftId(targetId);
+      currentDraftIdRef.current = targetId;
+      setView('loading');
+      try {
+        const [draftStore, projectStore] = await Promise.all([
+          loadReviewDraftStore(),
+          loadProjectStore(),
+        ]);
+
+        const rawDraft = await draftStore.loadReviewDraft(targetId);
+        const runningTask = getActiveReviewTask(targetId);
+
+        if (rawDraft) {
+          const draft = draftStore.recoverInterruptedDraft(rawDraft, Boolean(runningTask));
+          if (draft !== rawDraft) {
+            void draftStore.saveReviewDraft(draft);
+          }
+
+          setOcrState(draft.ocr ?? null);
+          setMeetingState(draft.meeting ?? null);
+          setText(draft.text);
+          setError(draft.lastError ?? null);
+
+          if (draft.projectId) {
+            const proj = await projectStore.getProject(draft.projectId);
+            if (proj) {
+              const summaries = await projectStore.listReviewSummaries(proj.id);
+              setActiveProject(proj);
+              setProjectReviews(summaries);
+            }
+          }
+
+          if (currentDraftIdRef.current !== targetId) return;
+
+          // Returning to a still-running analysis shows live progress without re-sending!
+          if (runningTask && runningTask.kind === 'analyse') {
+            setReview(null);
+            setView('loading');
+            setDraftHydrated(true);
+            return;
+          }
+
+          // Returning to results (or draft already completed)
+          if (
+            draft.completedReviewId &&
+            (requestedStep === 'results' || (requestedStep === null && draft.step === 'results'))
+          ) {
+            const rec = await projectStore.getReview(draft.completedReviewId);
+            if (rec) {
+              const proj = await projectStore.getProject(rec.projectId);
+              if (proj) {
+                const summaries = await projectStore.listReviewSummaries(proj.id);
+                if (currentDraftIdRef.current !== targetId) return;
+                void loadWorkspaceView();
+                hydrateReviewRecord(proj, summaries, rec);
+                setDraftHydrated(true);
+                if (options?.replaceUrl) {
+                  syncReviewUrl(targetId, 'results', 'replace');
+                }
+                return;
+              }
+            }
+          }
+
+          // Returning to source or quick check step
+          setReview(null);
+          setView('intake');
+          setDraftHydrated(true);
+          if (requestedStep === 'check' && !draft.ocr && !draft.meeting) {
+            syncReviewUrl(targetId, 'source', 'replace');
+          } else if (options?.replaceUrl) {
+            syncReviewUrl(targetId, draft.ocr || draft.meeting ? 'check' : 'source', 'replace');
+          }
+          return;
+        }
+
+        // Fall back to direct completed ProjectReviewRecord ID (e.g. /reviews/rev_xxx/results)
+        const directRecord = await projectStore.getReview(targetId);
+        if (directRecord) {
+          const project = await projectStore.getProject(directRecord.projectId);
+          if (project) {
+            const summaries = await projectStore.listReviewSummaries(project.id);
+            const linkedDraft = await draftStore.findDraftByCompletedReviewId(directRecord.id);
+            if (currentDraftIdRef.current !== targetId) return;
+            setOcrState(linkedDraft?.ocr ?? null);
+            setMeetingState(linkedDraft?.meeting ?? null);
+            void loadWorkspaceView();
+            hydrateReviewRecord(project, summaries, directRecord);
+            setDraftHydrated(true);
+            if (options?.replaceUrl || requestedStep !== 'results') {
+              syncReviewUrl(targetId, 'results', 'replace');
+            }
+            return;
+          }
+        }
+
+        // Neither draft nor completed review exists — show NotFound cleanly!
+        if (currentDraftIdRef.current !== targetId) return;
+        setDraftHydrated(true);
+        setView('intake');
+        setRoute('not-found');
+        syncDocumentMeta('not-found');
+      } catch {
+        if (currentDraftIdRef.current !== targetId) return;
+        setDraftHydrated(true);
+        setView('intake');
+      }
+    },
+    [hydrateReviewRecord, resetTransientWorkspaceState, syncReviewUrl]
+  );
+
+  // Boot hydration: honor explicit /reviews/:id or /reviews/new URLs first; otherwise restore active project on /.
   useEffect(() => {
+    if (initialLoc.isNewReview) {
+      const freshId = generateLocalDraftId();
+      setCurrentDraftId(freshId);
+      currentDraftIdRef.current = freshId;
+      setDraftHydrated(true);
+      syncReviewUrl(freshId, 'source', 'replace');
+      return;
+    }
+    if (initialLoc.reviewId) {
+      void openReviewById(initialLoc.reviewId, initialLoc.reviewStep);
+      return;
+    }
     if (!shouldHydrateOnBootRef.current) return;
     let active = true;
     const boot = async () => {
       try {
-        const store = await loadProjectStore();
+        const [store, draftStore] = await Promise.all([
+          loadProjectStore(),
+          loadReviewDraftStore(),
+        ]);
         if (!active) return;
 
         const migration = legacyMigrationPendingRef.current
@@ -543,6 +735,7 @@ export default function App() {
           setActiveProjectFlag(false);
           setView('intake');
           setText(loadDraftText());
+          setDraftHydrated(true);
           return;
         }
 
@@ -553,35 +746,49 @@ export default function App() {
           void store.setActiveProjectId(null);
           setView('intake');
           setText(loadDraftText());
+          setDraftHydrated(true);
           return;
         }
 
         if (project.currentReviewId) {
           void loadWorkspaceView();
-          const [summaries, latestReview] = await Promise.all([
+          const [summaries, latestReview, linkedDraft] = await Promise.all([
             store.listReviewSummaries(project.id),
             store.getReview(project.currentReviewId),
+            draftStore.findDraftByCompletedReviewId(project.currentReviewId),
           ]);
           if (!active) return;
-          hydrateReviewRecord(project, summaries, latestReview);
-          return;
+          if (latestReview) {
+            const draftKey = linkedDraft?.reviewId ?? latestReview.id;
+            setCurrentDraftId(draftKey);
+            currentDraftIdRef.current = draftKey;
+            setOcrState(linkedDraft?.ocr ?? null);
+            setMeetingState(linkedDraft?.meeting ?? null);
+            hydrateReviewRecord(project, summaries, latestReview);
+            syncReviewUrl(draftKey, 'results', 'replace');
+            setDraftHydrated(true);
+            return;
+          }
         }
 
         const summaries = await store.listReviewSummaries(project.id);
         if (!active) return;
         hydrateReviewRecord(project, summaries, null);
+        setDraftHydrated(true);
       } catch {
         if (!active) return;
         setActiveProjectFlag(false);
         setView('intake');
         setText(loadDraftText());
+        setDraftHydrated(true);
       }
     };
     void boot();
     return () => {
       active = false;
     };
-  }, [hydrateReviewRecord, setActiveProjectFlag]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Sync theme with system preference only when user has not explicitly saved a choice.
   useEffect(() => {
@@ -718,31 +925,84 @@ export default function App() {
     };
   }, []);
 
-  // Debounce unsubmitted intake draft persistence scoped strictly to the active project (or anonymous localStorage draft).
+  // Autosave per-review draft (text, OCR scan, audio recording Blob, edits, step, errors) in IndexedDB.
   useEffect(() => {
-    if (view !== 'intake') return;
-    const targetProjectId = activeProject?.id ?? null;
-    const isNewReviewDraft = creatingNewReview;
-    const persistIntake = () => {
-      const currentText = textRef.current;
-      if (targetProjectId && !isNewReviewDraft) {
+    if (!draftHydrated || view === 'loading') return;
+    const hasContent =
+      text.trim().length > 0 ||
+      Boolean(ocrState) ||
+      Boolean(meetingState) ||
+      Boolean(review) ||
+      Boolean(activeReviewId);
+    if (!hasContent) return;
+
+    const capturedDraftId = currentDraftIdRef.current;
+    const capturedProjectId = activeProject?.id ?? null;
+    const capturedCompletedId = activeReviewId ?? null;
+    const capturedStep: ReviewRouteStep =
+      view === 'workspace'
+        ? 'results'
+        : ocrState || meetingState
+          ? 'check'
+          : 'source';
+    const capturedSourceKind = meetingState
+      ? 'meeting'
+      : ocrState
+        ? 'document'
+        : text.trim().length > 0
+          ? 'text'
+          : 'none';
+
+    const persistDraft = () => {
+      void loadReviewDraftStore()
+        .then((store) =>
+          store.patchReviewDraft(capturedDraftId, (prev) => ({
+            ...prev,
+            projectId: capturedProjectId,
+            completedReviewId: capturedCompletedId,
+            step: capturedStep,
+            sourceKind: capturedSourceKind,
+            text: textRef.current,
+            ocr: ocrStateRef.current,
+            meeting: meetingStateRef.current
+              ? { ...meetingStateRef.current, consentConfirmed: true }
+              : null,
+            pendingOp: getActiveReviewTask(capturedDraftId)
+              ? prev.pendingOp
+              : null,
+            lastError: error ? { message: error.message, canRetry: Boolean(error.canRetry) } : null,
+          }))
+        )
+        .catch(() => {});
+      if (view === 'intake' && capturedProjectId && !creatingNewReview) {
         void loadProjectStore()
-          .then((store) => store.updateProject(targetProjectId, { draftInputText: currentText }))
+          .then((store) => store.updateProject(capturedProjectId, { draftInputText: textRef.current }))
           .catch(() => {});
-      } else if (!targetProjectId) {
-        saveDraftText(currentText);
+      } else if (view === 'intake' && !capturedProjectId) {
+        saveDraftText(textRef.current);
       }
     };
-    const timer = window.setTimeout(persistIntake, 250);
+
+    const timer = window.setTimeout(persistDraft, 250);
     intakeSaveTimerRef.current = timer;
-    const flush = () => persistIntake();
-    window.addEventListener('pagehide', flush);
+    window.addEventListener('pagehide', persistDraft);
     return () => {
       window.clearTimeout(timer);
       if (intakeSaveTimerRef.current === timer) intakeSaveTimerRef.current = null;
-      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('pagehide', persistDraft);
     };
-  }, [text, view, activeProject?.id, creatingNewReview]);
+  }, [
+    draftHydrated,
+    view,
+    text,
+    ocrState,
+    meetingState,
+    review,
+    error,
+    activeProject?.id,
+    activeReviewId,
+    creatingNewReview,
+  ]);
 
   // Debounce project-scoped review persistence so fast edits do not write IndexedDB on every keystroke.
   const latestWorkspaceStateRef = useRef({
@@ -894,7 +1154,7 @@ export default function App() {
 
   const submitReview = useCallback(
     async (overrideText?: string, options?: { keepWorkspace?: boolean }) => {
-      if (inFlightRef.current) return;
+      const targetDraftId = currentDraftIdRef.current;
       const candidate = (overrideText ?? textRef.current).trim();
       const keepWorkspace = Boolean(options?.keepWorkspace);
       setError(null);
@@ -918,8 +1178,17 @@ export default function App() {
         return;
       }
 
+      const task = startReviewTask(
+        targetDraftId,
+        'analyse',
+        'Reading and checking your request...'
+      );
+      if (!task) return; // Block double-clicks for this exact review ID.
+
       const targetProjectId = activeProjectIdRef.current;
       const targetReviewId = activeReviewIdRef.current;
+      const capturedOcr = ocrStateRef.current;
+      const capturedMeeting = meetingStateRef.current;
 
       inFlightRef.current = true;
       void loadWorkspaceView();
@@ -929,10 +1198,32 @@ export default function App() {
       setHoveredItemId(null);
       setRemovedUndo(null);
 
+      // Persist pending operation so refresh can detect an interrupted request and offer Retry.
+      void loadReviewDraftStore()
+        .then((ds) =>
+          ds.patchReviewDraft(targetDraftId, (prev) => ({
+            ...prev,
+            projectId: targetProjectId,
+            step: 'loading',
+            sourceKind: capturedMeeting ? 'meeting' : capturedOcr ? 'document' : 'text',
+            text: candidate,
+            ocr: capturedOcr,
+            meeting: capturedMeeting ? { ...capturedMeeting, consentConfirmed: true } : null,
+            pendingOp: {
+              kind: 'analyse',
+              startedAt: Date.now(),
+              statusText: 'Reading and checking your request...',
+            },
+            lastError: null,
+          }))
+        )
+        .catch(() => {});
+
       if (keepWorkspace) {
         setIsRerunning(true);
       } else {
         setView('loading');
+        syncReviewUrl(targetDraftId, 'loading', 'push');
       }
       setAnnouncement('Reading the request');
 
@@ -941,12 +1232,13 @@ export default function App() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ text: candidate }),
+          signal: task.controller.signal,
         });
 
         const parsed = await parseJsonResponse<ReviewResult>(response);
 
-        // Guard against project switches during slow requests.
-        if (targetProjectId && activeProjectIdRef.current !== targetProjectId) {
+        // If user cancelled this review, discard late response completely.
+        if (!isReviewTaskCurrent(targetDraftId, task.token)) {
           return;
         }
 
@@ -957,23 +1249,55 @@ export default function App() {
             response,
             baseMessage: 'Could not review this request right now. Please try again.',
           });
-          setError({ message, canRetry: response.status >= 429 || response.status >= 500 });
-          if (!keepWorkspace) setView('intake');
-          setAnnouncement('');
+          const errObj = { message, canRetry: response.status >= 429 || response.status >= 500 };
+          void loadReviewDraftStore()
+            .then((ds) =>
+              ds.patchReviewDraft(targetDraftId, (prev) => ({
+                ...prev,
+                step: prev.ocr || prev.meeting ? 'check' : 'source',
+                pendingOp: null,
+                lastError: errObj,
+              }))
+            )
+            .catch(() => {});
+          if (currentDraftIdRef.current === targetDraftId) {
+            setError(errObj);
+            if (!keepWorkspace) {
+              setView('intake');
+              syncReviewUrl(targetDraftId, capturedOcr || capturedMeeting ? 'check' : 'source', 'replace');
+            }
+            setAnnouncement('');
+          }
           return;
         }
 
         if (!parsed.ok || !Array.isArray(parsed.data.items)) {
-          setError({
+          const errObj = {
             message: formatApiErrorMessage(
               'Could not review this request right now. Please try again.',
               'E-BAD',
               response.headers.get('x-request-id')
             ),
             canRetry: true,
-          });
-          if (!keepWorkspace) setView('intake');
-          setAnnouncement('');
+          };
+          void loadReviewDraftStore()
+            .then((ds) =>
+              ds.patchReviewDraft(targetDraftId, (prev) => ({
+                ...prev,
+                step: prev.ocr || prev.meeting ? 'check' : 'source',
+                pendingOp: null,
+                lastError: errObj,
+              }))
+            )
+            .catch(() => {});
+          if (currentDraftIdRef.current === targetDraftId) {
+            setError(errObj);
+            if (!keepWorkspace) {
+              setView('intake');
+              syncReviewUrl(targetDraftId, capturedOcr || capturedMeeting ? 'check' : 'source', 'replace');
+            }
+            setAnnouncement('');
+          }
           return;
         }
 
@@ -994,10 +1318,19 @@ export default function App() {
 
         let nextProjectId = targetProjectId;
         let nextReviewId = targetReviewId;
+        let savedProject: ProjectRecord | null = null;
+        let savedSummaries: ProjectReviewSummary[] | null = null;
 
-        const store = await loadProjectStore();
+        const [store, draftStore] = await Promise.all([
+          loadProjectStore(),
+          loadReviewDraftStore(),
+        ]);
+
+        if (!isReviewTaskCurrent(targetDraftId, task.token)) {
+          return;
+        }
+
         if (!keepWorkspace) {
-          // Ensure every review belongs to a project (auto-creating one if started straight from homepage).
           if (!nextProjectId) {
             const autoProject = await store.createProject({
               name: deriveProjectNameFromRequest(candidate),
@@ -1014,16 +1347,9 @@ export default function App() {
             pendingFollowup: null,
             lastScopeCheck: null,
           });
-          const summaries = await store.listReviewSummaries(nextProjectId);
+          savedProject = created.project;
+          savedSummaries = await store.listReviewSummaries(nextProjectId);
           nextReviewId = created.review.id;
-          setActiveProject(created.project);
-          setActiveReviewId(nextReviewId);
-          setProjectReviews(summaries);
-          setViewingReadOnlyReview(false);
-          setCreatingNewReview(false);
-          setActiveProjectFlag(true);
-          void store.setActiveProjectId(nextProjectId);
-          setDraftSaved(true);
         } else if (nextProjectId && nextReviewId && !viewingReadOnlyReviewRef.current) {
           await store.updateReview(nextProjectId, nextReviewId, {
             review: result,
@@ -1035,10 +1361,39 @@ export default function App() {
             pendingFollowup: null,
             lastScopeCheck: null,
           });
-          const summaries = await store.listReviewSummaries(nextProjectId);
-          setProjectReviews(summaries);
-          setDraftSaved(true);
+          savedSummaries = await store.listReviewSummaries(nextProjectId);
         }
+
+        // Always persist completed result into the REQUESTING reviewId's draft!
+        await draftStore.patchReviewDraft(targetDraftId, (prev) => ({
+          ...prev,
+          projectId: nextProjectId,
+          completedReviewId: nextReviewId ?? prev.completedReviewId,
+          step: 'results',
+          text: candidate,
+          ocr: capturedOcr,
+          meeting: capturedMeeting ? { ...capturedMeeting, consentConfirmed: true } : null,
+          pendingOp: null,
+          lastError: null,
+        }));
+
+        // Late-response guard: NEVER mutate the currently open screen if user switched to another review!
+        if (currentDraftIdRef.current !== targetDraftId) {
+          return;
+        }
+
+        if (savedProject) {
+          setActiveProject(savedProject);
+          setActiveReviewId(nextReviewId);
+          setViewingReadOnlyReview(false);
+          setCreatingNewReview(false);
+          setActiveProjectFlag(true);
+          void store.setActiveProjectId(savedProject.id);
+        }
+        if (savedSummaries) {
+          setProjectReviews(savedSummaries);
+        }
+        setDraftSaved(true);
 
         followupAbortRef.current?.abort();
         followupAbortRef.current = null;
@@ -1067,6 +1422,7 @@ export default function App() {
         setAskQuestions(initialQuestions);
         clearDraftText();
         setView('workspace');
+        syncReviewUrl(targetDraftId, 'results', keepWorkspace ? 'replace' : 'push');
         setAnnouncement(buildAnnouncement(result));
 
         if (!keepWorkspace) {
@@ -1074,26 +1430,69 @@ export default function App() {
             document.getElementById('workspace-verdict-heading')?.focus();
           });
         }
-      } catch {
-        if (targetProjectId && activeProjectIdRef.current !== targetProjectId) {
+      } catch (err) {
+        if (!isReviewTaskCurrent(targetDraftId, task.token)) {
+          return; // Cancelled by user — never touch anything.
+        }
+        if (err instanceof DOMException && err.name === 'AbortError') {
           return;
         }
-        setError({
+        const errObj = {
           message: formatApiErrorMessage(
             'Network error while reaching the review service. Check your connection and try again.',
             'E-NET'
           ),
           canRetry: true,
-        });
-        if (!keepWorkspace) setView('intake');
-        setAnnouncement('');
+        };
+        void loadReviewDraftStore()
+          .then((ds) =>
+            ds.patchReviewDraft(targetDraftId, (prev) => ({
+              ...prev,
+              step: prev.ocr || prev.meeting ? 'check' : 'source',
+              pendingOp: null,
+              lastError: errObj,
+            }))
+          )
+          .catch(() => {});
+        if (currentDraftIdRef.current === targetDraftId) {
+          setError(errObj);
+          if (!keepWorkspace) {
+            setView('intake');
+            syncReviewUrl(targetDraftId, capturedOcr || capturedMeeting ? 'check' : 'source', 'replace');
+          }
+          setAnnouncement('');
+        }
       } finally {
-        inFlightRef.current = false;
-        setIsRerunning(false);
+        finishReviewTask(targetDraftId, task.token);
+        inFlightRef.current = Boolean(getActiveReviewTask(currentDraftIdRef.current));
+        if (currentDraftIdRef.current === targetDraftId) {
+          setIsRerunning(false);
+        }
       }
     },
-    [setActiveProjectFlag]
+    [setActiveProjectFlag, syncReviewUrl]
   );
+
+  const handleCancelAnalysis = useCallback(() => {
+    const targetDraftId = currentDraftIdRef.current;
+    cancelReviewTask(targetDraftId);
+    const hasQuickCheck = Boolean(ocrStateRef.current || meetingStateRef.current);
+    void loadReviewDraftStore()
+      .then((ds) =>
+        ds.patchReviewDraft(targetDraftId, (prev) => ({
+          ...prev,
+          step: hasQuickCheck ? 'check' : 'source',
+          pendingOp: null,
+          lastError: null,
+        }))
+      )
+      .catch(() => {});
+    setError(null);
+    setView('intake');
+    setIsRerunning(false);
+    syncReviewUrl(targetDraftId, hasQuickCheck ? 'check' : 'source', 'replace');
+    setAnnouncement('Analysis cancelled.');
+  }, [syncReviewUrl]);
 
   const handleRetrySubmit = useCallback(() => {
     void submitReview();
@@ -1107,11 +1506,13 @@ export default function App() {
     }
   }, [submitReview]);
 
-  // "New request" preserves any existing project in IndexedDB instead of wiping it.
-  const handleNewRequest = useCallback(() => {
+  // "New request" starts a brand-new isolated review ID WITHOUT deleting any prior review's saved sources.
+  const executeNewRequest = useCallback(() => {
     void flushPendingWorkspaceSave();
-    void flushPendingIntakeSave();
     resetTransientWorkspaceState();
+    const freshId = generateLocalDraftId();
+    setCurrentDraftId(freshId);
+    currentDraftIdRef.current = freshId;
     setActiveProject(null);
     setActiveReviewId(null);
     setProjectReviews([]);
@@ -1133,75 +1534,118 @@ export default function App() {
     setOcrState(null);
     setOcrModalOpen(false);
     setOcrModalLineId(null);
-    void loadOcrStore().then((store) => store.clearOcrState());
     setMeetingState(null);
     setMeetingModalOpen(false);
     setMeetingModalSegmentId(null);
-    void loadMeetingStore().then((store) => store.clearMeetingState());
     setAnnouncement('');
-  }, [
-    flushPendingIntakeSave,
-    flushPendingWorkspaceSave,
-    resetTransientWorkspaceState,
-    setActiveProjectFlag,
-  ]);
+    clearDraftText();
+    syncReviewUrl(freshId, 'source', 'push');
+  }, [flushPendingWorkspaceSave, resetTransientWorkspaceState, setActiveProjectFlag, syncReviewUrl]);
 
-  // Restore saved OCR scan & edits from IndexedDB on boot.
-  useEffect(() => {
-    let active = true;
-    void loadOcrStore()
-      .then((store) => store.loadOcrState())
-      .then((saved) => {
-        if (!active) return;
-        if (saved && saved.file && saved.pages.length > 0) {
-          setOcrState({
-            file: saved.file,
-            pages: saved.pages,
-            modelUsed: saved.modelUsed,
-            editAllMode: false,
-          });
-        }
-        setOcrHydrated(true);
-      })
-      .catch(() => {
-        if (active) setOcrHydrated(true);
+  const handleNewRequest = useCallback(() => {
+    const hasUnsavedOrActive =
+      textRef.current.trim().length > 0 ||
+      Boolean(ocrStateRef.current) ||
+      Boolean(meetingStateRef.current);
+    if (hasUnsavedOrActive && !reviewRef.current) {
+      setConfirmState({
+        title: 'Start over with a new review?',
+        description:
+          'Your current draft stays saved locally so you can return with browser Back. Starting over opens a blank review.',
+        confirmLabel: 'Start new review',
+        tone: 'default',
+        action: 'start_over',
       });
-    return () => {
-      active = false;
-    };
-  }, []);
+      return;
+    }
+    executeNewRequest();
+  }, [executeNewRequest]);
 
-  // Persist OCR scan & edits to IndexedDB whenever they change.
-  useEffect(() => {
-    if (!ocrHydrated || !ocrState) return;
-    void loadOcrStore()
-      .then((store) =>
-        store.saveOcrState({
-          version: 1,
-          step: view === 'workspace' ? 'analyse' : 'review',
-          file: ocrState.file,
-          pages: ocrState.pages,
-          modelUsed: ocrState.modelUsed,
-          confirmedText: buildConfirmedTextLocal(ocrState.pages),
-          confirmedPagesSnapshot: ocrState.pages,
-          review: review ?? null,
-          resultsOutdated: false,
-          updatedAt: Date.now(),
-        })
+  const handleClearSourcesSilent = useCallback(() => {
+    setOcrState(null);
+    setOcrModalOpen(false);
+    setOcrModalLineId(null);
+    setMeetingState(null);
+    setMeetingModalOpen(false);
+    setMeetingModalSegmentId(null);
+    const targetDraftId = currentDraftIdRef.current;
+    void loadReviewDraftStore()
+      .then((ds) =>
+        ds.patchReviewDraft(targetDraftId, (prev) => ({
+          ...prev,
+          ocr: null,
+          meeting: null,
+          step: 'source',
+        }))
       )
       .catch(() => {});
-  }, [ocrHydrated, ocrState, view, review]);
-
-  const handleOcrReady = useCallback((next: IntakeOcrState) => {
-    setError(null);
-    setMeetingState(null);
-    setMeetingModalOpen(false);
-    setMeetingModalSegmentId(null);
-    void loadMeetingStore().then((store) => store.clearMeetingState());
-    setOcrState(next);
-    setOcrModalPage(next.pages[0]?.page ?? 1);
-    setOcrModalLineId(null);
   }, []);
+
+  const handleBackgroundTaskError = useCallback(
+    (targetReviewId: string, errPayload: { message: string; canRetry: boolean }) => {
+      void loadReviewDraftStore()
+        .then((ds) =>
+          ds.patchReviewDraft(targetReviewId, (prev) => ({
+            ...prev,
+            pendingOp: null,
+            lastError: errPayload,
+          }))
+        )
+        .catch(() => {});
+    },
+    []
+  );
+
+  const handleBackgroundTextExtracted = useCallback(
+    (targetReviewId: string, extractedText: string) => {
+      void loadReviewDraftStore()
+        .then((ds) =>
+          ds.patchReviewDraft(targetReviewId, (prev) => ({
+            ...prev,
+            text: extractedText,
+            sourceKind: 'text',
+            ocr: null,
+            meeting: null,
+            step: 'source',
+            pendingOp: null,
+          }))
+        )
+        .catch(() => {});
+    },
+    []
+  );
+
+  const handleOcrReady = useCallback(
+    (next: IntakeOcrState, targetReviewId: string) => {
+      // Always persist OCR result strictly to the requesting review's IndexedDB draft.
+      void loadReviewDraftStore()
+        .then((ds) =>
+          ds.patchReviewDraft(targetReviewId, (prev) => ({
+            ...prev,
+            sourceKind: 'document',
+            step: 'check',
+            ocr: next,
+            meeting: null,
+            pendingOp: null,
+            lastError: null,
+          }))
+        )
+        .catch(() => {});
+
+      if (currentDraftIdRef.current !== targetReviewId) {
+        return; // Do not pollute whichever other review is currently open.
+      }
+      setError(null);
+      setMeetingState(null);
+      setMeetingModalOpen(false);
+      setMeetingModalSegmentId(null);
+      setOcrState(next);
+      setOcrModalPage(next.pages[0]?.page ?? 1);
+      setOcrModalLineId(null);
+      syncReviewUrl(targetReviewId, 'check', 'push');
+    },
+    [syncReviewUrl]
+  );
 
   const handleOcrUpdateLine = useCallback(
     (pageNum: number, lineId: string, nextText: string) => {
@@ -1275,34 +1719,62 @@ export default function App() {
     });
   }, []);
 
-  const handleOcrRemove = useCallback(() => {
+  const executeOcrRemove = useCallback(() => {
+    const targetDraftId = currentDraftIdRef.current;
     setOcrState(null);
     setOcrModalOpen(false);
     setOcrModalLineId(null);
     setError(null);
-    void loadOcrStore().then((store) => store.clearOcrState());
+    void loadReviewDraftStore()
+      .then((ds) =>
+        ds.patchReviewDraft(targetDraftId, (prev) => ({
+          ...prev,
+          ocr: null,
+          sourceKind: prev.text.trim() ? 'text' : 'none',
+          step: 'source',
+        }))
+      )
+      .catch(() => {});
+    if (view === 'intake') {
+      syncReviewUrl(targetDraftId, 'source', 'replace');
+    }
+  }, [syncReviewUrl, view]);
+
+  const handleOcrRemove = useCallback(() => {
+    if (!ocrStateRef.current) return;
+    setConfirmState({
+      title: 'Remove uploaded document?',
+      description:
+        'This removes the scanned document and any text edits from this review. This cannot be undone.',
+      confirmLabel: 'Remove file',
+      tone: 'danger',
+      action: 'remove_ocr',
+    });
   }, []);
 
   const handleTrySampleScan = useCallback(() => {
+    const targetDraftId = currentDraftIdRef.current;
     void import('./lib/ocrValidation.ts').then(({ createSampleOcrDocument }) => {
+      if (currentDraftIdRef.current !== targetDraftId) return;
       const sample = createSampleOcrDocument();
-      setError(null);
-      setMeetingState(null);
-      setMeetingModalOpen(false);
-      setMeetingModalSegmentId(null);
-      void loadMeetingStore().then((store) => store.clearMeetingState());
-      setOcrState({
+      const next: IntakeOcrState = {
         file: sample.file,
         pages: sample.pages,
         modelUsed: 'Sample scan',
         editAllMode: false,
-      });
+      };
+      setError(null);
+      setMeetingState(null);
+      setMeetingModalOpen(false);
+      setMeetingModalSegmentId(null);
+      setOcrState(next);
+      syncReviewUrl(targetDraftId, 'check', 'push');
     });
-  }, []);
+  }, [syncReviewUrl]);
 
   const handleOcrGetResults = useCallback(() => {
     const current = ocrStateRef.current;
-    if (!current || inFlightRef.current) return;
+    if (!current || getActiveReviewTask(currentDraftIdRef.current)) return;
     const confirmed = buildConfirmedTextLocal(current.pages);
     if (!confirmed.trim()) {
       setError({ message: 'There is no readable text to analyse yet.' });
@@ -1328,62 +1800,42 @@ export default function App() {
     setOcrModalOpen(false);
     setOcrState((prev) => (prev ? { ...prev, editAllMode: true } : prev));
     setView('intake');
+    syncReviewUrl(currentDraftIdRef.current, 'check', 'push');
     requestAnimationFrame(() => {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
-  }, []);
+  }, [syncReviewUrl]);
 
-  // Restore saved meeting recording & transcript edits from IndexedDB on boot.
-  useEffect(() => {
-    let active = true;
-    void loadMeetingStore()
-      .then((store) => store.loadMeetingState())
-      .then((saved) => {
-        if (!active) return;
-        if (saved && saved.file && saved.segments.length > 0) {
-          setMeetingState({
-            file: saved.file,
-            segments: saved.segments,
-            modelUsed: saved.modelUsed,
-            editAllMode: false,
-          });
-        }
-        setMeetingHydrated(true);
-      })
-      .catch(() => {
-        if (active) setMeetingHydrated(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const handleMeetingReady = useCallback(
+    (next: IntakeMeetingState, targetReviewId: string) => {
+      // Always persist meeting recording & transcript strictly to the requesting review's IndexedDB draft.
+      void loadReviewDraftStore()
+        .then((ds) =>
+          ds.patchReviewDraft(targetReviewId, (prev) => ({
+            ...prev,
+            sourceKind: 'meeting',
+            step: 'check',
+            meeting: { ...next, consentConfirmed: true },
+            ocr: null,
+            pendingOp: null,
+            lastError: null,
+          }))
+        )
+        .catch(() => {});
 
-  // Persist meeting audio Blob & transcript edits to IndexedDB whenever they change.
-  useEffect(() => {
-    if (!meetingHydrated || !meetingState) return;
-    void loadMeetingStore()
-      .then((store) =>
-        store.saveMeetingState({
-          version: 1,
-          file: meetingState.file,
-          segments: meetingState.segments,
-          modelUsed: meetingState.modelUsed,
-          consentConfirmed: true,
-          updatedAt: Date.now(),
-        })
-      )
-      .catch(() => {});
-  }, [meetingHydrated, meetingState]);
-
-  const handleMeetingReady = useCallback((next: IntakeMeetingState) => {
-    setError(null);
-    setOcrState(null);
-    setOcrModalOpen(false);
-    setOcrModalLineId(null);
-    void loadOcrStore().then((store) => store.clearOcrState());
-    setMeetingState(next);
-    setMeetingModalSegmentId(next.segments[0]?.id ?? null);
-  }, []);
+      if (currentDraftIdRef.current !== targetReviewId) {
+        return; // Do not pollute whichever other review is currently open.
+      }
+      setError(null);
+      setOcrState(null);
+      setOcrModalOpen(false);
+      setOcrModalLineId(null);
+      setMeetingState(next);
+      setMeetingModalSegmentId(next.segments[0]?.id ?? null);
+      syncReviewUrl(targetReviewId, 'check', 'push');
+    },
+    [syncReviewUrl]
+  );
 
   const handleMeetingUpdateSegment = useCallback((segmentId: string, nextText: string) => {
     setMeetingState((prev) => {
@@ -1465,34 +1917,61 @@ export default function App() {
     });
   }, []);
 
-  const handleMeetingDelete = useCallback(() => {
+  const executeMeetingDelete = useCallback(() => {
+    const targetDraftId = currentDraftIdRef.current;
     setMeetingState(null);
     setMeetingModalOpen(false);
     setMeetingModalSegmentId(null);
     setError(null);
-    void loadMeetingStore().then((store) => store.clearMeetingState());
+    void loadReviewDraftStore()
+      .then((ds) =>
+        ds.patchReviewDraft(targetDraftId, (prev) => ({
+          ...prev,
+          meeting: null,
+          sourceKind: prev.text.trim() ? 'text' : 'none',
+          step: prev.completedReviewId ? 'results' : 'source',
+        }))
+      )
+      .catch(() => {});
+    if (view === 'intake') {
+      syncReviewUrl(targetDraftId, 'source', 'replace');
+    }
+  }, [syncReviewUrl, view]);
+
+  const handleMeetingDelete = useCallback(() => {
+    if (!meetingStateRef.current) return;
+    setConfirmState({
+      title: 'Delete this recording?',
+      description:
+        'This deletes the saved audio recording and transcript edits from this review. This cannot be undone.',
+      confirmLabel: 'Delete recording',
+      tone: 'danger',
+      action: 'delete_meeting',
+    });
   }, []);
 
   const handleTrySampleMeeting = useCallback(() => {
+    const targetDraftId = currentDraftIdRef.current;
     void import('./lib/meetingValidation.ts').then(({ createSampleMeetingData }) => {
+      if (currentDraftIdRef.current !== targetDraftId) return;
       const sample = createSampleMeetingData();
       setError(null);
       setOcrState(null);
       setOcrModalOpen(false);
       setOcrModalLineId(null);
-      void loadOcrStore().then((store) => store.clearOcrState());
       setMeetingState({
         file: sample.file,
         segments: sample.segments,
         modelUsed: 'Sample meeting',
         editAllMode: false,
       });
+      syncReviewUrl(targetDraftId, 'check', 'push');
     });
-  }, []);
+  }, [syncReviewUrl]);
 
   const handleMeetingGetResults = useCallback(() => {
     const current = meetingStateRef.current;
-    if (!current || inFlightRef.current) return;
+    if (!current || getActiveReviewTask(currentDraftIdRef.current)) return;
     const transcript = buildMeetingTranscriptLocal(current.segments);
     if (!transcript.trim()) {
       setError({ message: 'There is no readable speech to analyse yet.' });
@@ -1517,10 +1996,11 @@ export default function App() {
     setMeetingModalOpen(false);
     setMeetingState((prev) => (prev ? { ...prev, editAllMode: true } : prev));
     setView('intake');
+    syncReviewUrl(currentDraftIdRef.current, 'check', 'push');
     requestAnimationFrame(() => {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
-  }, []);
+  }, [syncReviewUrl]);
 
   const handleSelectMark = useCallback((itemId: string) => {
     setActiveItemId(itemId);
@@ -2874,17 +3354,52 @@ export default function App() {
     navigateRoute('tool', { push: true });
   }, [navigateRoute]);
 
-  // Sync with browser Back / Forward buttons.
+  // Close audio/scan modals whenever navigating away from tool page.
+  useEffect(() => {
+    if (route !== 'tool') {
+      setOcrModalOpen(false);
+      setMeetingModalOpen(false);
+    }
+  }, [route]);
+
+  // Sync with browser Back / Forward buttons across both top-level routes and /reviews/:id/* steps.
   useEffect(() => {
     const onPopState = () => {
-      const next = getRouteFromPathname(window.location.pathname);
-      if (next !== route) {
-        navigateRoute(next, { push: false });
+      const parsed = parseLocation(window.location.pathname);
+      setOcrModalOpen(false);
+      setMeetingModalOpen(false);
+      if (parsed.route !== route) {
+        if (parsed.route === 'tool') {
+          if (parsed.isNewReview) {
+            executeNewRequest();
+          } else if (parsed.reviewId) {
+            void openReviewById(parsed.reviewId, parsed.reviewStep);
+          }
+        }
+        navigateRoute(parsed.route, { push: false });
+        return;
+      }
+      if (parsed.route === 'tool') {
+        if (parsed.isNewReview) {
+          executeNewRequest();
+        } else if (parsed.reviewId) {
+          void openReviewById(parsed.reviewId, parsed.reviewStep);
+        } else {
+          // Back to root "/": show intake without wiping saved reviews.
+          setView('intake');
+          setReview(null);
+          setActiveReviewId(null);
+          setActiveProject(null);
+          setProjectReviews([]);
+          setOcrState(null);
+          setMeetingState(null);
+          setError(null);
+        }
       }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [route, navigateRoute]);
+  }, [route, navigateRoute, openReviewById, executeNewRequest]);
 
   const handleToggleOrganizers = useCallback(
     (sourceEl?: HTMLElement | null) => {
@@ -3002,7 +3517,10 @@ export default function App() {
       resetTransientWorkspaceState();
       setView('loading');
       try {
-        const store = await loadProjectStore();
+        const [store, draftStore] = await Promise.all([
+          loadProjectStore(),
+          loadReviewDraftStore(),
+        ]);
         const project =
           (await store.touchProjectOpened(projectId)) ?? (await store.getProject(projectId));
         if (!project) {
@@ -3014,11 +3532,27 @@ export default function App() {
           ? await store.getReview(project.currentReviewId)
           : null;
         if (targetReview) {
+          const linkedDraft = await draftStore.findDraftByCompletedReviewId(targetReview.id);
+          const draftKey = linkedDraft?.reviewId ?? targetReview.id;
+          setCurrentDraftId(draftKey);
+          currentDraftIdRef.current = draftKey;
+          setOcrState(linkedDraft?.ocr ?? null);
+          setMeetingState(linkedDraft?.meeting ?? null);
           void loadWorkspaceView();
+          hydrateReviewRecord(project, summaries, targetReview);
+          syncReviewUrl(draftKey, 'results', 'push');
+        } else {
+          const freshId = generateLocalDraftId();
+          setCurrentDraftId(freshId);
+          currentDraftIdRef.current = freshId;
+          setOcrState(null);
+          setMeetingState(null);
+          hydrateReviewRecord(project, summaries, null);
+          syncReviewUrl(freshId, 'source', 'push');
         }
-        hydrateReviewRecord(project, summaries, targetReview);
         savedToolScrollYRef.current = 0;
         navigateRoute('tool', {
+          push: false,
           afterNavigate: () => {
             window.scrollTo({ top: 0, behavior: 'auto' });
             requestAnimationFrame(() => {
@@ -3038,6 +3572,7 @@ export default function App() {
       hydrateReviewRecord,
       navigateRoute,
       resetTransientWorkspaceState,
+      syncReviewUrl,
     ]
   );
 
@@ -3045,9 +3580,16 @@ export default function App() {
     (project: ProjectRecord) => {
       void flushPendingWorkspaceSave();
       void flushPendingIntakeSave();
+      const freshId = generateLocalDraftId();
+      setCurrentDraftId(freshId);
+      currentDraftIdRef.current = freshId;
+      setOcrState(null);
+      setMeetingState(null);
       hydrateReviewRecord(project, [], null);
       savedToolScrollYRef.current = 0;
+      syncReviewUrl(freshId, 'source', 'push');
       navigateRoute('tool', {
+        push: false,
         afterNavigate: () => {
           window.scrollTo({ top: 0, behavior: 'auto' });
           requestAnimationFrame(() => {
@@ -3056,7 +3598,13 @@ export default function App() {
         },
       });
     },
-    [flushPendingIntakeSave, flushPendingWorkspaceSave, hydrateReviewRecord, navigateRoute]
+    [
+      flushPendingIntakeSave,
+      flushPendingWorkspaceSave,
+      hydrateReviewRecord,
+      navigateRoute,
+      syncReviewUrl,
+    ]
   );
 
   const handleProjectMutated = useCallback((project: ProjectRecord) => {
@@ -3067,6 +3615,9 @@ export default function App() {
     (projectId: string) => {
       if (activeProjectIdRef.current !== projectId) return;
       resetTransientWorkspaceState();
+      const freshId = generateLocalDraftId();
+      setCurrentDraftId(freshId);
+      currentDraftIdRef.current = freshId;
       setActiveProject(null);
       setActiveReviewId(null);
       setProjectReviews([]);
@@ -3074,6 +3625,8 @@ export default function App() {
       setCreatingNewReview(false);
       setActiveProjectFlag(false);
       void loadProjectStore().then((store) => store.setActiveProjectId(null));
+      setOcrState(null);
+      setMeetingState(null);
       setReview(null);
       setText('');
       setDraftSaved(false);
@@ -3089,47 +3642,81 @@ export default function App() {
       await flushPendingWorkspaceSave();
       resetTransientWorkspaceState();
       try {
-        const store = await loadProjectStore();
+        const [store, draftStore] = await Promise.all([
+          loadProjectStore(),
+          loadReviewDraftStore(),
+        ]);
         const record = await store.getReview(reviewId);
         if (!record || record.projectId !== currentProject.id) return;
         const summaries = await store.listReviewSummaries(currentProject.id);
+        const linkedDraft = await draftStore.findDraftByCompletedReviewId(record.id);
+        const draftKey = linkedDraft?.reviewId ?? record.id;
+        setCurrentDraftId(draftKey);
+        currentDraftIdRef.current = draftKey;
+        setOcrState(linkedDraft?.ocr ?? null);
+        setMeetingState(linkedDraft?.meeting ?? null);
         hydrateReviewRecord(currentProject, summaries, record);
+        syncReviewUrl(draftKey, 'results', 'push');
         window.scrollTo({ top: 0, behavior: 'smooth' });
       } catch {
         // Keep current view if read fails.
       }
     },
-    [activeProject, flushPendingWorkspaceSave, hydrateReviewRecord, resetTransientWorkspaceState]
+    [
+      activeProject,
+      flushPendingWorkspaceSave,
+      hydrateReviewRecord,
+      resetTransientWorkspaceState,
+      syncReviewUrl,
+    ]
   );
 
   const handleStartNewReview = useCallback(async () => {
     if (!activeProject) return;
     await flushPendingWorkspaceSave();
     resetTransientWorkspaceState();
+    const freshId = generateLocalDraftId();
+    setCurrentDraftId(freshId);
+    currentDraftIdRef.current = freshId;
+    setOcrState(null);
+    setMeetingState(null);
     setCreatingNewReview(true);
     setViewingReadOnlyReview(false);
+    setActiveReviewId(null);
+    setReview(null);
     setText('');
     setView('intake');
+    syncReviewUrl(freshId, 'source', 'push');
     window.scrollTo({ top: 0, behavior: 'smooth' });
     requestAnimationFrame(() => {
       document.getElementById('client-request-input')?.focus({ preventScroll: true });
     });
-  }, [activeProject, flushPendingWorkspaceSave, resetTransientWorkspaceState]);
+  }, [activeProject, flushPendingWorkspaceSave, resetTransientWorkspaceState, syncReviewUrl]);
 
   const handleCancelNewReview = useCallback(async () => {
     if (!activeProject?.currentReviewId) {
       setCreatingNewReview(false);
       return;
     }
-    const store = await loadProjectStore();
+    const [store, draftStore] = await Promise.all([
+      loadProjectStore(),
+      loadReviewDraftStore(),
+    ]);
     const record = await store.getReview(activeProject.currentReviewId);
     const summaries = await store.listReviewSummaries(activeProject.id);
     if (record) {
+      const linkedDraft = await draftStore.findDraftByCompletedReviewId(record.id);
+      const draftKey = linkedDraft?.reviewId ?? record.id;
+      setCurrentDraftId(draftKey);
+      currentDraftIdRef.current = draftKey;
+      setOcrState(linkedDraft?.ocr ?? null);
+      setMeetingState(linkedDraft?.meeting ?? null);
       hydrateReviewRecord(activeProject, summaries, record);
+      syncReviewUrl(draftKey, 'results', 'push');
     } else {
       setCreatingNewReview(false);
     }
-  }, [activeProject, hydrateReviewRecord]);
+  }, [activeProject, hydrateReviewRecord, syncReviewUrl]);
 
   const handleChangeProjectStatus = useCallback(
     async (nextStatus: ProjectStatus) => {
@@ -3325,10 +3912,11 @@ export default function App() {
             {!showWorkspaceShell ? (
               <>
                 <IntakeView
+                  reviewId={currentDraftId}
                   text={text}
                   onTextChange={handleIntakeTextChange}
                   onSubmit={submitReview}
-                  isLoading={false}
+                  isLoading={Boolean(getActiveReviewTask(currentDraftId)?.kind === 'analyse')}
                   error={error}
                   onRetry={handleRetrySubmit}
                   ocrState={ocrState}
@@ -3348,6 +3936,9 @@ export default function App() {
                   onMeetingDelete={handleMeetingDelete}
                   onMeetingGetResults={handleMeetingGetResults}
                   onTrySampleMeeting={handleTrySampleMeeting}
+                  onBackgroundTaskError={handleBackgroundTaskError}
+                  onBackgroundTextExtracted={handleBackgroundTextExtracted}
+                  onClearSourcesSilent={handleClearSourcesSilent}
                   projectHeaderSlot={projectContextBarNode}
                 />
                 {shouldMountLanding ? (
@@ -3380,6 +3971,8 @@ export default function App() {
                   onRailTabChange={setRailTab}
                   isRerunning={isRerunning}
                   onRunAgain={handleRunAgain}
+                  loadingStatusText={getActiveReviewTask(currentDraftId)?.status}
+                  onCancelAnalysis={handleCancelAnalysis}
                   onSubmitReview={submitReview}
                   activeItemId={activeItemId}
                   onSelectNote={setActiveItemId}
@@ -3530,6 +4123,26 @@ export default function App() {
               initialProject={activeProject}
               onClose={() => setEditProjectModalOpen(false)}
               onSubmit={handleEditActiveProjectSubmit}
+            />
+          </Suspense>
+        )}
+
+        {confirmState && (
+          <Suspense fallback={null}>
+            <ConfirmDialog
+              open={Boolean(confirmState)}
+              title={confirmState.title}
+              description={confirmState.description}
+              confirmLabel={confirmState.confirmLabel}
+              tone={confirmState.tone}
+              onCancel={() => setConfirmState(null)}
+              onConfirm={() => {
+                const action = confirmState.action;
+                setConfirmState(null);
+                if (action === 'start_over') executeNewRequest();
+                else if (action === 'remove_ocr') executeOcrRemove();
+                else if (action === 'delete_meeting') executeMeetingDelete();
+              }}
             />
           </Suspense>
         )}

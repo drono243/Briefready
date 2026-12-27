@@ -49,6 +49,8 @@ interface WorkspaceViewProps {
   onRailTabChange: (tab: RailTab) => void;
   isRerunning: boolean;
   onRunAgain: () => void;
+  loadingStatusText?: string | null;
+  onCancelAnalysis?: () => void;
   onSubmitReview: (overrideText?: string, options?: { keepWorkspace?: boolean }) => void;
 
   activeItemId: string | null;
@@ -167,6 +169,8 @@ const WorkspaceView = memo(function WorkspaceView({
   onRailTabChange,
   isRerunning,
   onRunAgain,
+  loadingStatusText,
+  onCancelAnalysis,
   activeItemId,
   onSelectNote,
   hoveredItemId,
@@ -426,7 +430,26 @@ const WorkspaceView = memo(function WorkspaceView({
           {/* Row 1: Full-width Verdict summary tile */}
           <div>
             {view === 'loading' ? (
-              <div className="card-surface rounded-[24px] p-6 sm:p-8 space-y-3">
+              <div className="card-surface rounded-[24px] p-6 sm:p-8 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <p className="text-[12px] font-medium uppercase tracking-[0.06em] text-ink-3">
+                      Step 2 &middot; Loading
+                    </p>
+                    <p className="text-[16px] font-medium text-ink">
+                      {loadingStatusText || 'Reading and checking your request...'}
+                    </p>
+                  </div>
+                  {onCancelAnalysis && (
+                    <button
+                      type="button"
+                      onClick={onCancelAnalysis}
+                      className="min-h-[38px] px-4 rounded-full border border-line-strong bg-surface text-ink text-[13px] font-medium cursor-pointer hover:bg-surface-sunk"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
                 <div className="h-4 w-32 rounded-full bg-surface-sunk animate-skeleton" />
                 <div className="h-9 w-64 rounded-full bg-surface-sunk animate-skeleton" />
                 <div className="h-5 w-[72%] max-w-[540px] rounded-full bg-surface-sunk animate-skeleton" />

@@ -58,7 +58,16 @@ export function MeetingQuickCheckCard({
   }, [file.blob, file.sampleUrl]);
 
   useEffect(() => {
+    const el = audioRef.current;
     return () => {
+      if (el) {
+        try {
+          el.pause();
+        } catch {
+          // Ignore pause error.
+        }
+      }
+      stopAtRef.current = null;
       if (file.blob && audioUrl.startsWith('blob:')) {
         URL.revokeObjectURL(audioUrl);
       }

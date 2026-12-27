@@ -8,6 +8,7 @@ import {
   formatTimestamp,
 } from '../lib/meetingValidation.ts';
 import { MEETING_UPLOAD_ACCEPT } from '../lib/meetingClient.ts';
+import { ConfirmDialog } from './ConfirmDialog.tsx';
 
 interface MeetingRecorderModalProps {
   open: boolean;
@@ -63,6 +64,7 @@ export function MeetingRecorderModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
 
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -143,6 +145,17 @@ export function MeetingRecorderModal({
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [phase]);
 
+  // Stop mic immediately if modal closes (e.g., route change or Back/Forward).
+  useEffect(() => {
+    if (open) return;
+    if (phaseRef.current !== 'idle') {
+      stopRecorderCleanly(true);
+    } else {
+      cleanupResources();
+    }
+    setConfirmDiscardOpen(false);
+  }, [open, cleanupResources, stopRecorderCleanly]);
+
   // Escape handling and initial focus.
   useEffect(() => {
     if (!open) return;
@@ -150,18 +163,18 @@ export function MeetingRecorderModal({
     closeBtnRef.current?.focus({ preventScroll: true });
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (confirmDiscardOpen) return;
         e.preventDefault();
         if (phaseRef.current !== 'idle') {
-          const confirmed = window.confirm('Discard the active recording and close?');
-          if (!confirmed) return;
-          stopRecorderCleanly(true);
+          setConfirmDiscardOpen(true);
+          return;
         }
         onClose();
       }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose, stopRecorderCleanly]);
+  }, [open, confirmDiscardOpen, onClose]);
 
   // Clean up tracks if modal unmounts unexpectedly.
   useEffect(() => {
@@ -334,15 +347,20 @@ export function MeetingRecorderModal({
 
   const handleDiscard = () => {
     if (phase === 'idle') return;
-    stopRecorderCleanly(true);
+    setConfirmDiscardOpen(true);
   };
 
   const handleRequestClose = () => {
     if (phase !== 'idle') {
-      const confirmed = window.confirm('Discard the active recording and close?');
-      if (!confirmed) return;
-      stopRecorderCleanly(true);
+      setConfirmDiscardOpen(true);
+      return;
     }
+    onClose();
+  };
+
+  const handleConfirmDiscard = () => {
+    setConfirmDiscardOpen(false);
+    stopRecorderCleanly(true);
     onClose();
   };
 
@@ -626,6 +644,16 @@ export function MeetingRecorderModal({
           </div>
         </div>
       </div>
+      <ConfirmDialog
+        open={confirmDiscardOpen}
+        title="Discard this recording?"
+        description="Your current recording has not been transcribed yet. Discarding it will delete the captured audio."
+        confirmLabel="Discard recording"
+        cancelLabel="Keep recording"
+        tone="danger"
+        onConfirm={handleConfirmDiscard}
+        onCancel={() => setConfirmDiscardOpen(false)}
+      />
     </div>,
     document.body
   );

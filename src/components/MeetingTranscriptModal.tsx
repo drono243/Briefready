@@ -40,12 +40,30 @@ export function MeetingTranscriptModal({
   }, [open, file.blob, file.sampleUrl]);
 
   useEffect(() => {
+    const el = audioRef.current;
+    if (!open && el) {
+      try {
+        el.pause();
+      } catch {
+        // Ignore pause error.
+      }
+      stopAtRef.current = null;
+      setPlayingId(null);
+    }
     return () => {
+      if (el) {
+        try {
+          el.pause();
+        } catch {
+          // Ignore pause error.
+        }
+      }
+      stopAtRef.current = null;
       if (file.blob && audioUrl.startsWith('blob:')) {
         URL.revokeObjectURL(audioUrl);
       }
     };
-  }, [file.blob, audioUrl]);
+  }, [open, file.blob, audioUrl]);
 
   useEffect(() => {
     if (!open) return;

@@ -76,30 +76,75 @@ const ROUTE_META: Record<AppRoute, { title: string; description: string }> = {
   },
 };
 
-export function getRouteFromPathname(pathname: string): AppRoute {
+export type ReviewRouteStep = 'source' | 'loading' | 'check' | 'results';
+
+export interface ParsedLocation {
+  route: AppRoute;
+  reviewId: string | null;
+  reviewStep: ReviewRouteStep | null;
+  isNewReview: boolean;
+}
+
+const VALID_REVIEW_ID_RE = /^[a-zA-Z0-9_-]{3,80}$/;
+
+export function buildReviewPath(reviewId: string, step: ReviewRouteStep = 'source'): string {
+  const safeId = encodeURIComponent(reviewId);
+  if (step === 'source') return `/reviews/${safeId}`;
+  return `/reviews/${safeId}/${step}`;
+}
+
+export function parseLocation(pathname: string): ParsedLocation {
   const normalized = pathname.replace(/\/+$/, '') || '/';
+  if (normalized === '/reviews/new') {
+    return { route: 'tool', reviewId: null, reviewStep: 'source', isNewReview: true };
+  }
+  const reviewMatch = /^\/reviews\/([^/]+)(?:\/([^/]+))?$/.exec(normalized);
+  if (reviewMatch) {
+    let rawId = reviewMatch[1];
+    try {
+      rawId = decodeURIComponent(rawId);
+    } catch {
+      return { route: 'not-found', reviewId: null, reviewStep: null, isNewReview: false };
+    }
+    if (!VALID_REVIEW_ID_RE.test(rawId)) {
+      return { route: 'not-found', reviewId: null, reviewStep: null, isNewReview: false };
+    }
+    const rawStep = reviewMatch[2];
+    if (!rawStep) {
+      return { route: 'tool', reviewId: rawId, reviewStep: 'source', isNewReview: false };
+    }
+    if (rawStep === 'loading' || rawStep === 'check' || rawStep === 'results') {
+      return { route: 'tool', reviewId: rawId, reviewStep: rawStep, isNewReview: false };
+    }
+    return { route: 'not-found', reviewId: null, reviewStep: null, isNewReview: false };
+  }
+
   switch (normalized) {
     case '/':
-      return 'tool';
+      return { route: 'tool', reviewId: null, reviewStep: null, isNewReview: false };
     case '/projects':
-      return 'projects';
+      return { route: 'projects', reviewId: null, reviewStep: null, isNewReview: false };
     case '/organizers':
-      return 'organizers';
+      return { route: 'organizers', reviewId: null, reviewStep: null, isNewReview: false };
     case '/about':
-      return 'about';
+      return { route: 'about', reviewId: null, reviewStep: null, isNewReview: false };
     case '/contact':
-      return 'contact';
+      return { route: 'contact', reviewId: null, reviewStep: null, isNewReview: false };
     case '/privacy':
-      return 'privacy';
+      return { route: 'privacy', reviewId: null, reviewStep: null, isNewReview: false };
     case '/terms':
-      return 'terms';
+      return { route: 'terms', reviewId: null, reviewStep: null, isNewReview: false };
     case '/signup':
-      return 'signup';
+      return { route: 'signup', reviewId: null, reviewStep: null, isNewReview: false };
     case '/login':
-      return 'login';
+      return { route: 'login', reviewId: null, reviewStep: null, isNewReview: false };
     default:
-      return 'not-found';
+      return { route: 'not-found', reviewId: null, reviewStep: null, isNewReview: false };
   }
+}
+
+export function getRouteFromPathname(pathname: string): AppRoute {
+  return parseLocation(pathname).route;
 }
 
 export function getDocumentTitle(route: AppRoute): string {

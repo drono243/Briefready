@@ -3,6 +3,7 @@ import {
   memo,
   Suspense,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -14,6 +15,15 @@ import { MAX_REQUEST_CHARS, SAMPLE_REQUESTS } from '../types/review.ts';
 import type { OcrPage, OcrStoredFile } from '../types/ocr.ts';
 import type { MeetingSegment, MeetingStoredAudio } from '../types/meeting.ts';
 import { ProofMarkIcon, UploadIcon } from './ProofMarks.tsx';
+import {
+  cancelReviewTask,
+  finishReviewTask,
+  getActiveReviewTask,
+  isReviewTaskCurrent,
+  startReviewTask,
+  subscribeReviewTasks,
+  updateReviewTaskStatus,
+} from '../lib/reviewTaskRegistry.ts';
 
 const UNIFIED_UPLOAD_ACCEPT =
   '.pdf,.docx,.txt,.md,.jpg,.jpeg,.png,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown,image/jpeg,image/png';
@@ -43,6 +53,7 @@ export interface IntakeOcrState {
 }
 
 interface IntakeViewProps {
+  reviewId: string;
   text: string;
   onTextChange: (value: string) => void;
   onSubmit: (overrideText?: string) => void;
@@ -50,7 +61,7 @@ interface IntakeViewProps {
   error: { message: string; canRetry?: boolean } | null;
   onRetry: () => void;
   ocrState: IntakeOcrState | null;
-  onOcrReady: (state: IntakeOcrState) => void;
+  onOcrReady: (state: IntakeOcrState, targetReviewId: string) => void;
   onOcrUpdateLine: (pageNum: number, lineId: string, nextText: string) => void;
   onOcrUndoLine: (pageNum: number, lineId: string) => void;
   onOcrUndoAll: () => void;
@@ -58,7 +69,7 @@ interface IntakeViewProps {
   onOcrGetResults: () => void;
   onTrySampleScan: () => void;
   meetingState: IntakeMeetingState | null;
-  onMeetingReady: (state: IntakeMeetingState) => void;
+  onMeetingReady: (state: IntakeMeetingState, targetReviewId: string) => void;
   onMeetingUpdateSegment: (segmentId: string, nextText: string) => void;
   onMeetingUndoSegment: (segmentId: string) => void;
   onMeetingRenameSpeaker: (originalSpeaker: string, nextName: string) => void;
@@ -66,10 +77,17 @@ interface IntakeViewProps {
   onMeetingDelete: () => void;
   onMeetingGetResults: () => void;
   onTrySampleMeeting: () => void;
+  onBackgroundTaskError?: (
+    targetReviewId: string,
+    error: { message: string; canRetry: boolean }
+  ) => void;
+  onBackgroundTextExtracted?: (targetReviewId: string, text: string) => void;
+  onClearSourcesSilent?: () => void;
   projectHeaderSlot?: React.ReactNode;
 }
 
 export const IntakeView = memo(function IntakeView({
+  reviewId,
   text,
   onTextChange,
   onSubmit,
@@ -93,27 +111,54 @@ export const IntakeView = memo(function IntakeView({
   onMeetingDelete,
   onMeetingGetResults,
   onTrySampleMeeting,
+  onBackgroundTaskError,
+  onBackgroundTextExtracted,
+  onClearSourcesSilent,
   projectHeaderSlot,
 }: IntakeViewProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const uploadAbortRef = useRef<AbortController | null>(null);
-  const inFlightUploadRef = useRef(false);
-  const lastFileRef = useRef<File | null>(null);
-  const lastAudioRef = useRef<{
-    blob: Blob;
-    fileName: string;
-    consentConfirmed: boolean;
-    durationSec: number;
-  } | null>(null);
+  const activeReviewIdRef = useRef(reviewId);
+  activeReviewIdRef.current = reviewId;
+  const lastFileByReviewRef = useRef<Map<string, File>>(new Map());
+  const lastAudioByReviewRef = useRef<
+    Map<
+      string,
+      {
+        blob: Blob;
+        fileName: string;
+        consentConfirmed: boolean;
+        durationSec: number;
+      }
+    >
+  >(new Map());
   const paperDragDepthRef = useRef(0);
 
   const [paperDragOver, setPaperDragOver] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [uploadStatus, setUploadStatus] = useState('');
+  const [, setTaskVersion] = useState(0);
   const [uploadError, setUploadError] = useState<{ message: string; canRetry: boolean } | null>(null);
   const [recorderOpen, setRecorderOpen] = useState(false);
   const [fileAnnouncement, setFileAnnouncement] = useState('');
+
+  // Re-render whenever any task status updates for this review ID.
+  useEffect(() => {
+    return subscribeReviewTasks(() => {
+      setTaskVersion((v) => v + 1);
+    });
+  }, []);
+
+  // Close recorder (stops mic) and clear transient upload error when switching reviews.
+  useEffect(() => {
+    setRecorderOpen(false);
+    setUploadError(null);
+    setPaperDragOver(false);
+  }, [reviewId]);
+
+  const activeTask = getActiveReviewTask(reviewId);
+  const uploading = Boolean(activeTask && (activeTask.kind === 'extract' || activeTask.kind === 'transcribe'));
+  const uploadStatus = uploading ? activeTask?.status ?? '' : '';
+  const hasRetryableSource =
+    lastFileByReviewRef.current.has(reviewId) || lastAudioByReviewRef.current.has(reviewId);
 
   const length = text.length;
   const isOverLimit = length > MAX_REQUEST_CHARS;
@@ -140,8 +185,7 @@ export const IntakeView = memo(function IntakeView({
   };
 
   const handleSampleClick = (sampleText: string) => {
-    onOcrRemove();
-    onMeetingDelete();
+    onClearSourcesSilent?.();
     onTextChange(sampleText);
     textareaRef.current?.focus();
   };
@@ -159,80 +203,109 @@ export const IntakeView = memo(function IntakeView({
 
   const runFile = useCallback(
     async (file: File) => {
-      if (inFlightUploadRef.current || isLoading) return;
-      inFlightUploadRef.current = true;
-      lastFileRef.current = file;
+      const targetReviewId = activeReviewIdRef.current;
+      if (isLoading) return;
+      const task = startReviewTask(targetReviewId, 'extract', 'Reading file...');
+      if (!task) return; // Block double-clicks for the same review ID.
 
-      const controller = new AbortController();
-      uploadAbortRef.current = controller;
+      lastAudioByReviewRef.current.delete(targetReviewId);
+      lastFileByReviewRef.current.set(targetReviewId, file);
       setUploadError(null);
-      setUploading(true);
-      setUploadStatus('Reading file...');
       setFileAnnouncement(`Reading ${file.name}`);
 
+      let timedOut = false;
       const timeoutId = window.setTimeout(() => {
-        controller.abort();
+        timedOut = true;
+        task.controller.abort();
       }, 55_000);
 
       try {
         const { processUploadedFile } = await import('../lib/ocrClient.ts');
         const outcome = await processUploadedFile(file, {
-          signal: controller.signal,
-          onStatus: (status) => setUploadStatus(status),
+          signal: task.controller.signal,
+          onStatus: (status) => updateReviewTaskStatus(targetReviewId, task.token, status),
         });
 
+        if (!isReviewTaskCurrent(targetReviewId, task.token)) {
+          return; // Cancelled — never update anything.
+        }
+
         if (outcome.kind === 'text') {
-          setFileAnnouncement(`Text from ${outcome.fileName} extracted. Analysing.`);
-          onOcrRemove();
-          onMeetingDelete();
-          onTextChange(outcome.text);
-          onSubmit(outcome.text);
-        } else {
+          if (activeReviewIdRef.current === targetReviewId) {
+            setFileAnnouncement(`Text from ${outcome.fileName} extracted. Analysing.`);
+            onClearSourcesSilent?.();
+            onTextChange(outcome.text);
+            finishReviewTask(targetReviewId, task.token);
+            onSubmit(outcome.text);
+          } else {
+            finishReviewTask(targetReviewId, task.token);
+            onBackgroundTextExtracted?.(targetReviewId, outcome.text);
+          }
+          return;
+        }
+
+        if (activeReviewIdRef.current === targetReviewId) {
           setFileAnnouncement(`Text extracted from ${outcome.file.name}. Quick check ready.`);
-          onMeetingDelete();
-          onOcrReady({
+        }
+        onOcrReady(
+          {
             file: outcome.file,
             pages: outcome.pages,
             modelUsed: outcome.modelUsed,
             editAllMode: false,
-          });
-        }
+          },
+          targetReviewId
+        );
       } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') {
-          if (!inFlightUploadRef.current) return;
-          setUploadError({
-            message: 'Reading this file timed out. Retry or try a smaller file.',
-            canRetry: true,
-          });
-        } else if (
-          err &&
-          typeof err === 'object' &&
-          'name' in err &&
-          err.name === 'UnifiedUploadError'
-        ) {
-          const uploadErr = err as { message?: string; canRetry?: boolean };
-          setUploadError({
-            message: uploadErr.message || 'Could not read this file right now. Please try again.',
-            canRetry: Boolean(uploadErr.canRetry),
-          });
+        if (!isReviewTaskCurrent(targetReviewId, task.token)) {
+          return; // Cancelled by user — ignore late error.
+        }
+        const payload =
+          err instanceof DOMException && err.name === 'AbortError'
+            ? {
+                message: timedOut
+                  ? 'Reading this file timed out. Retry or try a smaller file.'
+                  : 'Reading this file was cancelled.',
+                canRetry: timedOut,
+              }
+            : err &&
+                typeof err === 'object' &&
+                'name' in err &&
+                err.name === 'UnifiedUploadError'
+              ? {
+                  message:
+                    (err as { message?: string }).message ||
+                    'Could not read this file right now. Please retry.',
+                  canRetry: Boolean((err as { canRetry?: boolean }).canRetry),
+                }
+              : {
+                  message: 'Could not read this file right now. Please retry.',
+                  canRetry: true,
+                };
+
+        if (activeReviewIdRef.current === targetReviewId) {
+          setUploadError(payload);
         } else {
-          setUploadError({
-            message: 'Could not read this file right now. Please try again.',
-            canRetry: true,
-          });
+          onBackgroundTaskError?.(targetReviewId, payload);
         }
       } finally {
         window.clearTimeout(timeoutId);
-        inFlightUploadRef.current = false;
-        uploadAbortRef.current = null;
-        setUploading(false);
-        setUploadStatus('');
+        finishReviewTask(targetReviewId, task.token);
         if (fileInputRef.current) {
           fileInputRef.current.value = '';
         }
       }
     },
-    [isLoading, onOcrReady, onOcrRemove, onSubmit, onTextChange]
+    [
+      isLoading,
+      onBackgroundTaskError,
+      onBackgroundTextExtracted,
+      onMeetingDelete,
+      onOcrReady,
+      onOcrRemove,
+      onSubmit,
+      onTextChange,
+    ]
   );
 
   const runAudio = useCallback(
@@ -242,21 +315,21 @@ export const IntakeView = memo(function IntakeView({
       consentConfirmed: boolean;
       durationSec: number;
     }) => {
-      if (inFlightUploadRef.current || isLoading) return;
-      inFlightUploadRef.current = true;
-      lastFileRef.current = null;
-      lastAudioRef.current = payload;
-      setRecorderOpen(false);
+      const targetReviewId = activeReviewIdRef.current;
+      if (isLoading) return;
+      const task = startReviewTask(targetReviewId, 'transcribe', 'Checking audio...');
+      if (!task) return; // Block double-clicks for the same review ID.
 
-      const controller = new AbortController();
-      uploadAbortRef.current = controller;
+      lastFileByReviewRef.current.delete(targetReviewId);
+      lastAudioByReviewRef.current.set(targetReviewId, payload);
+      setRecorderOpen(false);
       setUploadError(null);
-      setUploading(true);
-      setUploadStatus('Checking audio...');
       setFileAnnouncement(`Transcribing ${payload.fileName}`);
 
+      let timedOut = false;
       const timeoutId = window.setTimeout(() => {
-        controller.abort();
+        timedOut = true;
+        task.controller.abort();
       }, 95_000);
 
       try {
@@ -266,68 +339,81 @@ export const IntakeView = memo(function IntakeView({
           fileName: payload.fileName,
           consentConfirmed: payload.consentConfirmed,
           knownDurationSec: payload.durationSec,
-          signal: controller.signal,
-          onStatus: (status) => setUploadStatus(status),
+          signal: task.controller.signal,
+          onStatus: (status) => updateReviewTaskStatus(targetReviewId, task.token, status),
         });
-        onOcrRemove();
-        setFileAnnouncement(`Transcript ready for ${result.file.name}. Quick check open.`);
-        onMeetingReady({
-          file: result.file,
-          segments: result.segments,
-          modelUsed: result.modelUsed,
-          editAllMode: false,
-        });
+
+        if (!isReviewTaskCurrent(targetReviewId, task.token)) {
+          return; // Cancelled — never update anything.
+        }
+
+        if (activeReviewIdRef.current === targetReviewId) {
+          setFileAnnouncement(`Transcript ready for ${result.file.name}. Quick check open.`);
+        }
+        onMeetingReady(
+          {
+            file: result.file,
+            segments: result.segments,
+            modelUsed: result.modelUsed,
+            editAllMode: false,
+          },
+          targetReviewId
+        );
       } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') {
-          if (!inFlightUploadRef.current) return;
-          setUploadError({
-            message: 'Transcribing this recording timed out. Retry without losing your recording.',
-            canRetry: true,
-          });
-        } else if (
-          err &&
-          typeof err === 'object' &&
-          'name' in err &&
-          err.name === 'MeetingUploadError'
-        ) {
-          const uploadErr = err as { message?: string; canRetry?: boolean };
-          setUploadError({
-            message: uploadErr.message || 'Could not transcribe this recording right now.',
-            canRetry: Boolean(uploadErr.canRetry),
-          });
+        if (!isReviewTaskCurrent(targetReviewId, task.token)) {
+          return; // Cancelled by user — ignore late error.
+        }
+        const errPayload =
+          err instanceof DOMException && err.name === 'AbortError'
+            ? {
+                message: timedOut
+                  ? 'Transcribing this recording timed out. Retry without losing your recording.'
+                  : 'Transcription was cancelled.',
+                canRetry: timedOut,
+              }
+            : err &&
+                typeof err === 'object' &&
+                'name' in err &&
+                err.name === 'MeetingUploadError'
+              ? {
+                  message:
+                    (err as { message?: string }).message ||
+                    'Could not transcribe this recording right now.',
+                  canRetry: Boolean((err as { canRetry?: boolean }).canRetry),
+                }
+              : {
+                  message: 'Could not transcribe this recording right now. Please retry.',
+                  canRetry: true,
+                };
+
+        if (activeReviewIdRef.current === targetReviewId) {
+          setUploadError(errPayload);
         } else {
-          setUploadError({
-            message: 'Could not transcribe this recording right now. Please retry.',
-            canRetry: true,
-          });
+          onBackgroundTaskError?.(targetReviewId, errPayload);
         }
       } finally {
         window.clearTimeout(timeoutId);
-        inFlightUploadRef.current = false;
-        uploadAbortRef.current = null;
-        setUploading(false);
-        setUploadStatus('');
+        finishReviewTask(targetReviewId, task.token);
       }
     },
-    [isLoading, onMeetingReady, onOcrRemove]
+    [isLoading, onBackgroundTaskError, onMeetingReady]
   );
 
   const handleCancelUpload = () => {
-    uploadAbortRef.current?.abort();
-    uploadAbortRef.current = null;
-    inFlightUploadRef.current = false;
-    setUploading(false);
-    setUploadStatus('');
+    cancelReviewTask(activeReviewIdRef.current);
     setFileAnnouncement('Cancelled.');
   };
 
   const handleRetryUpload = () => {
-    if (lastAudioRef.current) {
-      void runAudio(lastAudioRef.current);
+    const targetId = activeReviewIdRef.current;
+    const audio = lastAudioByReviewRef.current.get(targetId);
+    if (audio) {
+      void runAudio(audio);
       return;
     }
-    if (lastFileRef.current) {
-      void runFile(lastFileRef.current);
+    const file = lastFileByReviewRef.current.get(targetId);
+    if (file) {
+      void runFile(file);
     }
   };
 
@@ -524,7 +610,7 @@ export const IntakeView = memo(function IntakeView({
                 <p className="text-[14px] leading-[21px] text-conflict">
                   {uploadError.message}
                 </p>
-                {uploadError.canRetry && (lastFileRef.current || lastAudioRef.current) && (
+                {uploadError.canRetry && hasRetryableSource && (
                   <button
                     type="button"
                     onClick={handleRetryUpload}
@@ -553,8 +639,6 @@ export const IntakeView = memo(function IntakeView({
                   onUndoLine={onOcrUndoLine}
                   onUndoAll={onOcrUndoAll}
                   onRemove={() => {
-                    lastFileRef.current = null;
-                    setUploadError(null);
                     onOcrRemove();
                   }}
                   onGetResults={onOcrGetResults}
@@ -579,8 +663,6 @@ export const IntakeView = memo(function IntakeView({
                   onRenameSpeaker={onMeetingRenameSpeaker}
                   onUndoAll={onMeetingUndoAll}
                   onDeleteRecording={() => {
-                    lastAudioRef.current = null;
-                    setUploadError(null);
                     onMeetingDelete();
                   }}
                   onGetResults={onMeetingGetResults}
@@ -591,18 +673,20 @@ export const IntakeView = memo(function IntakeView({
             {error && !ocrState && !meetingState && (
               <div
                 role="alert"
-                className="mt-4 rounded-[16px] border border-line-strong bg-surface-sunk px-4 py-3.5 flex flex-wrap items-center justify-between gap-3"
+                className="mt-4 rounded-[16px] border border-conflict-border bg-conflict-bg px-4 py-3.5 flex flex-wrap items-center justify-between gap-3"
               >
-                <p className="text-[14px] leading-[21px] text-ink">
+                <p className="text-[14px] leading-[21px] text-conflict">
                   {error.message}
                 </p>
                 {error.canRetry && (
                   <button
                     type="button"
+                    disabled={isLoading || uploading}
                     onClick={onRetry}
-                    className="min-h-[44px] px-4 rounded-full border border-line-strong bg-surface-raised text-ink text-[14px] font-medium whitespace-nowrap cursor-pointer transition-colors duration-200 hover:bg-surface"
+                    className="min-h-[36px] px-4 rounded-full border border-conflict-border bg-surface text-ink text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors duration-200 hover:bg-surface-sunk disabled:opacity-50"
                   >
-                    Try again
+                    <RefreshCw size={14} aria-hidden="true" />
+                    <span>Retry</span>
                   </button>
                 )}
               </div>
@@ -616,7 +700,7 @@ export const IntakeView = memo(function IntakeView({
                   disabled={isLoading || uploading || isOverLimit}
                   className="min-h-[44px] px-6 rounded-full bg-primary-fill text-primary-text text-[14px] font-medium whitespace-nowrap cursor-pointer transition-opacity duration-200 hover:opacity-90 disabled:opacity-50 disabled:cursor-default"
                 >
-                  {isLoading ? 'Reading...' : 'Review request'}
+                  {isLoading ? 'Analysing...' : 'Get results'}
                 </button>
                 <button
                   type="button"
@@ -651,7 +735,7 @@ export const IntakeView = memo(function IntakeView({
                 onAudioReady={(payload) => void runAudio(payload)}
                 onTrySampleMeeting={() => {
                   setRecorderOpen(false);
-                  lastAudioRef.current = null;
+                  lastAudioByReviewRef.current.delete(activeReviewIdRef.current);
                   setUploadError(null);
                   onTrySampleMeeting();
                 }}
