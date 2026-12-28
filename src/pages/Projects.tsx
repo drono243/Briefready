@@ -304,7 +304,7 @@ export default function Projects({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0 max-w-full">
             <input
               ref={fileInputRef}
               type="file"
@@ -394,7 +394,7 @@ export default function Projects({
             aria-label="Search and filter projects"
             className="flex flex-col md:flex-row md:items-center justify-between gap-3"
           >
-            <div className="relative flex-1 max-w-[420px]">
+            <div className="relative flex-1 w-full md:w-auto min-w-0 max-w-[420px]">
               <Search
                 size={15}
                 strokeWidth={1.75}
@@ -415,7 +415,7 @@ export default function Projects({
               <div
                 role="tablist"
                 aria-label="Filter projects by status"
-                className="inline-flex items-center p-1 rounded-full border border-line bg-surface-sunk"
+                className="inline-flex items-center p-1 rounded-full border border-line bg-surface-sunk max-w-full overflow-x-auto"
               >
                 {(
                   [

@@ -61,39 +61,49 @@ export function OcrSourceModal({
       role="dialog"
       aria-modal="true"
       aria-label={`Source scan: ${file.name}`}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6"
     >
       <div
         aria-hidden="true"
         onClick={onClose}
         className="absolute inset-0 bg-ink/40 backdrop-blur-[2px]"
       />
-      <div className="relative z-10 w-full max-w-[1100px] max-h-[90vh] rounded-[24px] border border-line-strong bg-surface shadow-xl flex flex-col overflow-hidden">
-        <div className="px-5 py-4 border-b border-line flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="text-[16px] font-semibold text-ink truncate">
-              {file.name}
-            </h2>
-            <p className="text-[12px] text-ink-3 tabular-nums">
-              Page {pageObj?.page ?? activePage} of {pages.length}
-            </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {onEditAndReanalyse && (
-              <button
-                type="button"
-                onClick={onEditAndReanalyse}
-                className="min-h-[36px] px-3.5 rounded-full border border-line-strong bg-surface-raised text-ink text-[13px] font-medium cursor-pointer hover:bg-surface-sunk"
-              >
-                Edit text and re-analyse
-              </button>
-            )}
+      <div className="relative z-10 w-full max-w-[1100px] max-h-[90dvh] rounded-[24px] border border-line-strong bg-surface shadow-xl flex flex-col overflow-hidden">
+        <div className="px-4 sm:px-5 py-4 border-b border-line flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shrink-0 min-w-0">
+          <div className="flex items-start justify-between gap-3 min-w-0 flex-1">
+            <div className="min-w-0">
+              <h2 className="text-[16px] font-semibold text-ink truncate">
+                {file.name}
+              </h2>
+              <p className="text-[12px] text-ink-3 tabular-nums">
+                Page {pageObj?.page ?? activePage} of {pages.length}
+              </p>
+            </div>
             <button
               ref={closeBtnRef}
               type="button"
               onClick={onClose}
               aria-label="Close source scan viewer"
-              className="w-9 h-9 rounded-full border border-line bg-surface-raised text-ink inline-flex items-center justify-center cursor-pointer hover:border-line-strong"
+              className="sm:hidden w-9 h-9 rounded-full border border-line bg-surface-raised text-ink inline-flex items-center justify-center shrink-0 cursor-pointer hover:border-line-strong"
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
+            {onEditAndReanalyse && (
+              <button
+                type="button"
+                onClick={onEditAndReanalyse}
+                className="min-h-[36px] px-3.5 rounded-full border border-line-strong bg-surface-raised text-ink text-[13px] font-medium cursor-pointer hover:bg-surface-sunk max-w-full"
+              >
+                Edit text and re-analyse
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close source scan viewer"
+              className="hidden sm:inline-flex w-9 h-9 rounded-full border border-line bg-surface-raised text-ink items-center justify-center shrink-0 cursor-pointer hover:border-line-strong"
             >
               <X size={16} aria-hidden="true" />
             </button>

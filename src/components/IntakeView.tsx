@@ -517,7 +517,7 @@ export const IntakeView = memo(function IntakeView({
         </div>
 
         {/* Right 7 columns: Single unified upload + Ruled Paper input tile + Quick check card */}
-        <div className="lg:col-span-7 space-y-6">
+        <div className="lg:col-span-7 min-w-0 space-y-6">
           <div
             onDragEnter={handlePaperDragEnter}
             onDragOver={handlePaperDragOver}
@@ -693,7 +693,7 @@ export const IntakeView = memo(function IntakeView({
             )}
 
             <div className="mt-5 pt-5 border-t border-line flex flex-wrap items-center justify-between gap-4">
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3 min-w-0 max-w-full">
                 {!ocrState && !meetingState && (
                   <button
                     type="button"
@@ -751,7 +751,7 @@ export const IntakeView = memo(function IntakeView({
               <h2 className="text-[14px] leading-[20px] font-medium text-ink-2">
                 Or start from a sample
               </h2>
-              <div className="flex items-center gap-4">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <button
                   type="button"
                   disabled={isLoading || uploading}

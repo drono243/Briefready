@@ -814,7 +814,7 @@ export const NotesRail = memo(function NotesRail({
               tabIndex={active ? 0 : -1}
               onClick={() => onRailTabChange(tab.id)}
               onKeyDown={(e) => handleTabKeyDown(e, idx)}
-              className={`relative z-10 min-h-[40px] px-2 sm:px-3 rounded-full text-[13px] sm:text-[14px] font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
+              className={`relative z-10 min-w-0 min-h-[40px] px-1 sm:px-3 rounded-full text-[12px] sm:text-[14px] font-medium whitespace-nowrap inline-flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
                 active ? 'text-primary-text' : 'text-ink-2 hover:text-ink'
               }`}
             >
@@ -999,7 +999,7 @@ export const NotesRail = memo(function NotesRail({
               <span className="text-[13px] leading-[19px] text-ink">
                 {closeConflictSuggestion.label} may settle this conflict.
               </span>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
                 <button
                   type="button"
                   onClick={() => onResolveConflict(closeConflictSuggestion.conflictId)}

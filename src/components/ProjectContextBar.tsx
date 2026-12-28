@@ -94,8 +94,8 @@ export const ProjectContextBar = memo(function ProjectContextBar({
             <span>My Projects</span>
           </button>
 
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[15px] leading-[20px] font-medium text-ink truncate max-w-[260px] sm:max-w-[360px]">
+          <div className="flex items-center gap-2 min-w-0 w-full sm:w-auto max-w-full">
+            <span className="text-[15px] leading-[20px] font-medium text-ink truncate min-w-0 max-w-full sm:max-w-[360px]">
               {project.name}
             </span>
             <button
@@ -148,7 +148,7 @@ export const ProjectContextBar = memo(function ProjectContextBar({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
           {!creatingNewReview && reviewSummaries.length > 0 && onSelectReview && (
             <SelectDropdown
               id="review-version-select"

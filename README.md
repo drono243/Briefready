@@ -24,7 +24,7 @@ Paste a client message, upload a document (PDF, DOCX, TXT, MD, JPG, PNG), or rec
 
 ## Product Screenshots
 
-All screenshots below were captured directly from the running BriefReady application in headless Chromium (`1280x860`) during a live **Gemini-powered** session (`gemini-3.5-flash-lite`, `GET /api/health` -> `200 OK`, zero console or page errors).
+All screenshots below were captured directly from the running BriefReady application in headless Chromium (`1280x860`, except `05-deliverables-checklist.png` at `1280x960`) across live **Gemini-powered** sessions (`gemini-3.5-flash-lite`, zero console or page errors). Screenshots `01` and `09`–`16` reflect the updated navbar, 3 MB limits, OCR, Meeting-to-Review, and Evidence Verification UI.
 
 ### 1. Request Intake
 
@@ -195,7 +195,7 @@ Every feature below is implemented in the current repository:
 
 ```mermaid
 flowchart LR
-    A["Client Request<br/>(paste or local file text)"] --> B["Input Validation<br/>(Zod, sanitize, length & rate limits)"]
+    A["Client Request<br/>(paste, local doc, OCR scan, or audio)"] --> B["Input Validation<br/>(Zod, sanitize, magic bytes, rate limits)"]
     B --> C["Gemini Extraction<br/>(structured JSON, store: false)"]
     C --> D["Evidence Verification<br/>(verbatim quote match & offsets)"]
     D --> E["Deterministic Rules<br/>(vague terms, currency, dates, conflicts)"]
@@ -224,7 +224,7 @@ flowchart TB
         UI["React 19 + TypeScript UI<br/>(Intake, Projects, Paper, Notes, Brief, Ask, Scope)"]
         Extract["Local File Extractor<br/>(pdfjs-dist worker + mammoth)"]
         Builders["Client Builders<br/>(briefBuilder, askBuilder, scopeBuilder)"]
-        IDB[("IndexedDB + localStorage<br/>(projects, review history, JSON export/import,<br/>intake draft <= 400 KB, theme)")]
+        IDB[("IndexedDB + localStorage<br/>(projects, per-review drafts & audio/OCR previews,<br/>optional local auth, JSON backup, theme)")]
     end
 
     subgraph Server["Express API (server/app.ts / Vercel api/index.ts)"]
@@ -262,7 +262,7 @@ Every dependency below was verified directly against `package.json`:
 | **Backend** | Node.js, Express `^4.21.2`, TypeScript (`tsx` `^4.21.0` in dev) | Stateless REST API exported from `server/app.ts` and wrapped by `api/index.ts` for Vercel |
 | **AI Integration** | `@google/genai` `^2.4.0` (Google Gemini API) | Structured JSON extraction via `ai.interactions.create` with `store: false` |
 | **Validation & Rules** | `zod` `^4.6.7`, custom TypeScript rules (`server/rules.ts`, `src/lib/*`) | Strict request/response/draft schemas, verbatim quote verification, vague-term and conflict rules |
-| **Tooling & Hosting** | ESLint `^10.17.0`, custom security scan script, npm scripts, GitHub, Vercel | Type checking, static security scanning, CI-friendly builds, and serverless deployment |
+| **Tooling, Testing & Hosting** | Bun (`1.4.5` in CI, `bun.lock`), ESLint `^10.17.0`, `@playwright/test` `1.66.1`, `tsx` `^4.21.0`, static security & prod verification scripts, GitHub Actions, Vercel | Type checking, static security scanning, 7 Node/`tsx` suites, Playwright E2E config, CI pipeline, and serverless deployment |
 
 ### Active Gemini Models
 
@@ -283,14 +283,19 @@ Generated from the actual repository tree:
 
 ```text
 briefready/
+├── .github/
+│   └── workflows/
+│       └── ci.yml                # GitHub Actions CI (Bun 1.4.5 + Node 22: checks & e2e)
 ├── api/
 │   └── index.ts                  # Vercel serverless entry point exporting Express app
 ├── docs/
-│   └── screenshots/              # Real desktop screenshots used in this README
+│   ├── FEEDBACK_LOG.md           # Structured beta user feedback log
+│   └── screenshots/              # Real desktop screenshots (01–16) used in this README
 ├── public/
 │   └── theme-init.js             # Pre-paint theme script (keeps CSP script-src clean)
 ├── scripts/
-│   └── security-check.mjs        # Static scan blocking DOM injection sinks, eval, key literals
+│   ├── security-check.mjs        # Static scan blocking DOM injection sinks, eval, key literals
+│   └── verify-prod.mjs           # Post-build CSP, LICENSE, SPA rewrite & bundle budget check
 ├── server/
 │   ├── app.ts                    # Express app, security headers, Origin check, all /api/* routes
 │   ├── gemini.ts                 # @google/genai wrapper, random delimiters, model fallback chain
@@ -320,10 +325,22 @@ briefready/
 │   ├── App.tsx                   # Root state, per-review persistence & History API routing
 │   ├── index.css                 # Tailwind v4 imports, semantic light/dark tokens & transitions
 │   └── main.tsx                  # React entry point
+├── tests/
+│   ├── auth.test.ts              # Local auth hashing & lockout unit tests (8 tests)
+│   ├── evidence-verification.test.ts # Quote verification & label unit tests (10 tests)
+│   ├── ocr.test.ts               # OCR magic-byte, 3 MB/413 & schema tests (9 tests)
+│   ├── meeting.test.ts           # Audio validation, online meeting, 3 MB/413 & health tests (8 tests)
+│   ├── requirement-reasoning.test.ts # Conflict, vague-word & question rules tests (32 tests)
+│   ├── navigation-state.test.ts  # Routing, draft isolation & task registry tests (6 tests)
+│   ├── smoke.test.ts             # API smoke, feedback & regression tests (11 tests)
+│   └── e2e/
+│       └── app.spec.ts           # Playwright browser E2E tests (3 desktop + 3 mobile)
 ├── .env.example                  # Documented environment variable placeholders (no secrets)
+├── bun.lock                      # Committed Bun lockfile (lockfileVersion 2)
 ├── eslint.config.mjs             # ESLint security rules for JS/MJS files
 ├── index.html                    # HTML shell, metadata & Google Fonts links
-├── package.json                  # Dependencies and npm scripts
+├── package.json                  # Project metadata (briefready), dependencies & scripts
+├── playwright.config.ts          # Playwright E2E configuration (desktop + mobile)
 ├── SECURITY.md                   # Security controls and operator notes
 ├── server.ts                     # Local dev / standalone Node server mounting Vite middleware
 ├── tsconfig.json                 # TypeScript configuration
@@ -337,16 +354,16 @@ briefready/
 
 ### Prerequisites
 
-- **Node.js** 20 or newer for development, builds, and Vercel deployment (`engines.node: ">=20"` in `package.json`). Running `npm run start` (`node server.ts` directly) requires Node.js `22.18+` / `23.6+` native TypeScript type-stripping (verified on Node.js `v22.24.0` in this workspace).
-- **Package manager:** `bun.lock` is the committed lockfile (`bun install` reproduces exact locked versions). `npm install` also works from `package.json` for environments without Bun.
-- A **Google Gemini API key** (optional for running the rules-only fallback; required for AI-assisted reviews)
+- **Node.js** 20 or newer for development, builds, and Vercel deployment (`engines.node: ">=20"` in `package.json`). Running `bun run start` / `npm run start` (`node server.ts` directly) requires Node.js `22.18+` / `23.6+` native TypeScript type-stripping (verified on Node.js `v22.24.0`; CI uses Node `22`).
+- **Package manager:** **Bun** (`bun.lock` is the sole committed lockfile; there is no `package-lock.json`). CI uses `bun install --frozen-lockfile` on Bun `1.4.5`.
+- A **Google Gemini API key** (optional for running the rules-only fallback and all unit/integration tests; required for live AI reviews, OCR, and audio transcription).
 
 ### 1. Clone and install
 
 ```bash
 git clone https://github.com/drono243/briefready.git
 cd briefready
-bun install   # Recommended: matches committed bun.lock (npm install also works)
+bun install --frozen-lockfile
 ```
 
 ### 2. Configure environment variables
@@ -362,23 +379,28 @@ Never commit `.env` or expose `GEMINI_API_KEY` with a `VITE_` prefix.
 ### 3. Run locally
 
 ```bash
-npm run dev
+bun run dev
 ```
 
 Starts `tsx server.ts` on `http://localhost:3000` (with Vite middleware mounted in development).
 
-### 4. Build and run checks
+### 4. Build, test, and run checks
 
 ```bash
-npm run lint           # TypeScript type-check (tsc --noEmit)
-npm run lint:security  # ESLint + scripts/security-check.mjs static security scan
-npm run build          # Production Vite build into dist/
-npm run preview        # Preview the built dist/ bundle via Vite
-npm run start          # Run production Express server (node server.ts)
-npm run clean          # Remove dist/ and server.js
+bun run lint                         # TypeScript type-check (tsc --noEmit)
+bun run lint:security                # ESLint + scripts/security-check.mjs static security scan
+bun run test                         # All 7 Node/tsx unit & integration suites
+bun run test:smoke                   # Smoke & regression suite only
+NODE_ENV=production bun run build    # Production Vite build into dist/
+bun run verify:prod                  # CSP, LICENSE, SPA rewrite & bundle budget check
+bunx playwright install chromium     # One-time Chromium download for E2E tests
+bun run test:e2e                     # Playwright E2E suite (desktop + mobile)
+bun run preview                      # Preview the built dist/ bundle via Vite
+bun run start                        # Run production Express server (node server.ts)
+bun run clean                        # Remove dist/ and server.js
 ```
 
-> **Note:** `npm run start` runs `node server.ts` directly (requires Node.js `22.18+` / `23.6+`). On Vercel, `api/index.ts` serves `/api/*` while `vercel.json` serves static assets from `dist/` and rewrites non-API routes to `/index.html`.
+> **Note:** `bun run start` runs `node server.ts` directly (requires Node.js `22.18+` / `23.6+`). On Vercel, `api/index.ts` serves `/api/*` while `vercel.json` serves static assets from `dist/` and rewrites non-API routes to `/index.html`.
 
 ---
 
@@ -397,14 +419,19 @@ These variables are read strictly on the server (`server/app.ts`, `server/gemini
 | `DAILY_REVIEW_CAP` | No | `1500` | Global daily cap across a single server instance (resets at UTC midnight). |
 | `APP_URL` | No | Empty | Hosted application URL added to the allowed origins list when set. |
 | `DIAG_TOKEN` | No | Empty | Optional temporary secret for `GET /api/diag`. Leave empty in normal use (`404` when unset). |
+| `FEEDBACK_WEBHOOK_URL` | No | Empty | Optional HTTPS webhook URL receiving `/contact` quick feedback submissions (`POST /api/feedback`). |
+| `SENTRY_DSN` | No | Empty | Optional server-side Sentry DSN for PII-scrubbed 500 error reports. |
 
-### Public client-side variable (`VITE_*`)
+### Public client-side variables (`VITE_*`)
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
 | `VITE_SUPPORT_EMAIL` | No | Empty | Optional public support inbox embedded at Vite build time (`src/lib/siteConfig.ts`) for `/contact`, `/privacy`, and `/terms`. When unset or invalid, direct email links are omitted and `/contact` displays a notice that support email is not configured. |
+| `VITE_SENTRY_DSN` | No | Empty | Optional browser-side Sentry DSN for ErrorBoundary and runtime errors (allow matching origin in CSP `connect-src` when set). |
+| `VITE_ANALYTICS_ENDPOINT` | No | Empty | Optional privacy-safe HTTPS endpoint receiving anonymous event names. |
+| `VITE_PLAUSIBLE_DOMAIN` | No | Empty | Optional Plausible domain for cookieless anonymous analytics. |
 
-On Vercel, configure `GEMINI_API_KEY` (and optionally `VITE_SUPPORT_EMAIL` set to a real, monitored inbox) in **Project Settings -> Environment Variables**, then trigger a fresh deployment so Vite embeds `VITE_SUPPORT_EMAIL` into the client build.
+On Vercel, configure `GEMINI_API_KEY` (and optionally `VITE_SUPPORT_EMAIL` set to a real, monitored inbox) in **Project Settings -> Environment Variables**, then trigger a fresh deployment so Vite embeds `VITE_*` values into the client build.
 
 ---
 
@@ -421,7 +448,7 @@ Returns the active configured model names (no secrets).
 
 ### `GET /api/health`
 
-Checks Gemini connectivity using the candidate model chain. Rate-limited to `10` requests/min per IP.
+Checks Gemini connectivity using the candidate model chain. Rate-limited to `10` requests/min per IP. Returns `503` when `GEMINI_API_KEY` is missing or Gemini is unavailable.
 
 - **Response (`200` / `503`):**
   - Production: `{ "ok": true }` or `{ "ok": false }`
@@ -503,6 +530,18 @@ Transcribes consented meeting audio into speaker-diarized, timestamped segments 
 - **Response (`200`):** `{ segments: [{ start, end, speaker, text, uncertain, note? }], modelUsed }`.
 - **Errors:** `400` (`CONSENT_REQUIRED`, `INVALID_BODY`, `EMPTY`, `CORRUPT`, `SILENT_OR_UNREADABLE`), `403`, `413` (`TOO_LARGE`), `415` (`UNSUPPORTED_TYPE`), `429`, `500`.
 
+### `POST /api/feedback`
+
+Submits structured beta feedback from the `/contact` page (logs structured JSON and optionally forwards to `FEEDBACK_WEBHOOK_URL` if set). Rate-limited to `5` requests/hour per IP.
+
+- **Content-Type:** `application/json` · **Body cap:** `64 KB`
+- **Request body (strict Zod schema):**
+  ```json
+  { "category": "bug" | "feature" | "reasoning" | "other", "message": "10–1000 chars", "role": "optional", "rating": 1..5, "route": "optional" }
+  ```
+- **Response (`200`):** `{ "ok": true, "id": "<requestId>", "delivery": "webhook" | "log" }`.
+- **Errors:** `400` (`INVALID_BODY`, `TOO_SHORT`), `403`, `413`, `415`, `429` (`RATE_LIMITED`).
+
 ---
 
 ## Security and Privacy
@@ -513,26 +552,36 @@ Full operator details are documented in [SECURITY.md](SECURITY.md). Summary of c
 - **Optional local-only accounts, no server database:** There is no server-side login system or database persisting accounts, client requests, file names, or generated briefs. Optional accounts stay strictly in browser IndexedDB (`briefready_auth_db`) with WebCrypto PBKDF2-SHA256 hashing and zero auth network calls.
 - **Browser-local files, projects & backups:** Uploaded documents are parsed locally in the browser (`pdfjs-dist` runs in a dedicated worker with `isEvalSupported: false`, `enableXfa: false`, `disableFontFace: true`; DOCX archives are inspected for `word/document.xml` and a `50 MB` uncompressed cap). Projects and review histories are stored locally in browser **IndexedDB** (`briefready_projects_db`) with no automatic cloud sync, can be exported/imported as Zod-validated JSON backups (IDs are remapped on import), and unsubmitted intake drafts use `localStorage` (`<= 400 KB`, `7` days, Zod-validated on load).
 - **Prompt-injection mitigations:** Each model call wraps untrusted client text inside a random per-call delimiter (`UNTRUSTED_<24-hex>`), runs with `store: false`, no tools, and no URL access, and validates all model JSON output with strict Zod schemas.
-- **Origin, size, and rate limits:** Foreign `Origin` headers receive `403` (no wildcard CORS). JSON bodies are capped (`64 KB` on `/api/review` and `/api/scope-check`, `128 KB` on `/api/followup`). In-memory sliding windows enforce **12 req/min**, **60 req/hr**, **2 concurrent per IP**, and `DAILY_REVIEW_CAP` (default `1,500`/UTC day) per server instance.
+- **Origin, size, and rate limits:** Foreign `Origin` headers receive `403` (no wildcard CORS). JSON bodies are capped (`64 KB` default including `/api/review`, `/api/scope-check`, and `/api/feedback`; `128 KB` on `/api/followup`; `4.2 MB` on `/api/ocr` and `/api/transcribe` for base64 framing of max `3 MB` files). In-memory sliding windows enforce **12 req/min**, **60 req/hr**, **2 concurrent per IP**, and `DAILY_REVIEW_CAP` (default `1,500`/UTC day) per server instance (`10 req/min` on `/api/health`, `5 req/hr` on `/api/feedback`).
 - **Privacy-safe logging & safe rendering:** Logs record only `requestId`, `route`, `status`, `durationMs`, `inputLength`, truncated SHA-256 `ipHash`, and `errorClass`. User and model text render exclusively via React text nodes (enforced by `scripts/security-check.mjs`).
-- **Dependency audit:** `bun audit` checked `357` packages in this workspace with `0` known vulnerabilities reported.
+- **Dependency audit:** `bun audit` checked `360` packages in this workspace with `0` known vulnerabilities reported.
 - **Known limitations:** In-memory rate limits reset on restart and are not shared across serverless instances. LLM outputs are probabilistic and should always be reviewed before sending to a client. These controls reduce risk but do not constitute a formal security certification or absolute guarantee.
 
 ---
 
 ## Testing & Feedback Evidence
 
-Automated unit and end-to-end test frameworks (such as Vitest or Playwright) are **not** currently configured in this repository. Verification currently consists of:
+BriefReady uses **7 Node/`tsx` unit & integration test suites** (no `GEMINI_API_KEY` required) and **Playwright E2E tests** (`@playwright/test` `1.66.1`, configured in `playwright.config.ts` and `tests/e2e/app.spec.ts`), wired into **GitHub Actions** (`.github/workflows/ci.yml`) on **Bun `1.4.5`** + **Node.js `22`**.
 
-| Command | What it verifies | Latest result |
+### Automated Checks (Verified Locally Without `GEMINI_API_KEY`)
+
+| Command | What it verifies | Local result |
 | --- | --- | --- |
-| `npm run lint` | TypeScript compilation check (`tsc --noEmit`) | Passed (0 errors) |
-| `npm run lint:security` | ESLint checks on `public/theme-init.js`, `scripts/security-check.mjs`, and `eslint.config.mjs`, plus static scanning across `src/`, `server/`, `api/`, `server.ts`, and `public/` for forbidden DOM sinks, `eval`, and key literals | Passed |
-| `npm test` | Runs `auth` (`8/8`), `evidence-verification` (`10/10`), `ocr` (`9/9`, including `3 MB` & `413` checks), `meeting` (`7/7`, including `3 MB`, `32 kbps`, auto-stop, `413`, and online-meeting checks; no API key required), `requirement-reasoning` (`32/32`), `navigation-state` (`6/6`), and `smoke` (`11/11`) | Passed (**83/83**, 0 failed) |
-| `npm run build && npm run verify:prod` | Production Vite build into `dist/`, inline-script CSP check, LICENSE & SPA rewrite check, and gzipped bundle budget verification | Passed (`Entry chunk: 45.96 KB gz`, budget `60 KB`) |
-| `bun audit` | Dependency vulnerability scan against `bun.lock` (`357` packages) | Passed (`0` vulnerabilities) |
+| `bun install --frozen-lockfile` | Reproducible install matching committed `bun.lock` | Passed |
+| `bun run lint` | TypeScript compilation check (`tsc --noEmit`) | Passed (0 errors) |
+| `bun run lint:security` | ESLint on `public/theme-init.js`, `scripts/security-check.mjs`, `eslint.config.mjs`, plus static scan across `src/`, `server/`, `api/`, `server.ts`, and `public/` | Passed |
+| `bun run test` | Runs 7 unit/integration suites: `auth` (`8/8`), `evidence-verification` (`10/10`), `ocr` (`9/9`), `meeting` (`8/8`, including missing-key `503` health check), `requirement-reasoning` (`32/32`), `navigation-state` (`6/6`), and `smoke` (`11/11`) | Passed (**84/84**, 0 failed) |
+| `NODE_ENV=production bun run build && bun run verify:prod` | Production Vite build (`2749` modules, `1.99s`), CSP/inline-script check, LICENSE & SPA rewrite check, and gzipped bundle budgets | Passed (`Entry chunk: 43.50 KB gz` / budget `60 KB`; `Auth chunk group: 9.50 KB gz` / budget `15 KB`) |
+| `bun audit` | Dependency vulnerability scan against `bun.lock` (`360` packages) | Passed (`0` vulnerabilities) |
 
-> **Manual verification note:** Live two-device Google Meet calls (for **Record online meeting** tab-audio + mic capture) and interactive browser Back/Forward/microphone flows require real desktop Chrome or Edge hardware and cannot be driven from a headless container.
+### Playwright E2E Suite & GitHub Actions CI Status
+
+| Suite / Job | Scope | Current status |
+| --- | --- | --- |
+| `bun run test:e2e` (`tests/e2e/app.spec.ts`) | `6` browser tests (`3` desktop `1280x860` + `3` mobile `390x844`): home load with zero console errors & navbar check, demo login/profile menu/sign-out with zero auth network calls, and `/contact` feedback submission | Listed (`bunx playwright test --list`: `6 tests in 1 file`). **Not executed in this container**; configured to run against `node server.ts` in CI. |
+| GitHub Actions `checks` & `e2e` (`.github/workflows/ci.yml`) | Runs `bun install --frozen-lockfile`, `lint`, `lint:security`, `test`, production build, `verify:prod`, then installs Chromium and runs `bunx playwright test` | Push latest changes to `main` (or open a PR) to verify a real GitHub Actions run passes. |
+
+> **Manual verification note:** Live two-device Google Meet calls (for **Record online meeting** tab-audio + mic capture) and live Gemini-backed accuracy runs require real desktop Chrome/Edge hardware and a live `GEMINI_API_KEY`.
 
 ### Structured User Feedback Log
 
@@ -544,17 +593,17 @@ Real beta submissions can be sent via the `/contact` quick feedback form (`POST 
 
 ---
 
-## Round 1 vs Round 2
+## Round 1 vs Current Implementation
 
-| Area | Round 1 Plan | Round 2 Implemented |
+| Area | Round 1 Plan | Current Implementation |
 | --- | --- | --- |
 | **Stack & Hosting** | Planned Next.js + TypeScript | React 19 + Vite + Express serverless API (`api/index.ts`) on Vercel |
-| **Input & Files** | Pasted text only | Pasted text plus browser-local PDF (<= 30 pages), DOCX, TXT, and MD extraction (<= 5 MB) |
-| **Models & Fallback** | Single model named (`gemini-3.5-flash-lite`) | `gemini-3.5-flash-lite` default -> `gemini-3.1-flash-lite` -> `gemini-helium` (with optional `GEMINI_MODEL` override, model-compatibility `thinking_level` guard, and rules-only fallback) |
-| **Evidence Gate** | Drop unquoted items | Downgrade unverified, > 15-word, or vague quotes to **Unclear** with a clear reason |
-| **Workflow Beyond Single Review** | One-shot request review | Follow-up reply comparisons (with approval), three-layer conflict warnings, versioned scope lock & change checks, and multi-project IndexedDB history with JSON export/import |
-| **Performance** | Initial single bundle (`644.2 KB`) | Split & deferred loading: initial split milestone `320.06 KB` (`99.84 KB` entry); current build after multi-project management is **`334.16 kB` preloaded JS** (`104.15 kB` gzip, `103.40 kB` entry) + `73.89 kB` CSS (`14.37 kB` gzip). Smaller bundles do not guarantee a proportional real-world speed-up; Lighthouse scores were not measured in this container. |
-| **Testing** | Planned Vitest & Playwright | No Vitest/Playwright suite yet; verified with `tsc --noEmit`, `lint:security`, `vite build`, and targeted Node checks |
+| **Input & Files** | Pasted text only | Pasted text, browser-local text docs (PDF <= 30 pages, DOCX, TXT, MD <= 5 MB), scanned PDF/JPG/PNG OCR (<= 3 MB via `POST /api/ocr`), and consented meeting audio (in-person mic, Chrome/Edge online tab audio + mic at 32 kbps, or audio upload <= 3 MB / 10 min via `POST /api/transcribe`) |
+| **Models & Fallback** | Single model named (`gemini-3.5-flash-lite`) | `gemini-3.5-flash-lite` default -> `gemini-3.1-flash-lite` -> `gemini-helium` (with optional `GEMINI_MODEL` override, `thinking_level` guard, and rules-only fallback) |
+| **Evidence Gate** | Drop unquoted items | Code-verified labels (`Direct quote`, `Paraphrase`, `Assumption`, `Uncertain`, `Unsupported`, `Unverified`), exact quote/offset matching, and downgrading vague/unverified items to **Unclear** |
+| **Workflow Beyond Single Review** | One-shot request review | Follow-up reply comparisons (with approval), three-layer conflict warnings, versioned scope lock & change checks, per-review URLs & IndexedDB draft autosave, and multi-project IndexedDB history with JSON export/import |
+| **Performance (Measured Build)** | Single bundle (no split) | Code-split Vite build (`dist/index.html` references `10` preloaded JS chunks: `378.18 KiB` raw / `115.25 KiB` gzip; `1` CSS file: `83.28 KiB` raw / `15.74 KiB` gzip). `verify:prod` reports `Entry chunk: 43.50 KB gz` (budget `60 KB`) and `Auth chunk group: 9.50 KB gz` (budget `15 KB`). Lighthouse scores have not been measured in this container. |
+| **Testing & CI** | Planned Vitest & Playwright | 7 automated Node/`tsx` suites (`84/84` passing locally without `GEMINI_API_KEY`) + Playwright E2E (`@playwright/test@1.66.1`, `6` browser tests in `tests/e2e/app.spec.ts`, not run in this container) + GitHub Actions CI (`.github/workflows/ci.yml` on Bun `1.4.5` & Node `22`) |
 
 ## Roadmap
 
@@ -600,9 +649,11 @@ Real beta submissions can be sent via the `/contact` quick feedback form (`POST 
 3. Make your changes and keep edits focused.
 4. Run validation checks before opening a PR:
    ```bash
-   npm run lint
-   npm run lint:security
-   npm run build
+   bun run lint
+   bun run lint:security
+   bun run test
+   NODE_ENV=production bun run build
+   bun run verify:prod
    ```
 5. Open a pull request describing what changed and how you verified it.
 

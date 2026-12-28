@@ -346,12 +346,12 @@ const WorkspaceView = memo(function WorkspaceView({
           Mobile order: Verdict -> Paper -> Decisions -> Notes
           Desktop order: Row 1 Verdict, Row 2 [Paper + Decisions 7 cols | Notes 5 cols]
         */}
-        <div className="flex flex-col gap-6 lg:gap-8">
-          {projectContextBar && <div>{projectContextBar}</div>}
+        <div className="flex flex-col gap-6 lg:gap-8 min-w-0">
+          {projectContextBar && <div className="min-w-0 max-w-full">{projectContextBar}</div>}
 
           {ocrSource && (
-            <div className="rounded-[16px] border border-line bg-surface-raised px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0">
+            <div className="rounded-[16px] border border-line bg-surface-raised px-4 py-3 flex flex-wrap items-center justify-between gap-3 min-w-0 max-w-full">
+              <div className="min-w-0 flex-1">
                 <p className="text-[13px] leading-[18px] font-medium text-ink truncate">
                   Scanned from {ocrSource.file.name}
                 </p>
@@ -360,12 +360,12 @@ const WorkspaceView = memo(function WorkspaceView({
                   {ocrSource.file.isSample ? ' · Fictional sample' : ''}
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
                 {onOpenOcrSource && (
                   <button
                     type="button"
                     onClick={() => onOpenOcrSource()}
-                    className="min-h-[34px] px-3.5 rounded-full border border-line bg-surface text-ink-2 text-[12px] font-medium cursor-pointer hover:text-ink hover:border-line-strong"
+                    className="min-h-[34px] px-3.5 rounded-full border border-line bg-surface text-ink-2 text-[12px] font-medium cursor-pointer hover:text-ink hover:border-line-strong max-w-full"
                   >
                     View source scan
                   </button>
@@ -374,7 +374,7 @@ const WorkspaceView = memo(function WorkspaceView({
                   <button
                     type="button"
                     onClick={onEditOcrText}
-                    className="min-h-[34px] px-3.5 rounded-full border border-line-strong bg-surface text-ink text-[12px] font-medium cursor-pointer hover:bg-surface-sunk"
+                    className="min-h-[34px] px-3.5 rounded-full border border-line-strong bg-surface text-ink text-[12px] font-medium cursor-pointer hover:bg-surface-sunk max-w-full"
                   >
                     Edit text and re-analyse
                   </button>
@@ -384,8 +384,8 @@ const WorkspaceView = memo(function WorkspaceView({
           )}
 
           {meetingSource && (
-            <div className="rounded-[16px] border border-line bg-surface-raised px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0">
+            <div className="rounded-[16px] border border-line bg-surface-raised px-4 py-3 flex flex-wrap items-center justify-between gap-3 min-w-0 max-w-full">
+              <div className="min-w-0 flex-1">
                 <p className="text-[13px] leading-[18px] font-medium text-ink truncate">
                   Transcribed from {meetingSource.file.name}
                 </p>
@@ -395,12 +395,12 @@ const WorkspaceView = memo(function WorkspaceView({
                   {meetingSource.file.isSample ? ' · Fictional sample meeting' : ''}
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
                 {onOpenMeetingSource && (
                   <button
                     type="button"
                     onClick={() => onOpenMeetingSource()}
-                    className="min-h-[34px] px-3.5 rounded-full border border-line bg-surface text-ink-2 text-[12px] font-medium cursor-pointer hover:text-ink hover:border-line-strong"
+                    className="min-h-[34px] px-3.5 rounded-full border border-line bg-surface text-ink-2 text-[12px] font-medium cursor-pointer hover:text-ink hover:border-line-strong max-w-full"
                   >
                     Play &amp; view transcript
                   </button>
@@ -409,7 +409,7 @@ const WorkspaceView = memo(function WorkspaceView({
                   <button
                     type="button"
                     onClick={onEditMeetingText}
-                    className="min-h-[34px] px-3.5 rounded-full border border-line-strong bg-surface text-ink text-[12px] font-medium cursor-pointer hover:bg-surface-sunk"
+                    className="min-h-[34px] px-3.5 rounded-full border border-line-strong bg-surface text-ink text-[12px] font-medium cursor-pointer hover:bg-surface-sunk max-w-full"
                   >
                     Edit transcript
                   </button>
@@ -418,7 +418,7 @@ const WorkspaceView = memo(function WorkspaceView({
                   <button
                     type="button"
                     onClick={onDeleteMeeting}
-                    className="min-h-[34px] px-3 rounded-full border border-line bg-surface text-ink-2 text-[12px] font-medium cursor-pointer hover:text-conflict hover:border-conflict-border"
+                    className="min-h-[34px] px-3 rounded-full border border-line bg-surface text-ink-2 text-[12px] font-medium cursor-pointer hover:text-conflict hover:border-conflict-border max-w-full"
                   >
                     Delete recording
                   </button>

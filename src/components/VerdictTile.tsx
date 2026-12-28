@@ -123,12 +123,12 @@ export const VerdictTile = memo(function VerdictTile({
           </dl>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 min-w-0 max-w-full">
           {questionCount > 0 && onOpenAsk && (
             <button
               type="button"
               onClick={onOpenAsk}
-              className="min-h-[44px] px-5 rounded-full border border-line-strong bg-transparent text-ink text-[14px] font-medium whitespace-nowrap cursor-pointer transition-colors duration-200 hover:bg-surface-raised"
+              className="min-h-[44px] px-5 rounded-full border border-line-strong bg-transparent text-ink text-[14px] font-medium cursor-pointer transition-colors duration-200 hover:bg-surface-raised max-w-full"
             >
               {questionLabel}
             </button>
@@ -137,7 +137,7 @@ export const VerdictTile = memo(function VerdictTile({
             type="button"
             onClick={onPrimaryAction}
             aria-pressed={isFilterActive}
-            className="min-h-[44px] px-6 rounded-full bg-primary-fill text-primary-text text-[14px] font-medium whitespace-nowrap cursor-pointer transition-opacity duration-200 hover:opacity-90"
+            className="min-h-[44px] px-6 rounded-full bg-primary-fill text-primary-text text-[14px] font-medium cursor-pointer transition-opacity duration-200 hover:opacity-90 max-w-full"
           >
             {isFilterActive ? 'Showing filtered notes' : verdict.ctaLabel}
           </button>
@@ -165,7 +165,7 @@ export const VerdictTile = memo(function VerdictTile({
             type="button"
             onClick={onRunAgain}
             disabled={isRerunning}
-            className="min-h-[44px] px-5 rounded-full border border-line-strong bg-surface-raised text-ink text-[14px] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-200 hover:bg-surface disabled:opacity-50"
+            className="min-h-[44px] px-5 rounded-full border border-line-strong bg-surface-raised text-ink text-[14px] font-medium whitespace-nowrap self-start sm:self-center cursor-pointer transition-colors duration-200 hover:bg-surface disabled:opacity-50 max-w-full"
           >
             {isRerunning ? 'Retrying AI review...' : 'Retry AI review'}
           </button>

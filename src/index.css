@@ -203,6 +203,7 @@ html[data-theme="dark"] {
     color: var(--text);
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+    overflow-x: clip;
   }
 
   body {

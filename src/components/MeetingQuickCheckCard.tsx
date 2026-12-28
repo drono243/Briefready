@@ -165,7 +165,7 @@ export function MeetingQuickCheckCard({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
           {editedCount > 0 && (
             <button
               type="button"
@@ -218,9 +218,9 @@ export function MeetingQuickCheckCard({
             {speakerPairs.map((pair) => (
               <div
                 key={pair.originalSpeaker}
-                className="flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1"
+                className="flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 max-w-full"
               >
-                <span className="text-[11px] text-ink-3 tabular-nums">
+                <span className="text-[11px] text-ink-3 tabular-nums shrink-0">
                   {pair.count} {pair.count === 1 ? 'line' : 'lines'}
                 </span>
                 <input
@@ -229,7 +229,7 @@ export function MeetingQuickCheckCard({
                   disabled={isSubmitting}
                   aria-label={`Rename ${pair.originalSpeaker}`}
                   onChange={(e) => onRenameSpeaker(pair.originalSpeaker, e.target.value)}
-                  className="w-[130px] bg-transparent text-[13px] font-medium text-ink focus:outline-none disabled:opacity-60"
+                  className="min-w-0 w-[130px] max-w-[45vw] bg-transparent text-[13px] font-medium text-ink focus:outline-none disabled:opacity-60"
                 />
               </div>
             ))}
@@ -266,7 +266,7 @@ export function MeetingQuickCheckCard({
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <button
                       type="button"
                       onClick={() => handlePlaySegment(seg)}

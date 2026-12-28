@@ -578,10 +578,10 @@ export function MeetingRecorderModal({
         onClick={handleRequestClose}
         className="absolute inset-0 bg-ink/40 backdrop-blur-[2px]"
       />
-      <div className="relative z-10 w-full max-w-[560px] rounded-[24px] border border-line-strong bg-surface shadow-xl overflow-hidden">
+      <div className="relative z-10 w-full max-w-[560px] max-h-[90dvh] rounded-[24px] border border-line-strong bg-surface shadow-xl flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-line flex items-center justify-between gap-3">
-          <div>
+        <div className="px-4 sm:px-5 py-4 border-b border-line flex items-center justify-between gap-3 shrink-0">
+          <div className="min-w-0">
             <h2 className="text-[16px] font-semibold text-ink">Record meeting</h2>
             <p className="text-[12px] text-ink-3">
               Max 10 minutes or 3 MB · MP3, WAV, M4A, WEBM, MP4
@@ -592,13 +592,13 @@ export function MeetingRecorderModal({
             type="button"
             onClick={handleRequestClose}
             aria-label="Close meeting recorder"
-            className="w-9 h-9 rounded-full border border-line bg-surface-raised text-ink inline-flex items-center justify-center cursor-pointer hover:border-line-strong"
+            className="w-9 h-9 rounded-full border border-line bg-surface-raised text-ink inline-flex items-center justify-center shrink-0 cursor-pointer hover:border-line-strong"
           >
             <X size={16} aria-hidden="true" />
           </button>
         </div>
 
-        <div className="p-5 space-y-5">
+        <div className="p-4 sm:p-5 space-y-5 overflow-y-auto min-w-0">
           {/* Mandatory consent confirmation */}
           <label className="flex items-start gap-3 rounded-[14px] border border-line-strong bg-surface-raised px-3.5 py-3 cursor-pointer">
             <input
@@ -620,7 +620,7 @@ export function MeetingRecorderModal({
           </label>
 
           {/* Mode switch */}
-          <div role="tablist" aria-label="Audio input method" className="grid grid-cols-3 gap-1 p-1 rounded-full border border-line bg-surface-sunk">
+          <div role="tablist" aria-label="Audio input method" className="grid grid-cols-3 gap-1 p-1 rounded-full border border-line bg-surface-sunk w-full min-w-0">
             <button
               type="button"
               role="tab"
@@ -631,12 +631,13 @@ export function MeetingRecorderModal({
                 setErrorMsg(null);
                 setErrorCanRetry(false);
               }}
-              className={`min-h-[36px] px-2 rounded-full text-[12px] sm:text-[13px] font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+              className={`min-h-[36px] min-w-0 px-1.5 sm:px-2 rounded-full text-[12px] sm:text-[13px] font-medium inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
                 tab === 'record' ? 'bg-primary-fill text-primary-text' : 'text-ink-2 hover:text-ink'
               }`}
             >
-              <Mic size={14} aria-hidden="true" />
-              <span>Record live</span>
+              <Mic size={14} aria-hidden="true" className="shrink-0" />
+              <span className="truncate sm:hidden">Live</span>
+              <span className="hidden sm:inline">Record live</span>
             </button>
             <button
               type="button"
@@ -648,12 +649,13 @@ export function MeetingRecorderModal({
                 setErrorMsg(null);
                 setErrorCanRetry(false);
               }}
-              className={`min-h-[36px] px-2 rounded-full text-[12px] sm:text-[13px] font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+              className={`min-h-[36px] min-w-0 px-1.5 sm:px-2 rounded-full text-[12px] sm:text-[13px] font-medium inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
                 tab === 'online' ? 'bg-primary-fill text-primary-text' : 'text-ink-2 hover:text-ink'
               }`}
             >
-              <Monitor size={14} aria-hidden="true" />
-              <span>Online meeting</span>
+              <Monitor size={14} aria-hidden="true" className="shrink-0" />
+              <span className="truncate sm:hidden">Online</span>
+              <span className="hidden sm:inline">Online meeting</span>
             </button>
             <button
               type="button"
@@ -665,12 +667,13 @@ export function MeetingRecorderModal({
                 setErrorMsg(null);
                 setErrorCanRetry(false);
               }}
-              className={`min-h-[36px] px-2 rounded-full text-[12px] sm:text-[13px] font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+              className={`min-h-[36px] min-w-0 px-1.5 sm:px-2 rounded-full text-[12px] sm:text-[13px] font-medium inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
                 tab === 'upload' ? 'bg-primary-fill text-primary-text' : 'text-ink-2 hover:text-ink'
               }`}
             >
-              <Upload size={14} aria-hidden="true" />
-              <span>Upload audio</span>
+              <Upload size={14} aria-hidden="true" className="shrink-0" />
+              <span className="truncate sm:hidden">Upload</span>
+              <span className="hidden sm:inline">Upload audio</span>
             </button>
           </div>
 
@@ -978,7 +981,7 @@ export function MeetingRecorderModal({
           )}
 
           {/* Footer helper */}
-          <div className="pt-2 border-t border-line flex items-center justify-between gap-3">
+          <div className="pt-2 border-t border-line flex flex-wrap items-center justify-between gap-2 sm:gap-3">
             <span className="text-[12px] text-ink-3">
               Audio stays stored locally in your browser until deleted.
             </span>

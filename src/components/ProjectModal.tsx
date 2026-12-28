@@ -115,7 +115,7 @@ export function ProjectFormModal({
         }}
         className="absolute inset-0 bg-[var(--backdrop)] backdrop-blur-[2px]"
       />
-      <div className="relative w-full max-w-[500px] card-surface rounded-[24px] p-6 sm:p-7 shadow-[var(--shadow-popover)] animate-menu-enter">
+      <div className="relative w-full max-w-[500px] max-h-[90dvh] overflow-y-auto card-surface rounded-[24px] p-5 sm:p-7 shadow-[var(--shadow-popover)] animate-menu-enter">
         <div className="flex items-start justify-between gap-4 mb-5">
           <div>
             <h2
@@ -300,7 +300,7 @@ export function DeleteProjectModal({
         }}
         className="absolute inset-0 bg-[var(--backdrop)] backdrop-blur-[2px]"
       />
-      <div className="relative w-full max-w-[440px] card-surface rounded-[24px] p-6 sm:p-7 shadow-[var(--shadow-popover)] animate-menu-enter">
+      <div className="relative w-full max-w-[440px] max-h-[90dvh] overflow-y-auto card-surface rounded-[24px] p-5 sm:p-7 shadow-[var(--shadow-popover)] animate-menu-enter">
         <div className="flex items-start gap-3.5">
           <span className="w-10 h-10 rounded-[12px] border border-missing-border bg-missing-bg text-missing inline-flex items-center justify-center shrink-0">
             <Trash2 size={18} strokeWidth={1.75} aria-hidden="true" />

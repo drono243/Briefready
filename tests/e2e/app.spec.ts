@@ -54,4 +54,66 @@ test.describe('BriefReady critical flows', () => {
     await page.getByRole('button', { name: /send feedback/i }).click();
     await expect(page.getByText(/feedback received/i)).toBeVisible();
   });
+
+  test('meeting banner, recorder modal, and workspace stay within card and viewport bounds', async ({ page }) => {
+    await page.goto('/');
+
+    // Recorder modal tabs must not overflow on narrow viewports
+    await page.getByRole('button', { name: /record meeting/i }).click();
+    const tablist = page.getByRole('tablist', { name: /audio input method/i });
+    await expect(tablist).toBeVisible();
+    const modalFits = await tablist.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return Array.from(el.querySelectorAll('button')).every(
+        (btn) => btn.getBoundingClientRect().right <= box.right + 1
+      );
+    });
+    expect(modalFits).toBe(true);
+    await page.getByRole('button', { name: /close meeting recorder/i }).click();
+
+    // Sample meeting -> Quick check -> Get results -> meeting source banner
+    await page.getByRole('button', { name: /try sample meeting/i }).click();
+    const quickCheck = page.getByRole('region', { name: /quick check meeting transcript/i });
+    await expect(quickCheck).toBeVisible();
+    const quickCheckFits = await quickCheck.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return Array.from(el.querySelectorAll('button')).every(
+        (btn) => btn.getBoundingClientRect().right <= box.right + 1
+      );
+    });
+    expect(quickCheckFits).toBe(true);
+
+    await quickCheck.getByRole('button', { name: /get results/i }).click();
+    const banner = page
+      .getByText(/transcribed from/i)
+      .locator('xpath=ancestor::div[contains(@class,"rounded-[16px]")]')
+      .first();
+    await expect(banner).toBeVisible({ timeout: 20_000 });
+
+    const bannerCheck = await banner.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const buttons = Array.from(el.querySelectorAll('button')).map((b) => ({
+        text: b.textContent?.trim() ?? '',
+        right: b.getBoundingClientRect().right,
+        cardRight: box.right,
+      }));
+      return {
+        pageScrollWidth: document.documentElement.scrollWidth,
+        viewportWidth: window.innerWidth,
+        overflowingButtons: buttons.filter((b) => b.right > b.cardRight + 1),
+      };
+    });
+    expect(bannerCheck.overflowingButtons).toEqual([]);
+    expect(bannerCheck.pageScrollWidth).toBeLessThanOrEqual(bannerCheck.viewportWidth + 1);
+
+    const railTablist = page.getByRole('tablist', { name: /workspace views/i });
+    await expect(railTablist).toBeVisible();
+    const railFits = await railTablist.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return Array.from(el.querySelectorAll('button')).every(
+        (btn) => btn.getBoundingClientRect().right <= box.right + 1
+      );
+    });
+    expect(railFits).toBe(true);
+  });
 });

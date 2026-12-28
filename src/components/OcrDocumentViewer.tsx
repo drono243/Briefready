@@ -160,7 +160,7 @@ export function OcrDocumentViewer({
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
           {effectiveTotalPages > 1 && (
             <div className="inline-flex items-center gap-1 mr-1">
               <button

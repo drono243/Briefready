@@ -137,30 +137,41 @@ export function MeetingTranscriptModal({
       role="dialog"
       aria-modal="true"
       aria-label={`Meeting recording: ${file.name}`}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6"
     >
       <div
         aria-hidden="true"
         onClick={onClose}
         className="absolute inset-0 bg-ink/40 backdrop-blur-[2px]"
       />
-      <div className="relative z-10 w-full max-w-[760px] max-h-[88vh] rounded-[24px] border border-line-strong bg-surface shadow-xl flex flex-col overflow-hidden">
+      <div className="relative z-10 w-full max-w-[760px] max-h-[88dvh] rounded-[24px] border border-line-strong bg-surface shadow-xl flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-line flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="text-[16px] font-semibold text-ink truncate">{file.name}</h2>
-            <p className="text-[12px] text-ink-3 tabular-nums">
-              {segments.length} {segments.length === 1 ? 'segment' : 'segments'}
-              {file.durationSec > 0 ? ` · ${formatTimestamp(file.durationSec)}` : ''}
-              {file.isSample ? ' · Sample meeting' : ''}
-            </p>
+        <div className="px-4 sm:px-5 py-4 border-b border-line flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shrink-0 min-w-0">
+          <div className="flex items-start justify-between gap-3 min-w-0 flex-1">
+            <div className="min-w-0">
+              <h2 className="text-[16px] font-semibold text-ink truncate">{file.name}</h2>
+              <p className="text-[12px] text-ink-3 tabular-nums">
+                {segments.length} {segments.length === 1 ? 'segment' : 'segments'}
+                {file.durationSec > 0 ? ` · ${formatTimestamp(file.durationSec)}` : ''}
+                {file.isSample ? ' · Sample meeting' : ''}
+              </p>
+            </div>
+            <button
+              ref={closeBtnRef}
+              type="button"
+              onClick={onClose}
+              aria-label="Close meeting transcript"
+              className="sm:hidden w-9 h-9 rounded-full border border-line bg-surface-raised text-ink inline-flex items-center justify-center shrink-0 cursor-pointer hover:border-line-strong"
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
             {onEditAndReanalyse && (
               <button
                 type="button"
                 onClick={onEditAndReanalyse}
-                className="min-h-[34px] px-3.5 rounded-full border border-line-strong bg-surface-raised text-ink text-[12px] font-medium cursor-pointer hover:bg-surface-sunk"
+                className="min-h-[34px] px-3.5 rounded-full border border-line-strong bg-surface-raised text-ink text-[12px] font-medium cursor-pointer hover:bg-surface-sunk max-w-full"
               >
                 Edit transcript and re-analyse
               </button>
@@ -169,17 +180,16 @@ export function MeetingTranscriptModal({
               <button
                 type="button"
                 onClick={onDeleteRecording}
-                className="min-h-[34px] px-3 rounded-full border border-line bg-surface-raised text-ink-2 text-[12px] font-medium cursor-pointer hover:text-conflict hover:border-conflict-border"
+                className="min-h-[34px] px-3 rounded-full border border-line bg-surface-raised text-ink-2 text-[12px] font-medium cursor-pointer hover:text-conflict hover:border-conflict-border max-w-full"
               >
                 Delete recording
               </button>
             )}
             <button
-              ref={closeBtnRef}
               type="button"
               onClick={onClose}
               aria-label="Close meeting transcript"
-              className="w-9 h-9 rounded-full border border-line bg-surface-raised text-ink inline-flex items-center justify-center cursor-pointer hover:border-line-strong"
+              className="hidden sm:inline-flex w-9 h-9 rounded-full border border-line bg-surface-raised text-ink items-center justify-center shrink-0 cursor-pointer hover:border-line-strong"
             >
               <X size={16} aria-hidden="true" />
             </button>
