@@ -12,7 +12,7 @@ test.describe('BriefReady critical flows', () => {
     page.on('pageerror', (err) => errors.push(err.message));
 
     await page.goto('/');
-    await expect(page.getByText('BriefReady').first()).toBeVisible();
+    await expect(page.getByText('BriefReady').filter({ visible: true }).first()).toBeVisible();
     // My Projects must not appear directly in the navbar; it lives inside the profile menu.
     const nav = page.locator('nav[aria-label="Primary"]');
     await expect(nav.getByRole('link', { name: /my projects/i })).toHaveCount(0);
@@ -35,11 +35,11 @@ test.describe('BriefReady critical flows', () => {
     const menuTrigger = page.getByRole('button', { name: /account menu for demo@briefready\.example/i });
     if (await menuTrigger.isVisible()) {
       await menuTrigger.click();
-      await expect(page.getByRole('menuitem', { name: /my projects/i })).toBeVisible();
+      await expect(page.getByRole('menuitem', { name: 'My projects', exact: true })).toBeVisible();
       await page.getByRole('menuitem', { name: /sign out/i }).click();
     } else {
-      await page.getByRole('button', { name: /menu/i }).click();
-      await expect(page.getByRole('link', { name: /my projects/i })).toBeVisible();
+      await page.getByRole('button', { name: 'Menu', exact: true }).click();
+      await expect(page.getByRole('link', { name: 'My projects', exact: true })).toBeVisible();
       await page.getByRole('button', { name: /sign out/i }).click();
     }
 
