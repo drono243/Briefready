@@ -29,10 +29,10 @@ All screenshots below were captured directly from the running BriefReady applica
 ### 1. Request Intake
 
 <p align="center">
-  <img src="docs/screenshots/01-intake.png" alt="BriefReady request intake screen with text area, Upload file button, example annotation preview, My Projects navigation, and three sample requests" width="100%" />
+  <img src="docs/screenshots/01-intake.png" alt="BriefReady request intake screen with merged navbar, Get results primary button, Upload file, Record meeting, 3 MB scan/audio limits, and sample controls" width="100%" />
 </p>
 
-*Paste a client message (20 to 12,000 characters), load a local PDF/DOCX/TXT/MD file, or start with one of the three built-in samples (*Very vague*, *Partly clear*, *Contradictory*).*
+*Paste a client message (20 to 12,000 characters), load a local document or scan (`Upload file`), start a meeting recording (`Record meeting`), or try one of the built-in samples (**Try sample meeting**, **Try sample scan**, *Very vague*, *Partly clear*, *Contradictory*).*
 
 ### 2. Requirement Analysis & Conflict Detection (Live Gemini)
 
@@ -89,6 +89,70 @@ All screenshots below were captured directly from the running BriefReady applica
 </p>
 
 *Organize independent client projects locally in browser **IndexedDB** with no sign-up wall (optional local-only accounts are available at `/signup` and `/login`): search, Active/Archived/All filter, custom sort menu, versioned review histories, and JSON backup import/export.*
+
+### 9. Scanned PDF & Image OCR — Quick Check
+
+<p align="center">
+  <img src="docs/screenshots/09-ocr-quick-check.png" alt="BriefReady OCR Quick check card showing two uncertain lines alongside the side-by-side preview of harborview-bakery-scan-sample.pdf and a single Get results button" width="100%" />
+</p>
+
+*Clicking **Try sample scan** (or uploading a scanned PDF, JPG, or PNG up to **3 MB**) opens the compact **Quick check** card showing only lines that need review next to a zoomable page preview before running the analysis.*
+
+### 10. Evidence Verification Across Extracted Items
+
+<p align="center">
+  <img src="docs/screenshots/13-evidence-verification.png" alt="Analysis workspace for the scanned bakery sample displaying Direct quote, Paraphrase, Assumption, and Uncertain evidence verification filter pills alongside View source scan and Edit text and re-analyse" width="100%" />
+</p>
+
+*Every extracted point from text, documents, scans, or meetings is code-checked against its exact source and labelled (**Direct quote**, **Paraphrase**, **Assumption**, **Uncertain**, **Unsupported**, or **Unverified**), with filter pills right inside the Notes rail.*
+
+### 11. OCR Source Highlighting (`View in source`)
+
+<p align="center">
+  <img src="docs/screenshots/10-ocr-source-modal.png" alt="View in source modal for harborview-bakery-scan-sample.pdf page 2 highlighting line 2 as uncertain and line 3 as the matched quote" width="100%" />
+</p>
+
+*Selecting **View in source** on any extracted item opens the scanned document viewer on the exact page with the matched line highlighted, plus an **Edit text and re-analyse** action.*
+
+### 12. Record Online Meeting (Tab Audio + Mic)
+
+<p align="center">
+  <img src="docs/screenshots/11-meeting-recorder-online.png" alt="Record meeting modal open to the Online meeting tab showing the required participant consent checkbox, 3-step Chrome or Edge tab-audio setup instructions, and the 10-minute / 3 MB limit" width="100%" />
+</p>
+
+*Behind the mandatory participant consent checkbox, **Record meeting** offers **Record live**, **Online meeting** (desktop Chrome or Edge tab audio mixed with echo-cancelled mic via the Web Audio API, **32 kbps**, never recording screen video), and **Upload audio** (max **10 min** / **3 MB**).*
+
+### 13. Meeting Transcript Quick Check
+
+<p align="center">
+  <img src="docs/screenshots/12-meeting-quick-check.png" alt="Meeting Quick check card for greenleaf-studio-kickoff-sample.wav showing audio playback, speaker rename controls, readable timestamped transcript lines with Edit toggles, and a single Get results button" width="100%" />
+</p>
+
+*Sample and transcribed meetings open in the same **Quick check** flow with built-in audio playback, inline speaker renaming, readable timestamped lines (with optional per-line **Edit**), and one **Get results** button.*
+
+### 14. Meeting-to-Review Results & Conflict Detection
+
+<p align="center">
+  <img src="docs/screenshots/14-meeting-results.png" alt="Meeting review results for greenleaf-studio-kickoff-sample.wav showing Play and view transcript controls, conflict C1, and code-verified evidence pills" width="100%" />
+</p>
+
+*Reviewing a meeting transcript highlights changed commitments as conflicts (**C1**), keeps **Direct quote** / **Paraphrase** / **Assumption** / **Uncertain** verification labels, and provides **Play & view transcript**, **Edit transcript**, and **Delete recording** controls.*
+
+### 15. For Organizers Walkthrough (`/organizers`)
+
+<p align="center">
+  <img src="docs/screenshots/15-organizers-overview.png" alt="BriefReady For organizers page with the two-minute walkthrough, Load this sample card, and section navigation" width="100%" />
+</p>
+
+*Dedicated `/organizers` page giving reviewers a two-minute guided walkthrough using the built-in samples, architecture notes, and Round 3 feature summary.*
+
+### 16. Privacy Policy & File/Audio Limits (`/privacy`)
+
+<p align="center">
+  <img src="docs/screenshots/16-privacy-limits.png" alt="BriefReady Privacy Policy section 3 detailing local browser parsing for 5 MB documents, 3 MB OCR scans and images, and 3 MB / 10-minute 32 kbps consented meeting audio" width="100%" />
+</p>
+
+*Documents the **5 MB** local document limit, **3 MB** OCR scan/image and meeting audio limits (encoded at **32 kbps** with automatic stop before **3 MB**), mandatory consent gate, and zero server-side file retention.*
 
 ---
 
@@ -464,8 +528,8 @@ Automated unit and end-to-end test frameworks (such as Vitest or Playwright) are
 | --- | --- | --- |
 | `npm run lint` | TypeScript compilation check (`tsc --noEmit`) | Passed (0 errors) |
 | `npm run lint:security` | ESLint checks on `public/theme-init.js`, `scripts/security-check.mjs`, and `eslint.config.mjs`, plus static scanning across `src/`, `server/`, `api/`, `server.ts`, and `public/` for forbidden DOM sinks, `eval`, and key literals | Passed |
-| `npm test` | Runs `auth` (`8/8`), `evidence-verification` (`10/10`), `ocr` (`9/9`, including `3 MB` & `413` checks), `meeting` (`7/7`, including `3 MB`, `32 kbps`, auto-stop, `413`, and online-meeting checks; no API key required), `requirement-reasoning` (`32/32`), `navigation-state` (`6/6`), and `smoke` (`7/7`) | Passed (**79/79**, 0 failed) |
-| `npm run build && npm run verify:prod` | Production Vite build into `dist/`, inline-script CSP check, LICENSE & SPA rewrite check, and gzipped bundle budget verification | Passed (`Entry chunk: 45.05 KB gz`, budget `60 KB`) |
+| `npm test` | Runs `auth` (`8/8`), `evidence-verification` (`10/10`), `ocr` (`9/9`, including `3 MB` & `413` checks), `meeting` (`7/7`, including `3 MB`, `32 kbps`, auto-stop, `413`, and online-meeting checks; no API key required), `requirement-reasoning` (`32/32`), `navigation-state` (`6/6`), and `smoke` (`11/11`) | Passed (**83/83**, 0 failed) |
+| `npm run build && npm run verify:prod` | Production Vite build into `dist/`, inline-script CSP check, LICENSE & SPA rewrite check, and gzipped bundle budget verification | Passed (`Entry chunk: 45.96 KB gz`, budget `60 KB`) |
 | `bun audit` | Dependency vulnerability scan against `bun.lock` (`357` packages) | Passed (`0` vulnerabilities) |
 
 > **Manual verification note:** Live two-device Google Meet calls (for **Record online meeting** tab-audio + mic capture) and interactive browser Back/Forward/microphone flows require real desktop Chrome or Edge hardware and cannot be driven from a headless container.
