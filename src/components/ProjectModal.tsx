@@ -321,7 +321,7 @@ export function DeleteProjectModal({
               from this browser. This action cannot be undone.
             </p>
             <p className="mt-2 text-[13px] leading-[19px] text-ink-3">
-              Consider exporting a JSON backup first, or archive the project to keep its history.
+              Consider saving an Export backup copy first, or archive the project to keep its history.
             </p>
           </div>
         </div>
@@ -340,7 +340,7 @@ export function DeleteProjectModal({
             type="button"
             onClick={onCancel}
             disabled={deleting}
-            className="min-h-[42px] px-4 rounded-full border border-line-strong bg-transparent text-ink text-[14px] font-medium cursor-pointer transition-colors duration-150 hover:bg-surface-raised disabled:opacity-50"
+            className="min-h-[44px] px-4 rounded-full border border-line-strong bg-transparent text-ink text-[14px] font-medium cursor-pointer transition-colors duration-150 hover:bg-surface-raised disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             Cancel
           </button>
@@ -348,7 +348,7 @@ export function DeleteProjectModal({
             type="button"
             onClick={onConfirm}
             disabled={deleting}
-            className="min-h-[42px] px-5 rounded-full border border-missing-border bg-missing-bg text-missing text-[14px] font-medium cursor-pointer transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
+            className="min-h-[44px] px-5 rounded-full border border-missing-border bg-missing-bg text-missing text-[14px] font-medium cursor-pointer transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             {deleting ? 'Deleting...' : 'Delete project'}
           </button>

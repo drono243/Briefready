@@ -123,7 +123,7 @@ export default function Terms({
 
       <InfoSection id="ai-limitations" title="5. AI-generated content limitations">
         <p>
-          BriefReady uses Google&apos;s Gemini API (alongside deterministic text-matching rules) to
+          BriefReady uses Google&apos;s Gemini API (alongside basic text-matching rules) to
           interpret project messages. Automated language models are probabilistic and can make
           mistakes.
         </p>

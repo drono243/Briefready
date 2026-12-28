@@ -88,7 +88,7 @@ export const ProjectContextBar = memo(function ProjectContextBar({
           <button
             type="button"
             onClick={onBackToProjects}
-            className="min-h-[34px] px-3 rounded-full border border-line bg-surface-raised text-[13px] font-medium text-ink-2 hover:text-ink hover:border-line-strong inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors duration-150"
+            className="min-h-[44px] px-3.5 rounded-full border border-line bg-surface-raised text-[13px] font-medium text-ink-2 hover:text-ink hover:border-line-strong inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />
             <span>My Projects</span>
@@ -103,9 +103,9 @@ export const ProjectContextBar = memo(function ProjectContextBar({
               onClick={onRenameProject}
               aria-label={`Edit details for ${project.name}`}
               title="Edit project details"
-              className="w-7 h-7 rounded-full border border-transparent text-ink-3 hover:text-ink hover:bg-surface-sunk inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors duration-150"
+              className="w-11 h-11 -my-2 rounded-full border border-transparent text-ink-3 hover:text-ink hover:bg-surface-sunk inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
             >
-              <Pencil size={13} strokeWidth={1.75} aria-hidden="true" />
+              <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
             </button>
           </div>
 
@@ -180,7 +180,7 @@ export const ProjectContextBar = memo(function ProjectContextBar({
             <button
               type="button"
               onClick={onCancelNewReview}
-              className="min-h-[36px] px-3.5 rounded-full border border-line-strong bg-transparent text-ink text-[13px] font-medium whitespace-nowrap cursor-pointer transition-colors duration-150 hover:bg-surface-raised"
+              className="min-h-[44px] px-4 rounded-full border border-line-strong bg-transparent text-ink text-[13px] font-medium whitespace-nowrap cursor-pointer transition-colors duration-150 hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
             >
               Back to Review #{latestSummary?.reviewVersion ?? project.reviewCount}
             </button>
@@ -190,7 +190,7 @@ export const ProjectContextBar = memo(function ProjectContextBar({
               <button
                 type="button"
                 onClick={onStartNewReview}
-                className="min-h-[36px] px-3.5 rounded-full border border-line-strong bg-transparent text-ink text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors duration-150 hover:bg-surface-raised"
+                className="min-h-[44px] px-4 rounded-full border border-line-strong bg-transparent text-ink text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors duration-150 hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
               >
                 <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
                 <span>New review</span>
@@ -202,11 +202,12 @@ export const ProjectContextBar = memo(function ProjectContextBar({
             <button
               type="button"
               onClick={onExportProject}
-              title="Export project backup as JSON"
-              className="min-h-[36px] px-3 rounded-full border border-line bg-transparent text-ink-2 hover:text-ink hover:border-line-strong text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors duration-150"
+              title="Export project backup"
+              aria-label="Export backup"
+              className="min-h-[44px] min-w-[44px] px-3.5 rounded-full border border-line bg-transparent text-ink-2 hover:text-ink hover:border-line-strong text-[13px] font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
             >
               <Download size={14} strokeWidth={1.75} aria-hidden="true" />
-              <span className="hidden sm:inline">Export</span>
+              <span className="hidden sm:inline">Export backup</span>
             </button>
           )}
         </div>
@@ -226,7 +227,7 @@ export const ProjectContextBar = memo(function ProjectContextBar({
           <button
             type="button"
             onClick={() => onSelectReview(latestSummary.id)}
-            className="min-h-[34px] px-3.5 rounded-full border border-line-strong bg-surface-raised text-ink text-[13px] font-medium whitespace-nowrap cursor-pointer transition-colors duration-150 hover:bg-surface"
+            className="min-h-[44px] px-4 rounded-full border border-line-strong bg-surface-raised text-ink text-[13px] font-medium whitespace-nowrap cursor-pointer transition-colors duration-150 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             Return to Review #{latestSummary.reviewVersion}
           </button>

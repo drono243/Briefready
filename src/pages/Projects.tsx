@@ -334,10 +334,10 @@ export default function Projects({
         {/* Honest local storage notice */}
         <div className="rounded-[16px] border border-line bg-surface-sunk px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-[13px] leading-[19px] text-ink-2">
           <p>
-            Your projects and review history are stored locally in this browser. They are not automatically synchronized across devices.
+            Projects are saved only in this browser. Open a project menu (&hellip;) and choose <span className="font-medium text-ink">Export backup</span> to save a copy.
           </p>
           <span className="text-[13px] leading-[18px] font-medium text-ink-3 whitespace-nowrap">
-            IndexedDB &middot; Backup anytime
+            Browser-only &middot; Export anytime
           </span>
         </div>
 
@@ -573,7 +573,7 @@ export default function Projects({
                               },
                               {
                                 id: 'export',
-                                label: 'Export JSON',
+                                label: 'Export backup',
                                 icon: <Download size={14} strokeWidth={1.75} />,
                                 onSelect: () => {
                                   void handleExport(project);

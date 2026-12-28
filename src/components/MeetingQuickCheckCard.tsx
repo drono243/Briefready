@@ -171,7 +171,7 @@ export function MeetingQuickCheckCard({
               type="button"
               disabled={isSubmitting}
               onClick={onUndoAll}
-              className="min-h-[34px] px-3 rounded-full border border-line bg-surface text-ink-2 text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer hover:text-ink hover:border-line-strong disabled:opacity-50"
+              className="min-h-[44px] px-3.5 rounded-full border border-line bg-surface text-ink-2 text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer hover:text-ink hover:border-line-strong disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
             >
               <RotateCcw size={12} aria-hidden="true" />
               <span>Undo all</span>
@@ -181,7 +181,7 @@ export function MeetingQuickCheckCard({
             type="button"
             disabled={isSubmitting}
             onClick={onDeleteRecording}
-            className="min-h-[34px] px-3 rounded-full border border-line bg-surface text-ink-2 text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer hover:text-conflict hover:border-conflict-border disabled:opacity-50"
+            className="min-h-[44px] px-3.5 rounded-full border border-line bg-surface text-ink-2 text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer hover:text-conflict hover:border-conflict-border disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             <Trash2 size={12} aria-hidden="true" />
             <span>Delete recording</span>
@@ -275,7 +275,7 @@ export function MeetingQuickCheckCard({
                           ? `Pause ${seg.speaker} at ${formatTimestamp(seg.start)}`
                           : `Play ${seg.speaker} at ${formatTimestamp(seg.start)}`
                       }
-                      className="min-h-[26px] px-2.5 rounded-full border border-line-strong bg-surface text-ink text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer hover:bg-surface-sunk"
+                      className="min-h-[36px] px-3 rounded-full border border-line-strong bg-surface text-ink text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer hover:bg-surface-sunk focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                     >
                       {isPlaying ? (
                         <>
@@ -366,7 +366,7 @@ export function MeetingQuickCheckCard({
               type="button"
               disabled={isSubmitting}
               onClick={onGetResults}
-              className="min-h-[32px] px-3 rounded-full border border-conflict-border bg-surface text-ink text-[12px] font-medium cursor-pointer hover:bg-surface-sunk"
+              className="min-h-[44px] px-4 rounded-full border border-conflict-border bg-surface text-ink text-[12px] font-medium cursor-pointer hover:bg-surface-sunk focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
             >
               Retry
             </button>
@@ -380,7 +380,7 @@ export function MeetingQuickCheckCard({
           <button
             type="button"
             onClick={() => setShowAll((v) => !v)}
-            className="text-[13px] font-medium text-ink-2 hover:text-ink inline-flex items-center gap-1 cursor-pointer"
+            className="min-h-[44px] text-[13px] font-medium text-ink-2 hover:text-ink inline-flex items-center gap-1 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             {showAll ? (
               <ChevronUp size={15} aria-hidden="true" />
@@ -397,7 +397,7 @@ export function MeetingQuickCheckCard({
           type="button"
           disabled={isSubmitting || assembledTranscript.trim().length === 0}
           onClick={onGetResults}
-          className="min-h-[42px] px-5 rounded-full bg-primary-fill text-primary-text text-[14px] font-medium inline-flex items-center gap-2 cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-50 disabled:cursor-default"
+          className="min-h-[44px] px-5 rounded-full bg-primary-fill text-primary-text text-[14px] font-medium inline-flex items-center gap-2 cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-50 disabled:cursor-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
         >
           <span>{isSubmitting ? 'Analysing...' : 'Get results'}</span>
           {!isSubmitting && <ArrowRight size={15} aria-hidden="true" />}

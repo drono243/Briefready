@@ -51,7 +51,7 @@ export interface TopicDecision {
   topic: DecisionTopic;
   name: string;
   state: TopicState;
-  stateLabel: 'Settled' | 'Vague' | 'Not mentioned' | 'Conflict';
+  stateLabel: 'Confirmed' | 'Unclear' | 'Missing' | 'Conflict';
   isBlocker: boolean;
   hasConflict?: boolean;
 }
@@ -83,10 +83,10 @@ export function computeTopicDecisions(
     const stateLabel: TopicDecision['stateLabel'] = hasConflict
       ? 'Conflict'
       : state === 'settled'
-        ? 'Settled'
+        ? 'Confirmed'
         : state === 'vague'
-          ? 'Vague'
-          : 'Not mentioned';
+          ? 'Unclear'
+          : 'Missing';
     return {
       topic,
       name: DISPLAY_TOPIC_NAMES[topic],
@@ -103,6 +103,7 @@ export interface VerdictSummary {
   conflictCount: number;
   headline: string;
   support: string;
+  nextStep: string;
   statsLine: string;
   ctaLabel: string;
   ctaMode: 'blockers' | 'vague';
@@ -118,7 +119,7 @@ export function computeVerdict(
   const settledCount = decisions.filter((d) => d.state === 'settled').length;
   const vagueCount = decisions.filter((d) => d.state === 'vague').length;
   const missingCount = decisions.filter((d) => d.state === 'missing').length;
-  const statsLine = `${settledCount} of 12 decisions settled. ${vagueCount} vague. ${missingCount} not mentioned.`;
+  const statsLine = `${settledCount} of 12 decisions confirmed. ${vagueCount} unclear. ${missingCount} missing.`;
 
   const blockers = decisions.filter((d) => d.isBlocker && d.state !== 'settled');
   const blockerCount = blockers.length;
@@ -132,10 +133,14 @@ export function computeVerdict(
     return {
       blockerCount: 0,
       conflictCount: 0,
-      headline: 'Ready to scope.',
-      support: 'Scope, dates and budget are all stated. Check the vague wording before you quote.',
+      headline: 'Ready to quote.',
+      support: 'Pages, features, deadline, budget and finish line are all stated.',
+      nextStep:
+        vagueCount > 0
+          ? 'Check any unclear wording, then lock scope so both sides agree.'
+          : 'Open Scope to lock what you agreed before starting work.',
       statsLine,
-      ctaLabel: 'Review vague wording',
+      ctaLabel: 'Review unclear wording',
       ctaMode: 'vague',
       settledCount,
       vagueCount,
@@ -149,6 +154,7 @@ export function computeVerdict(
       conflictCount: openConflictCount,
       headline: 'Nearly ready to quote.',
       support: `${conflictLabel} Settle the conflicting lines before you quote.`,
+      nextStep: 'Copy the questions and ask your client to confirm which line applies.',
       statsLine,
       ctaLabel: 'Show what blocks a quote',
       ctaMode: 'blockers',
@@ -167,6 +173,7 @@ export function computeVerdict(
       conflictCount: openConflictCount,
       headline: 'Nearly ready to quote.',
       support: openConflictCount > 0 ? `${baseSupport} ${conflictLabel}` : baseSupport,
+      nextStep: 'Send the questions below to your client before quoting.',
       statsLine,
       ctaLabel: 'Show what blocks a quote',
       ctaMode: 'blockers',
@@ -181,12 +188,13 @@ export function computeVerdict(
     blockerCount === 3
       ? `${names[0]}, ${names[1]} and ${names[2]}.`
       : `${firstThree}, and more.`;
-  const baseSupport = `${blockerCount} decisions that set your price or deadline were never made: ${listText}`;
+  const baseSupport = `${blockerCount} decisions that set your price or deadline are still missing or unclear: ${listText}`;
   return {
     blockerCount,
     conflictCount: openConflictCount,
     headline: 'Too open to quote yet.',
     support: openConflictCount > 0 ? `${baseSupport} ${conflictLabel}` : baseSupport,
+    nextStep: 'Copy the client questions and send them on WhatsApp or email before quoting.',
     statsLine,
     ctaLabel: 'Show what blocks a quote',
     ctaMode: 'blockers',

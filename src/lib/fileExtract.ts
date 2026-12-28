@@ -10,13 +10,13 @@ export type { ZipCheckResult };
 export const WATCHDOG_MS = 15_000;
 
 export const FILE_MESSAGES = {
-  TOO_LARGE: 'That file is over 5 MB',
-  UNSUPPORTED: 'We can read PDF, DOCX, TXT and MD files',
-  NO_TEXT: 'No selectable text found. Use the OCR scanner to read scanned pages and photos.',
-  PASSWORD: 'This PDF is password protected',
-  DAMAGED: 'This file looks damaged',
-  TOO_MANY_PAGES: 'This PDF has more than 30 pages',
-  TIMEOUT: 'Reading took too long and was stopped',
+  TOO_LARGE: 'This file is over 5 MB. Compress it, split it, or paste the text directly.',
+  UNSUPPORTED: 'This file type is not supported. Upload a PDF, DOCX, TXT, MD, JPG, or PNG file, or paste the text.',
+  NO_TEXT: 'No selectable text was found in this file. Upload a clearer scan (JPG/PNG) or paste the message directly.',
+  PASSWORD: 'This PDF is password protected. Unlock or export an unlocked copy, or paste the text.',
+  DAMAGED: 'This file looks damaged and could not be read. Try exporting it again or paste the text.',
+  TOO_MANY_PAGES: 'This PDF has more than 30 pages. Upload only the brief pages or paste the key parts.',
+  TIMEOUT: 'Reading this file took too long and was stopped. Try a smaller file or paste the text directly.',
 } as const;
 
 export type FileErrorCode = keyof typeof FILE_MESSAGES | 'ABORTED';

@@ -551,7 +551,7 @@ export const IntakeView = memo(function IntakeView({
                   <button
                     type="button"
                     onClick={handleTrimToLimit}
-                    className="text-[13px] leading-[20px] font-medium text-ink underline underline-offset-4 hover:opacity-80 cursor-pointer"
+                    className="min-h-[44px] px-1 inline-flex items-center text-[13px] leading-[20px] font-medium text-ink underline underline-offset-4 hover:opacity-80 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                   >
                     Keep the first {MAX_REQUEST_CHARS.toLocaleString('en-US')} characters
                   </button>
@@ -595,7 +595,7 @@ export const IntakeView = memo(function IntakeView({
                 <button
                   type="button"
                   onClick={handleCancelUpload}
-                  className="min-h-[34px] px-3.5 rounded-full border border-line-strong bg-surface text-ink text-[13px] font-medium cursor-pointer hover:bg-surface-sunk"
+                  className="min-h-[44px] px-4 rounded-full border border-line-strong bg-surface text-ink text-[13px] font-medium cursor-pointer hover:bg-surface-sunk focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                 >
                   Cancel
                 </button>
@@ -614,7 +614,7 @@ export const IntakeView = memo(function IntakeView({
                   <button
                     type="button"
                     onClick={handleRetryUpload}
-                    className="min-h-[36px] px-4 rounded-full border border-conflict-border bg-surface text-ink text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer hover:bg-surface-sunk"
+                    className="min-h-[44px] px-4 rounded-full border border-conflict-border bg-surface text-ink text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer hover:bg-surface-sunk focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                   >
                     <RefreshCw size={14} aria-hidden="true" />
                     <span>Retry</span>
@@ -683,7 +683,7 @@ export const IntakeView = memo(function IntakeView({
                     type="button"
                     disabled={isLoading || uploading}
                     onClick={onRetry}
-                    className="min-h-[36px] px-4 rounded-full border border-conflict-border bg-surface text-ink text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors duration-200 hover:bg-surface-sunk disabled:opacity-50"
+                    className="min-h-[44px] px-4 rounded-full border border-conflict-border bg-surface text-ink text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors duration-200 hover:bg-surface-sunk disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                   >
                     <RefreshCw size={14} aria-hidden="true" />
                     <span>Retry</span>
@@ -745,9 +745,9 @@ export const IntakeView = memo(function IntakeView({
             </Suspense>
           )}
 
-          {/* Three sample rows + quiet sample scan & meeting links */}
+          {/* Sample rows + quiet sample scan & meeting links */}
           <div className="hero-enter hero-enter-samples">
-            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
               <h2 className="text-[14px] leading-[20px] font-medium text-ink-2">
                 Or start from a sample
               </h2>
@@ -756,7 +756,7 @@ export const IntakeView = memo(function IntakeView({
                   type="button"
                   disabled={isLoading || uploading}
                   onClick={onTrySampleMeeting}
-                  className="text-[13px] leading-[20px] font-medium text-ink-2 underline underline-offset-4 hover:text-ink cursor-pointer disabled:opacity-50"
+                  className="min-h-[44px] inline-flex items-center text-[13px] leading-[20px] font-medium text-ink-2 underline underline-offset-4 hover:text-ink cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                 >
                   Try sample meeting
                 </button>
@@ -764,7 +764,7 @@ export const IntakeView = memo(function IntakeView({
                   type="button"
                   disabled={isLoading || uploading}
                   onClick={onTrySampleScan}
-                  className="text-[13px] leading-[20px] font-medium text-ink-2 underline underline-offset-4 hover:text-ink cursor-pointer disabled:opacity-50"
+                  className="min-h-[44px] inline-flex items-center text-[13px] leading-[20px] font-medium text-ink-2 underline underline-offset-4 hover:text-ink cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                 >
                   Try sample scan
                 </button>
@@ -801,7 +801,7 @@ export const IntakeView = memo(function IntakeView({
           <div className="hero-enter hero-enter-link">
             <a
               href="#how-it-works"
-              className="inline-flex items-center min-h-[40px] text-[14px] leading-[20px] text-ink-2 underline underline-offset-4 hover:text-ink transition-colors duration-200"
+              className="inline-flex items-center min-h-[44px] text-[14px] leading-[20px] text-ink-2 underline underline-offset-4 hover:text-ink transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
             >
               See how it works
             </a>

@@ -405,7 +405,7 @@ export function formatBriefMarkdown(params: {
             ? 'Conflict'
             : entry.state === 'unclear'
               ? 'Unclear'
-              : 'Not mentioned'
+              : 'Missing'
         })`
     );
     parts.push(`## To be confirmed\n\n${tbcLines.join('\n')}`);
@@ -456,7 +456,7 @@ export function formatBriefPlainText(params: {
             ? 'Conflict'
             : entry.state === 'unclear'
               ? 'Unclear'
-              : 'Not mentioned'
+              : 'Missing'
         })`
     );
     parts.push(`To be confirmed\n${tbcLines.join('\n')}`);

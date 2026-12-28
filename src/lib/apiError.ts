@@ -63,7 +63,7 @@ export function buildHttpErrorMessage(options: {
   if (status === 429) {
     if (record && record.code === 'DAILY_LIMIT') {
       return formatApiErrorMessage(
-        'The review service has reached its daily limit. Please try again later.',
+        'Daily review limit reached. Please try again later.',
         code,
         requestId
       );

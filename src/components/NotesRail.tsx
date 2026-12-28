@@ -1067,13 +1067,15 @@ export const NotesRail = memo(function NotesRail({
           {groups.length === 0 ? (
             <div className="rounded-[16px] border border-dashed border-line-strong bg-surface-raised p-5 text-center space-y-3">
               <p className="text-[14px] leading-[21px] text-ink-2">
-                No notes match this filter.
+                {filterChip
+                  ? 'No notes match this filter.'
+                  : 'No notes were pulled from this message yet. Try adding more detail or checking the request text.'}
               </p>
               {filterChip && (
                 <button
                   type="button"
                   onClick={onClearFilter}
-                  className="min-h-[44px] px-5 rounded-full border border-line-strong bg-transparent text-[14px] font-medium text-ink cursor-pointer hover:bg-surface-sunk"
+                  className="min-h-[44px] px-5 rounded-full border border-line-strong bg-transparent text-[14px] font-medium text-ink cursor-pointer hover:bg-surface-sunk focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                 >
                   Show all notes
                 </button>
@@ -1206,6 +1208,7 @@ export const NotesRail = memo(function NotesRail({
             items={items}
             onToggleSelect={onToggleAskQuestion}
             onUpdateText={onUpdateAskQuestionText}
+            onOpenScope={() => onRailTabChange('scope')}
           />
         </div>
       )}

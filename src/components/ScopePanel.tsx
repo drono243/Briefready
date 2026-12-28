@@ -362,7 +362,7 @@ const ScopePanel = memo(function ScopePanel({
               Scope
             </h2>
             <p className="text-[14px] leading-[21px] text-ink-2">
-              Turn what is confirmed into something your client can say yes to.
+              A scope lock saves a dated copy of what you and your client agreed, so later requests can be compared against it.
             </p>
           </div>
 
@@ -391,7 +391,7 @@ const ScopePanel = memo(function ScopePanel({
                 type="button"
                 onClick={() => setFormat('chat')}
                 aria-pressed={format === 'chat'}
-                className={`min-h-[36px] px-4 rounded-full text-[13px] font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer ${
+                className={`min-h-[44px] px-4 rounded-full text-[13px] font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
                   format === 'chat'
                     ? 'bg-primary-fill text-primary-text'
                     : 'text-ink-2 hover:text-ink'
@@ -403,7 +403,7 @@ const ScopePanel = memo(function ScopePanel({
                 type="button"
                 onClick={() => setFormat('email')}
                 aria-pressed={format === 'email'}
-                className={`min-h-[36px] px-4 rounded-full text-[13px] font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer ${
+                className={`min-h-[44px] px-4 rounded-full text-[13px] font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
                   format === 'email'
                     ? 'bg-primary-fill text-primary-text'
                     : 'text-ink-2 hover:text-ink'
@@ -413,7 +413,7 @@ const ScopePanel = memo(function ScopePanel({
               </button>
             </div>
 
-            <label className="inline-flex items-center gap-2.5 min-h-[36px] cursor-pointer text-[13px] text-ink-2 hover:text-ink">
+            <label className="inline-flex items-center gap-2.5 min-h-[44px] cursor-pointer text-[13px] text-ink-2 hover:text-ink">
               <input
                 type="checkbox"
                 checked={includeWording}
@@ -495,7 +495,7 @@ const ScopePanel = memo(function ScopePanel({
               onClick={(e) => {
                 if (snapshot.lockedItems.length === 0) e.preventDefault();
               }}
-              className={`min-h-[40px] px-4 rounded-full border border-line-strong bg-transparent text-ink text-[13px] font-medium whitespace-nowrap inline-flex items-center transition-colors duration-150 ${
+              className={`min-h-[44px] px-4 rounded-full border border-line-strong bg-transparent text-ink text-[13px] font-medium whitespace-nowrap inline-flex items-center transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
                 snapshot.lockedItems.length === 0
                   ? 'opacity-50 pointer-events-none'
                   : 'hover:bg-surface-raised cursor-pointer'
@@ -515,7 +515,7 @@ const ScopePanel = memo(function ScopePanel({
               onClick={(e) => {
                 if (snapshot.lockedItems.length === 0) e.preventDefault();
               }}
-              className={`min-h-[40px] px-4 rounded-full border border-line-strong bg-transparent text-ink text-[13px] font-medium whitespace-nowrap inline-flex items-center transition-colors duration-150 ${
+              className={`min-h-[44px] px-4 rounded-full border border-line-strong bg-transparent text-ink text-[13px] font-medium whitespace-nowrap inline-flex items-center transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
                 snapshot.lockedItems.length === 0
                   ? 'opacity-50 pointer-events-none'
                   : 'hover:bg-surface-raised cursor-pointer'
@@ -817,7 +817,7 @@ const ScopePanel = memo(function ScopePanel({
                   <button
                     type="button"
                     onClick={() => onCheckScope(checkText)}
-                    className="min-h-[34px] px-3 rounded-full border border-line-strong bg-surface-raised text-[13px] font-medium text-ink cursor-pointer hover:bg-surface"
+                    className="min-h-[44px] px-4 rounded-full border border-line-strong bg-surface-raised text-[13px] font-medium text-ink cursor-pointer hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                   >
                     Retry
                   </button>
@@ -864,7 +864,7 @@ const ScopePanel = memo(function ScopePanel({
 
                 {lastScopeCheck.items.length === 0 ? (
                   <p className="rounded-[16px] border border-dashed border-line-strong bg-surface-raised p-4 text-[14px] leading-[21px] text-ink-2">
-                    No asks found in this message.
+                    No new or changed asks were found in this message. Paste a different client message if you expected changes.
                   </p>
                 ) : (
                   <div className="space-y-4">

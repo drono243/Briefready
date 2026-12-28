@@ -575,7 +575,7 @@ export const BriefPanel = memo(function BriefPanel({
                       ? 'Conflict'
                       : entry.state === 'unclear'
                         ? 'Unclear'
-                        : 'Not mentioned'}
+                        : 'Missing'}
                   </span>
                 </li>
               ))}

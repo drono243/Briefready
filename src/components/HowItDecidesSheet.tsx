@@ -89,7 +89,7 @@ export function HowItDecidesSheet({ open, onClose, config }: HowItDecidesSheetPr
             type="button"
             onClick={onClose}
             aria-label="Close how it decides"
-            className="w-10 h-10 rounded-full border border-line-strong bg-transparent text-ink inline-flex items-center justify-center cursor-pointer hover:bg-surface transition-colors duration-200"
+            className="w-11 h-11 rounded-full border border-line-strong bg-transparent text-ink inline-flex items-center justify-center cursor-pointer hover:bg-surface transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             <CloseIcon size={18} />
           </button>
@@ -134,10 +134,10 @@ export function HowItDecidesSheet({ open, onClose, config }: HowItDecidesSheetPr
 
           <div className="pt-5 border-t border-line space-y-2 text-[13px] leading-[20px] text-ink-3">
             <p>
-              Reviews run on the server using <span className="text-ink-2">{config.reviewModel}</span>. If the review service is temporarily unavailable, backup pattern rules flag missing decisions and vague words so you can keep working.
+              Reviews use AI (<span className="text-ink-2">{config.reviewModel}</span>) to read the client&apos;s message. If AI review cannot run, basic wording checks still flag missing decisions and vague words so you can keep working, though subtle phrasing may be missed.
             </p>
             <p>
-              Text-selectable files (PDF, DOCX, TXT, MD) are read locally in your browser. Scanned PDFs/images use <span className="text-ink-2">/api/ocr</span> (max 3 MB) and consented meeting audio uses <span className="text-ink-2">/api/transcribe</span> (max 3 MB / 10 min). Nothing is saved to a server database—your projects, drafts, OCR previews, and recordings autosave only in this browser&apos;s IndexedDB.
+              Text files (PDF, DOCX, TXT, MD) are read inside your browser. Scanned pages and photos (max 3 MB) and meeting audio with consent (max 3 MB / 10 min) are sent securely to read the text. Your projects, drafts, scans, and recordings are saved only in this browser.
             </p>
           </div>
         </div>

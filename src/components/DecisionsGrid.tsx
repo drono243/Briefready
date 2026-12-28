@@ -26,14 +26,14 @@ export const DecisionsGrid = memo(function DecisionsGrid({
             12 project decisions
           </h2>
           <span className="text-[13px] leading-[20px] text-ink-3 tabular-nums">
-            {settledCount} settled &middot; {openCount} open
+            {settledCount} confirmed &middot; {openCount} open
           </span>
         </div>
         {activeTopic && (
           <button
             type="button"
             onClick={() => onSelectTopic(activeTopic)}
-            className="text-[13px] leading-[20px] font-medium text-ink underline underline-offset-4 cursor-pointer min-h-[36px] px-2 -mr-2 inline-flex items-center hover:opacity-80 transition-opacity duration-150"
+            className="text-[13px] leading-[20px] font-medium text-ink underline underline-offset-4 cursor-pointer min-h-[44px] px-2 -mr-2 inline-flex items-center hover:opacity-80 transition-opacity duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             Clear filter
           </button>

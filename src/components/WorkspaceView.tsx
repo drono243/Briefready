@@ -1,4 +1,15 @@
-import { lazy, memo, Suspense, useCallback, useMemo, type ReactNode, type RefObject } from 'react';
+import {
+  lazy,
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import {
   MAX_REPLIES,
   type DecisionTopic,
@@ -13,6 +24,8 @@ import type { AppRoute } from '../lib/routeTransition.ts';
 import type { ThemeMode } from '../lib/theme.ts';
 import type { BriefFieldKey, BriefOverrides, ChecklistItem } from '../lib/briefBuilder.ts';
 import {
+  copyTextToClipboard,
+  formatChatMessage,
   isQuestionResolved,
   type AskQuestionState,
   type MessageFormat,
@@ -277,10 +290,28 @@ const WorkspaceView = memo(function WorkspaceView({
     return new Set(filterNoteItems(review.items, filter).map((i) => i.id));
   }, [review, filter]);
 
-  const openQuestionCount = useMemo(() => {
-    if (!review) return 0;
-    return askQuestions.filter((q) => !isQuestionResolved(q, review.items)).length;
+  const [questionsCopied, setQuestionsCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const openQuestions = useMemo(() => {
+    if (!review) return [];
+    return [...askQuestions]
+      .sort((a, b) => a.priority - b.priority)
+      .filter((q) => !isQuestionResolved(q, review.items));
   }, [review, askQuestions]);
+
+  const openQuestionCount = openQuestions.length;
+
+  const selectedOpenQuestions = useMemo(
+    () => openQuestions.filter((q) => q.selected && q.text.trim()),
+    [openQuestions]
+  );
 
   const reviewSources = useMemo(
     () => (review ? getReviewSources(review) : []),
@@ -297,11 +328,30 @@ const WorkspaceView = memo(function WorkspaceView({
 
   const handleOpenAsk = useCallback(() => {
     onRailTabChange('ask');
-    notesAnchorRef.current?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'nearest',
+    requestAnimationFrame(() => {
+      document.getElementById('rail-panel-ask')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
     });
-  }, [onRailTabChange, notesAnchorRef]);
+  }, [onRailTabChange]);
+
+  const handleCopyQuestions = useCallback(async () => {
+    const pool =
+      selectedOpenQuestions.length > 0
+        ? selectedOpenQuestions
+        : openQuestions.map((q) => ({ ...q, selected: true }));
+    if (pool.length === 0) return;
+    const message = formatChatMessage(pool);
+    const ok = await copyTextToClipboard(message);
+    if (ok) {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      setQuestionsCopied(true);
+      copyTimerRef.current = window.setTimeout(() => setQuestionsCopied(false), 2200);
+    } else {
+      handleOpenAsk();
+    }
+  }, [selectedOpenQuestions, openQuestions, handleOpenAsk]);
 
   const handlePrimaryAction = useCallback(() => {
     if (!verdict) return;
@@ -365,7 +415,7 @@ const WorkspaceView = memo(function WorkspaceView({
                   <button
                     type="button"
                     onClick={() => onOpenOcrSource()}
-                    className="min-h-[34px] px-3.5 rounded-full border border-line bg-surface text-ink-2 text-[12px] font-medium cursor-pointer hover:text-ink hover:border-line-strong max-w-full"
+                    className="min-h-[44px] px-3.5 rounded-full border border-line bg-surface text-ink-2 text-[12px] font-medium cursor-pointer hover:text-ink hover:border-line-strong max-w-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                   >
                     View source scan
                   </button>
@@ -374,7 +424,7 @@ const WorkspaceView = memo(function WorkspaceView({
                   <button
                     type="button"
                     onClick={onEditOcrText}
-                    className="min-h-[34px] px-3.5 rounded-full border border-line-strong bg-surface text-ink text-[12px] font-medium cursor-pointer hover:bg-surface-sunk max-w-full"
+                    className="min-h-[44px] px-3.5 rounded-full border border-line-strong bg-surface text-ink text-[12px] font-medium cursor-pointer hover:bg-surface-sunk max-w-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                   >
                     Edit text and re-analyse
                   </button>
@@ -400,7 +450,7 @@ const WorkspaceView = memo(function WorkspaceView({
                   <button
                     type="button"
                     onClick={() => onOpenMeetingSource()}
-                    className="min-h-[34px] px-3.5 rounded-full border border-line bg-surface text-ink-2 text-[12px] font-medium cursor-pointer hover:text-ink hover:border-line-strong max-w-full"
+                    className="min-h-[44px] px-3.5 rounded-full border border-line bg-surface text-ink-2 text-[12px] font-medium cursor-pointer hover:text-ink hover:border-line-strong max-w-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                   >
                     Play &amp; view transcript
                   </button>
@@ -409,7 +459,7 @@ const WorkspaceView = memo(function WorkspaceView({
                   <button
                     type="button"
                     onClick={onEditMeetingText}
-                    className="min-h-[34px] px-3.5 rounded-full border border-line-strong bg-surface text-ink text-[12px] font-medium cursor-pointer hover:bg-surface-sunk max-w-full"
+                    className="min-h-[44px] px-3.5 rounded-full border border-line-strong bg-surface text-ink text-[12px] font-medium cursor-pointer hover:bg-surface-sunk max-w-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                   >
                     Edit transcript
                   </button>
@@ -418,7 +468,7 @@ const WorkspaceView = memo(function WorkspaceView({
                   <button
                     type="button"
                     onClick={onDeleteMeeting}
-                    className="min-h-[34px] px-3 rounded-full border border-line bg-surface text-ink-2 text-[12px] font-medium cursor-pointer hover:text-conflict hover:border-conflict-border max-w-full"
+                    className="min-h-[44px] px-3.5 rounded-full border border-line bg-surface text-ink-2 text-[12px] font-medium cursor-pointer hover:text-conflict hover:border-conflict-border max-w-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                   >
                     Delete recording
                   </button>
@@ -444,7 +494,7 @@ const WorkspaceView = memo(function WorkspaceView({
                     <button
                       type="button"
                       onClick={onCancelAnalysis}
-                      className="min-h-[38px] px-4 rounded-full border border-line-strong bg-surface text-ink text-[13px] font-medium cursor-pointer hover:bg-surface-sunk"
+                      className="min-h-[44px] px-4 rounded-full border border-line-strong bg-surface text-ink text-[13px] font-medium cursor-pointer hover:bg-surface-sunk focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                     >
                       Cancel
                     </button>
@@ -473,7 +523,10 @@ const WorkspaceView = memo(function WorkspaceView({
                   partialReason={review.partialReason}
                   isRerunning={isRerunning}
                   questionCount={openQuestionCount}
+                  selectedQuestionCount={selectedOpenQuestions.length}
+                  questionsCopied={questionsCopied}
                   latestReplyLabel={latestReplyLabel}
+                  onCopyQuestions={handleCopyQuestions}
                   onOpenAsk={handleOpenAsk}
                   onPrimaryAction={handlePrimaryAction}
                   onRunAgain={onRunAgain}

@@ -72,7 +72,7 @@ export function ConfirmDialog({
             disabled={busy}
             onClick={onCancel}
             aria-label="Close confirmation dialog"
-            className="w-8 h-8 -mt-1 -mr-1 rounded-full border border-transparent text-ink-3 hover:text-ink hover:bg-surface-sunk inline-flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50"
+            className="w-11 h-11 -mt-2 -mr-2 rounded-full border border-transparent text-ink-3 hover:text-ink hover:bg-surface-sunk inline-flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             <X size={16} aria-hidden="true" />
           </button>
@@ -88,7 +88,7 @@ export function ConfirmDialog({
             type="button"
             disabled={busy}
             onClick={onCancel}
-            className="min-h-[40px] px-4 rounded-full border border-line-strong bg-transparent text-ink text-[14px] font-medium cursor-pointer hover:bg-surface-raised disabled:opacity-50"
+            className="min-h-[44px] px-4 rounded-full border border-line-strong bg-transparent text-ink text-[14px] font-medium cursor-pointer hover:bg-surface-raised disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             {cancelLabel}
           </button>
@@ -96,7 +96,7 @@ export function ConfirmDialog({
             type="button"
             disabled={busy}
             onClick={onConfirm}
-            className={`min-h-[40px] px-5 rounded-full text-[14px] font-medium cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-50 ${
+            className={`min-h-[44px] px-5 rounded-full text-[14px] font-medium cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
               tone === 'danger'
                 ? 'bg-conflict text-surface'
                 : 'bg-primary-fill text-primary-text'

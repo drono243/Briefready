@@ -5,6 +5,7 @@ import {
   PRIORITY_META,
   buildMailtoUrl,
   buildWhatsAppUrl,
+  copyTextToClipboard,
   formatChatMessage,
   formatEmailMessage,
   getQuestionContext,
@@ -19,6 +20,7 @@ interface AskPanelProps {
   items: ReviewItem[];
   onToggleSelect: (id: string) => void;
   onUpdateText: (id: string, text: string) => void;
+  onOpenScope?: () => void;
 }
 
 const INITIAL_VISIBLE_COUNT = 7;
@@ -111,7 +113,7 @@ const AskQuestionRow = memo(function AskQuestionRow({
               </span>
             ) : question.fromConflict ? (
               <span className="inline-block mr-2 text-[12px] font-medium text-ink-2 border border-line-strong rounded-full px-2 py-0.5 bg-surface-sunk align-baseline">
-                Actual conflict
+                Conflict
               </span>
             ) : null}
             {topicName}
@@ -123,36 +125,12 @@ const AskQuestionRow = memo(function AskQuestionRow({
   );
 });
 
-async function writeClipboard(value: string): Promise<boolean> {
-  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-    try {
-      await navigator.clipboard.writeText(value);
-      return true;
-    } catch {
-      // Fallback below.
-    }
-  }
-  try {
-    const area = document.createElement('textarea');
-    area.value = value;
-    area.setAttribute('readonly', '');
-    area.style.position = 'fixed';
-    area.style.opacity = '0';
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand('copy');
-    document.body.removeChild(area);
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
 export const AskPanel = memo(function AskPanel({
   questions,
   items,
   onToggleSelect,
   onUpdateText,
+  onOpenScope,
 }: AskPanelProps) {
   const [showAll, setShowAll] = useState(false);
   const [format, setFormat] = useState<MessageFormat>('chat');
@@ -221,7 +199,7 @@ export const AskPanel = memo(function AskPanel({
 
   const handleCopy = async () => {
     if (selectedCount === 0) return;
-    const ok = await writeClipboard(activePreview);
+    const ok = await copyTextToClipboard(activePreview);
     if (ok) {
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
       setFallbackText(null);
@@ -230,6 +208,18 @@ export const AskPanel = memo(function AskPanel({
     } else {
       setCopied(false);
       setFallbackText(activePreview);
+    }
+  };
+
+  const handleSelectAll = () => {
+    for (const q of visiblePool) {
+      if (!q.selected) onToggleSelect(q.id);
+    }
+  };
+
+  const handleClearAll = () => {
+    for (const q of visiblePool) {
+      if (q.selected) onToggleSelect(q.id);
     }
   };
 
@@ -247,12 +237,40 @@ export const AskPanel = memo(function AskPanel({
 
   return (
     <div className="space-y-6">
-      {/* Selection count + answered-by-your-edits banner */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] leading-[20px] text-ink-2">
-        <span>
-          <span className="font-medium text-ink">{selectedCount}</span> of {visiblePool.length} selected
-        </span>
-      </div>
+      {/* Selection count + quick copy & Select all/Clear bar */}
+      {visiblePool.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2.5 text-[13px] leading-[20px] text-ink-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>
+              <span className="font-medium text-ink tabular-nums">{selectedCount}</span> of{' '}
+              <span className="tabular-nums">{visiblePool.length}</span> selected
+            </span>
+            <button
+              type="button"
+              onClick={selectedCount === visiblePool.length ? handleClearAll : handleSelectAll}
+              className="min-h-[44px] inline-flex items-center text-[13px] font-medium text-ink underline underline-offset-4 hover:opacity-80 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+            >
+              {selectedCount === visiblePool.length ? 'Clear all' : 'Select all'}
+            </button>
+          </div>
+          <div className="flex items-center gap-2">
+            {copied && (
+              <span role="status" className="text-[13px] font-medium text-ink-2">
+                Copied
+              </span>
+            )}
+            <button
+              type="button"
+              disabled={selectedCount === 0}
+              onClick={handleCopy}
+              className="min-h-[44px] px-4 rounded-full bg-primary-fill text-primary-text text-[13px] font-medium whitespace-nowrap inline-flex items-center gap-1.5 hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+            >
+              {copied ? <CheckSmallIcon size={14} /> : <CopyIcon size={14} />}
+              <span>{copied ? 'Copied' : 'Copy message'}</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {answeredByEdits.length > 0 && (
         <div
@@ -266,7 +284,7 @@ export const AskPanel = memo(function AskPanel({
           <button
             type="button"
             onClick={handleUndoAnswered}
-            className="min-h-[36px] px-3 rounded-full border border-line-strong bg-surface-raised text-[13px] font-medium text-ink whitespace-nowrap cursor-pointer hover:bg-surface"
+            className="min-h-[44px] px-4 rounded-full border border-line-strong bg-surface-raised text-[13px] font-medium text-ink whitespace-nowrap cursor-pointer hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             Undo
           </button>
@@ -274,9 +292,20 @@ export const AskPanel = memo(function AskPanel({
       )}
 
       {visiblePool.length === 0 ? (
-        <p className="py-4 text-[14px] leading-[21px] text-ink-3">
-          No open questions left for this request.
-        </p>
+        <div className="rounded-[16px] border border-dashed border-line-strong bg-surface-raised p-5 text-center space-y-3">
+          <p className="text-[14px] leading-[21px] text-ink-2">
+            No open questions left. Everything important is confirmed, so you can lock the scope before starting work.
+          </p>
+          {onOpenScope && (
+            <button
+              type="button"
+              onClick={onOpenScope}
+              className="min-h-[44px] px-5 rounded-full border border-line-strong bg-transparent text-[14px] font-medium text-ink cursor-pointer hover:bg-surface-sunk focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+            >
+              Open Scope
+            </button>
+          )}
+        </div>
       ) : (
         <div className="space-y-6">
           {priorities.map((priority) => {
@@ -321,7 +350,7 @@ export const AskPanel = memo(function AskPanel({
               type="button"
               onClick={() => setShowAll((prev) => !prev)}
               aria-expanded={showAll}
-              className="min-h-[40px] px-1 text-[14px] leading-[20px] font-medium text-ink-2 underline underline-offset-4 hover:text-ink cursor-pointer"
+              className="min-h-[44px] px-1 text-[14px] leading-[20px] font-medium text-ink-2 underline underline-offset-4 hover:text-ink cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
             >
               {showAll ? 'Show fewer' : `Show ${hiddenCount} more`}
             </button>
@@ -348,7 +377,7 @@ export const AskPanel = memo(function AskPanel({
               type="button"
               onClick={() => setFormat('chat')}
               aria-pressed={format === 'chat'}
-              className={`min-h-[38px] px-4 rounded-full text-[13px] font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer ${
+              className={`min-h-[44px] px-4 rounded-full text-[13px] font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
                 format === 'chat'
                   ? 'bg-primary-fill text-primary-text'
                   : 'text-ink-2 hover:text-ink'
@@ -360,7 +389,7 @@ export const AskPanel = memo(function AskPanel({
               type="button"
               onClick={() => setFormat('email')}
               aria-pressed={format === 'email'}
-              className={`min-h-[38px] px-4 rounded-full text-[13px] font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer ${
+              className={`min-h-[44px] px-4 rounded-full text-[13px] font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
                 format === 'email'
                   ? 'bg-primary-fill text-primary-text'
                   : 'text-ink-2 hover:text-ink'
@@ -388,7 +417,7 @@ export const AskPanel = memo(function AskPanel({
               <button
                 type="button"
                 onClick={() => setFallbackText(null)}
-                className="min-h-[36px] px-3 rounded-full border border-line-strong text-[13px] text-ink-2 hover:text-ink cursor-pointer"
+                className="min-h-[44px] px-4 rounded-full border border-line-strong text-[13px] text-ink-2 hover:text-ink cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
               >
                 Close
               </button>

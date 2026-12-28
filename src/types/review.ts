@@ -316,6 +316,11 @@ export const SAMPLE_REQUESTS: SampleRequest[] = [
     tag: 'Contradictory',
     text: 'We want a simple site, just a landing page, but customers should be able to create accounts, pay online and chat with support. Launch before Diwali. Keep it minimal but premium.',
   },
+  {
+    id: 'whatsapp-festival',
+    tag: 'WhatsApp · ₹',
+    text: "Hey, urgent! Need an online store for my sister's saree boutique before Raksha Bandhan. Budget is around ₹25,000. Simple 4-5 pages, WhatsApp order button, maybe UPI later. Send quote today pls, photos I will share next week.",
+  },
 ];
 
 export interface StructuredFileField {

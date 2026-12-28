@@ -26,11 +26,11 @@ export const CLASSIFICATION_META: Record<
   UncertaintyClassification,
   { label: string }
 > = {
-  actual_conflict: { label: 'Actual conflict' },
-  missing_decision: { label: 'Missing decision' },
-  scope_uncertainty: { label: 'Scope uncertainty' },
-  dependency: { label: 'Dependency' },
-  approval_dependency: { label: 'Approval dependency' },
+  actual_conflict: { label: 'Conflict' },
+  missing_decision: { label: 'Needs decision' },
+  scope_uncertainty: { label: 'Scope question' },
+  dependency: { label: 'Client dependency' },
+  approval_dependency: { label: 'Approval needed' },
   compatible: { label: 'Compatible' },
 };
 
@@ -159,13 +159,17 @@ export function getQuestionContext(question: AskQuestionState, items: ReviewItem
 }
 
 /**
- * Chat format: short, numbered, no formal greeting, ends with "Thanks!"
+ * Chat format: polite, short plain text suited for WhatsApp or chat apps.
  */
 export function formatChatMessage(questions: AskQuestionState[]): string {
   const selected = questions.filter((q) => q.selected && q.text.trim());
   if (selected.length === 0) return 'Select at least one question to draft a message.';
+  const intro =
+    selected.length === 1
+      ? 'Hi! Before I send a quote, could you clarify one quick thing?'
+      : 'Hi! Before I send a quote, could you clarify a few quick things?';
   const numbered = selected.map((q, idx) => `${idx + 1}. ${q.text.trim()}`).join('\n');
-  return `${numbered}\n\nThanks!`;
+  return `${intro}\n\n${numbered}\n\nThanks!`;
 }
 
 /**
@@ -215,4 +219,29 @@ export function buildWhatsAppUrl(questions: AskQuestionState[]): string {
 export function buildMailtoUrl(questions: AskQuestionState[]): string {
   const { subject, body } = formatEmailParts(questions);
   return `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
+export async function copyTextToClipboard(value: string): Promise<boolean> {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(value);
+      return true;
+    } catch {
+      // Fallback below.
+    }
+  }
+  try {
+    const area = document.createElement('textarea');
+    area.value = value;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(area);
+    return ok;
+  } catch {
+    return false;
+  }
 }

@@ -145,7 +145,7 @@ export function OcrQuickCheckCard({
               type="button"
               disabled={isSubmitting}
               onClick={onUndoAll}
-              className="min-h-[34px] px-3 rounded-full border border-line bg-surface text-ink-2 text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer hover:text-ink hover:border-line-strong disabled:opacity-50"
+              className="min-h-[44px] px-3.5 rounded-full border border-line bg-surface text-ink-2 text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer hover:text-ink hover:border-line-strong disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
             >
               <RotateCcw size={12} aria-hidden="true" />
               <span>Undo all</span>
@@ -156,7 +156,7 @@ export function OcrQuickCheckCard({
             disabled={isSubmitting}
             onClick={onRemove}
             aria-label="Remove uploaded file"
-            className="min-h-[34px] px-3 rounded-full border border-line bg-surface text-ink-2 text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer hover:text-ink hover:border-line-strong disabled:opacity-50"
+            className="min-h-[44px] px-3.5 rounded-full border border-line bg-surface text-ink-2 text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer hover:text-ink hover:border-line-strong disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             <Trash2 size={12} aria-hidden="true" />
             <span>Remove</span>
@@ -259,7 +259,7 @@ export function OcrQuickCheckCard({
                         role="tab"
                         aria-selected={p.page === (activePageObj?.page ?? activePage)}
                         onClick={() => setActivePage(p.page)}
-                        className={`min-h-[30px] px-3 rounded-full border text-[12px] font-medium cursor-pointer ${
+                        className={`min-h-[44px] px-3.5 rounded-full border text-[12px] font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
                           p.page === (activePageObj?.page ?? activePage)
                             ? 'border-ink bg-surface text-ink'
                             : 'border-line bg-transparent text-ink-2 hover:text-ink'
@@ -346,7 +346,7 @@ export function OcrQuickCheckCard({
               type="button"
               disabled={isSubmitting}
               onClick={onGetResults}
-              className="min-h-[32px] px-3 rounded-full border border-conflict-border bg-surface text-ink text-[12px] font-medium cursor-pointer hover:bg-surface-sunk"
+              className="min-h-[44px] px-4 rounded-full border border-conflict-border bg-surface text-ink text-[12px] font-medium cursor-pointer hover:bg-surface-sunk focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
             >
               Retry
             </button>
@@ -360,7 +360,7 @@ export function OcrQuickCheckCard({
           <button
             type="button"
             onClick={() => setShowAllText((v) => !v)}
-            className="text-[13px] font-medium text-ink-2 hover:text-ink inline-flex items-center gap-1 cursor-pointer"
+            className="min-h-[44px] text-[13px] font-medium text-ink-2 hover:text-ink inline-flex items-center gap-1 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             {showAllText ? <ChevronUp size={15} aria-hidden="true" /> : <ChevronDown size={15} aria-hidden="true" />}
             <span>{showAllText ? 'Hide full text' : 'View text'}</span>
@@ -373,7 +373,7 @@ export function OcrQuickCheckCard({
           type="button"
           disabled={isSubmitting || assembledText.trim().length === 0}
           onClick={onGetResults}
-          className="min-h-[42px] px-5 rounded-full bg-primary-fill text-primary-text text-[14px] font-medium inline-flex items-center gap-2 cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-50 disabled:cursor-default"
+          className="min-h-[44px] px-5 rounded-full bg-primary-fill text-primary-text text-[14px] font-medium inline-flex items-center gap-2 cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-50 disabled:cursor-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
         >
           <span>{isSubmitting ? 'Analysing...' : 'Get results'}</span>
           {!isSubmitting && <ArrowRight size={15} aria-hidden="true" />}

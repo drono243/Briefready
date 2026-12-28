@@ -1162,20 +1162,22 @@ export default function App() {
       setError(null);
 
       if (!candidate) {
-        setError({ message: 'Paste a client request before starting the review.' });
+        setError({
+          message: 'Paste a client message first, upload a file, or pick a sample below.',
+        });
         return;
       }
 
       if (candidate.length < MIN_REQUEST_LENGTH) {
         setError({
-          message: `Add a little more context. Requests must be at least ${MIN_REQUEST_LENGTH} characters (currently ${candidate.length}).`,
+          message: `This message is too short to review (${candidate.length} of ${MIN_REQUEST_LENGTH} characters). Paste the full message or add what the client wants, deadline, or budget.`,
         });
         return;
       }
 
       if (candidate.length > MAX_REQUEST_CHARS) {
         setError({
-          message: `Shorten the request to ${MAX_REQUEST_CHARS.toLocaleString('en-US')} characters or fewer (currently ${candidate.length.toLocaleString('en-US')}).`,
+          message: `This message is too long (${candidate.length.toLocaleString('en-US')} characters). Shorten it to ${MAX_REQUEST_CHARS.toLocaleString('en-US')} characters or fewer, or remove older quoted replies.`,
         });
         return;
       }
@@ -1441,7 +1443,7 @@ export default function App() {
         }
         const errObj = {
           message: formatApiErrorMessage(
-            'Network error while reaching the review service. Check your connection and try again.',
+            'Could not connect to run the review. Check your internet connection and tap Retry. Your text is still saved here.',
             'E-NET'
           ),
           canRetry: true,
