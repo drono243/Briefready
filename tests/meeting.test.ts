@@ -355,19 +355,58 @@ async function runTests() {
       assert.equal(body413.code, 'TOO_LARGE');
       assert.match(body413.error ?? '', /3 MB/);
 
-      // Security headers allow microphone=(self) and media-src blob: (enforced in production mode)
+      // Security headers allow microphone=(self), display-capture=(self), and media-src blob: (enforced in production mode)
       const serverAppSrc = fs.readFileSync(path.resolve('server/app.ts'), 'utf8');
       assert.match(serverAppSrc, /microphone=\(self\)/);
+      assert.match(serverAppSrc, /display-capture=\(self\)/);
       assert.match(serverAppSrc, /media-src 'self' blob: data:/);
+
+      const isProd = process.env.NODE_ENV === 'production';
+      const assertApiSecurityHeaders = (res: Response) => {
+        assert.match(res.headers.get('cache-control') ?? '', /no-store/i);
+        assert.ok((res.headers.get('x-request-id') ?? '').length > 0);
+        const permissionsPolicy = res.headers.get('permissions-policy') ?? '';
+        if (isProd || permissionsPolicy) {
+          assert.match(permissionsPolicy, /microphone=\(self\)/i);
+          assert.match(permissionsPolicy, /display-capture=\(self\)/i);
+        }
+        const csp = res.headers.get('content-security-policy') ?? '';
+        if (isProd || csp) {
+          assert.match(csp, /media-src[^;]*blob:/i);
+        }
+      };
+
+      // Always-available endpoint (never calls Gemini) verifies security headers at HTTP 200
+      const configRes = await fetch(`${baseUrl}/api/config`);
+      assert.equal(configRes.status, 200);
+      assertApiSecurityHeaders(configRes);
+
+      // /api/health legitimately returns 503 when GEMINI_API_KEY is unset or Gemini is unavailable
+      const hasGeminiKey = Boolean(process.env.GEMINI_API_KEY?.trim());
       const healthRes = await fetch(`${baseUrl}/api/health`);
-      assert.equal(healthRes.status, 200);
-      const permissionsPolicy = healthRes.headers.get('permissions-policy') ?? '';
-      if (permissionsPolicy) {
-        assert.match(permissionsPolicy, /microphone=\(self\)/i);
+      assertApiSecurityHeaders(healthRes);
+      assert.ok(
+        healthRes.status === 200 || healthRes.status === 503,
+        `Expected /api/health status 200 or 503, got ${healthRes.status}`
+      );
+      const healthJson = (await healthRes.json()) as {
+        ok?: boolean;
+        model?: string | null;
+        errorCode?: string | null;
+      };
+      if (isProd) {
+        assert.deepEqual(Object.keys(healthJson), ['ok']);
       }
-      const csp = healthRes.headers.get('content-security-policy') ?? '';
-      if (csp) {
-        assert.match(csp, /media-src[^;]*blob:/i);
+      if (!hasGeminiKey) {
+        assert.equal(healthRes.status, 503);
+        assert.equal(healthJson.ok, false);
+        if (!isProd) {
+          assert.equal(healthJson.errorCode, 'MISSING_KEY');
+        }
+      } else if (healthRes.status === 200) {
+        assert.equal(healthJson.ok, true);
+      } else {
+        assert.equal(healthJson.ok, false);
       }
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -454,6 +493,52 @@ async function runTests() {
     const serverAppSrc = fs.readFileSync(path.resolve('server/app.ts'), 'utf8');
     assert.match(serverAppSrc, /display-capture=\(self\)/);
     assert.match(serverAppSrc, /limit:\s*'4\.2mb'/);
+  });
+
+  await test('8. GET /api/health returns 503 with ok:false and preserves security headers when GEMINI_API_KEY is missing', async () => {
+    const prevKey = process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    const isProd = process.env.NODE_ENV === 'production';
+    const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+    try {
+      const res = await fetch(`${baseUrl}/api/health`);
+      assert.equal(res.status, 503);
+      assert.match(res.headers.get('cache-control') ?? '', /no-store/i);
+      assert.ok((res.headers.get('x-request-id') ?? '').length > 0);
+      const permissionsPolicy = res.headers.get('permissions-policy') ?? '';
+      if (isProd || permissionsPolicy) {
+        assert.match(permissionsPolicy, /microphone=\(self\)/i);
+        assert.match(permissionsPolicy, /display-capture=\(self\)/i);
+      }
+      const csp = res.headers.get('content-security-policy') ?? '';
+      if (isProd || csp) {
+        assert.match(csp, /media-src[^;]*blob:/i);
+      }
+      const body = (await res.json()) as {
+        ok?: boolean;
+        model?: string | null;
+        errorCode?: string | null;
+      };
+      assert.equal(body.ok, false);
+      if (isProd) {
+        assert.deepEqual(Object.keys(body), ['ok']);
+      } else {
+        assert.equal(body.model, null);
+        assert.equal(body.errorCode, 'MISSING_KEY');
+      }
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (prevKey === undefined) {
+        delete process.env.GEMINI_API_KEY;
+      } else {
+        process.env.GEMINI_API_KEY = prevKey;
+      }
+    }
   });
 
   console.log(`\nSummary: ${passed} passed, ${failed} failed`);
