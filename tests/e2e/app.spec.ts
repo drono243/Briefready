@@ -72,7 +72,7 @@ test.describe('BriefReady critical flows', () => {
     await page.getByRole('button', { name: /close meeting recorder/i }).click();
 
     // Sample meeting -> Quick check -> Get results -> meeting source banner
-    await page.getByRole('button', { name: /try sample meeting/i }).click();
+    await page.locator('#hero-intake').getByRole('button', { name: 'Try sample meeting' }).click();
     const quickCheck = page.getByRole('region', { name: /quick check meeting transcript/i });
     await expect(quickCheck).toBeVisible();
     const quickCheckFits = await quickCheck.evaluate((el) => {
