@@ -768,6 +768,62 @@ runTest('32. Form dropdown budgets, preview vs approval milestones, and negated 
   );
 });
 
+runTest('33. Backup rules detect stated relative deadlines as timeline info and do not treat "soon" or "asap" as deadlines', () => {
+  const deadlineCases = [
+    { text: 'Build a marketing website. Please deliver it in 2 weeks.', expected: 'in 2 weeks' },
+    { text: 'Redesign our storefront. We need everything complete within 10 days.', expected: 'within 10 days' },
+    { text: 'Create a portfolio site. Finish in a month.', expected: 'in a month' },
+    { text: 'Build a booking site. First release within 3 business days.', expected: 'within 3 business days' },
+    { text: 'Build an app landing page. Ready in two weeks.', expected: 'in two weeks' },
+  ];
+
+  for (const { text, expected } of deadlineCases) {
+    const partial = buildPartialReview(text);
+    const timelineItem = partial.items.find(
+      (i) =>
+        i.topic === 'timeline' &&
+        i.status === 'unclear' &&
+        i.label.startsWith('Relative timeframe:') &&
+        (i.quote ?? '').toLowerCase() === expected.toLowerCase()
+    );
+    assert.ok(
+      timelineItem,
+      `Expected relative timeline item "${expected}" for "${text}", got: ${JSON.stringify(
+        partial.items.filter((i) => i.topic === 'timeline')
+      )}`
+    );
+    assert.ok(
+      !partial.items.some((i) => i.topic === 'timeline' && i.status === 'missing'),
+      `Timeline should not be marked missing when "${expected}" is stated`
+    );
+  }
+
+  const vagueCases = [
+    { text: 'Build a marketing website soon.', term: 'soon' },
+    { text: 'Build a marketing website ASAP.', term: 'asap' },
+  ];
+
+  for (const { text, term } of vagueCases) {
+    const partial = buildPartialReview(text);
+    const timelineItems = partial.items.filter((i) => i.topic === 'timeline');
+    assert.ok(
+      timelineItems.every((i) => i.status !== 'confirmed'),
+      `"${term}" must never be treated as a confirmed deadline: ${JSON.stringify(timelineItems)}`
+    );
+    assert.ok(
+      timelineItems.every((i) => !i.label.startsWith('Relative timeframe:') && i.label !== 'Timeline mentioned'),
+      `"${term}" must not be labelled as a stated deadline or relative timeframe: ${JSON.stringify(timelineItems)}`
+    );
+    const vagueItem = timelineItems.find(
+      (i) => i.status === 'unclear' && i.label === `Vague term: "${term}"`
+    );
+    assert.ok(
+      vagueItem,
+      `Expected "${term}" to remain flagged only as a vague term, got: ${JSON.stringify(timelineItems)}`
+    );
+  }
+});
+
 const failed = results.filter((r) => !r.passed);
 console.log(`\nSummary: ${results.length - failed.length}/${results.length} tests passed.`);
 if (failed.length > 0) {

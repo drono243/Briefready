@@ -302,7 +302,7 @@ const MONTH_WITHOUT_YEAR_PATTERN = new RegExp(
 );
 
 const RELATIVE_DATE_PATTERN =
-  /\b(next\s+(?:week|month|quarter|year|friday|monday|tuesday|wednesday|thursday)|this\s+(?:week|month|weekend)|end\s+of\s+(?:the\s+)?(?:week|month|quarter|year)|tomorrow|tonight|q[1-4](?!\s*\d{4}))\b/gi;
+  /\b(next\s+(?:week|month|quarter|year|friday|monday|tuesday|wednesday|thursday)|this\s+(?:week|month|weekend)|end\s+of\s+(?:the\s+)?(?:week|month|quarter|year)|tomorrow|tonight|q[1-4](?!\s*\d{4})|(?:in|within)\s+(?:an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d+)\s+(?:business\s+|working\s+)?(?:day|week|month|year)s?)\b/gi;
 
 const BUDGET_NO_CURRENCY_PATTERN =
   /(?:budget\s+(?:is|of|around|about|approx\.?|roughly)?\s*|around\s+|approx\.?\s+|about\s+)(\d[\d,]*(?:\.\d+)?\s*[kKmM]?)\b/gi;
@@ -499,7 +499,7 @@ const KEYWORD_TOPIC_CHECKS: Array<{
   },
   { topic: 'content', regex: /\b(copy|content|text|articles?|blog posts?|write)\b/i, label: 'Content source mentioned' },
   { topic: 'assets', regex: /\b(photos?|images?|logo|brand|videos?|send the photos)\b/i, label: 'Asset responsibility stated' },
-  { topic: 'timeline', regex: /\b(launch|live|deadline|by\s+\w+|before\s+\w+|asap|quickly|soon)\b/i, label: 'Timeline mentioned' },
+  { topic: 'timeline', regex: /\b(launch|live|deadline|by\s+\w+|before\s+\w+)\b/i, label: 'Timeline mentioned' },
   { topic: 'budget', regex: /\b(budget|\d+\s*k|\$\d+|£\d+|€\d+|₹\d+)\b/i, label: 'Budget mentioned' },
   { topic: 'hosting', regex: /\b(host|hosting|domain|server|aws|vercel|netlify)\b/i, label: 'Hosting mentioned' },
   { topic: 'maintenance', regex: /\b(maint|maintenance|support plan|updates? after|ongoing)\b/i, label: 'Maintenance mentioned' },
