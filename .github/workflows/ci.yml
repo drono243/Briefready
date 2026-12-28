@@ -14,13 +14,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run lint:security
-      - run: npm test
-      - run: NODE_ENV=production npm run build
-      - run: npm run verify:prod
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Cache Bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run lint:security
+      - run: bun run test
+      - run: NODE_ENV=production bun run build
+      - run: bun run verify:prod
 
   e2e:
     runs-on: ubuntu-latest
@@ -30,11 +39,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm install --no-save @playwright/test
-      - run: npx playwright install --with-deps chromium
-      - run: NODE_ENV=production npm run build
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Cache Bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install --with-deps chromium
+      - run: NODE_ENV=production bun run build
       - name: Run Playwright E2E against production server
         env:
           NODE_ENV: production
@@ -43,12 +60,20 @@ jobs:
         run: |
           node server.ts &
           SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+          READY=0
           for i in $(seq 1 30); do
-            curl -sf http://127.0.0.1:3000/api/config >/dev/null && break
+            if curl -sf http://127.0.0.1:3000/api/config >/dev/null; then
+              READY=1
+              break
+            fi
             sleep 1
           done
-          npx playwright test
-          kill $SERVER_PID || true
+          if [ "$READY" -ne 1 ]; then
+            echo "Production server did not become ready on port 3000."
+            exit 1
+          fi
+          bunx playwright test
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
