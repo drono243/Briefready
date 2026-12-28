@@ -113,7 +113,7 @@ export default function Contact({
                 </p>
                 <a
                   href={generalMailto}
-                  className="font-mono text-[14px] leading-[20px] text-ink underline underline-offset-4 hover:opacity-80 break-all"
+                  className="text-[14px] leading-[20px] font-medium text-ink underline underline-offset-4 hover:opacity-80 break-all"
                 >
                   {supportEmail}
                 </a>
@@ -130,19 +130,19 @@ export default function Contact({
           <InfoCallout title="Direct support email unavailable">
             <p>
               No public support email address has been configured for this deployment (
-              <code className="font-mono text-[13px] px-1.5 py-0.5 rounded bg-surface-sunk border border-line text-ink">
+              <code className="text-[13px] font-medium px-1.5 py-0.5 rounded bg-surface-sunk border border-line text-ink">
                 VITE_SUPPORT_EMAIL
               </code>{' '}
               is currently unset). Public bug reports and product feedback can be submitted via
               GitHub Issues below; direct email inquiries are unavailable until an operator sets{' '}
-              <code className="font-mono text-[13px] px-1.5 py-0.5 rounded bg-surface-sunk border border-line text-ink">
+              <code className="text-[13px] font-medium px-1.5 py-0.5 rounded bg-surface-sunk border border-line text-ink">
                 VITE_SUPPORT_EMAIL
               </code>{' '}
               to a monitored inbox (for example in Vercel project settings) and redeploys.
             </p>
             <p className="text-ink-3">
               Expected variable format:{' '}
-              <code className="font-mono text-[13px] text-ink-2">
+              <code className="text-[13px] font-medium text-ink-2">
                 {SITE_CONFIG.supportEmailPlaceholder}
               </code>
             </p>
@@ -169,7 +169,7 @@ export default function Contact({
                   ? 'Your note was forwarded to the operator feedback webhook.'
                   : 'Your note was logged on the server (set FEEDBACK_WEBHOOK_URL to forward submissions automatically).'}
               </p>
-              <p className="text-[12px] text-ink-3 font-mono">Reference: {submittedInfo.id}</p>
+              <p className="text-[13px] font-medium text-ink-3 tabular-nums">Reference: {submittedInfo.id}</p>
               <button
                 type="button"
                 onClick={() => setSubmittedInfo(null)}

@@ -23,7 +23,7 @@ export default function NotFound({
   return (
     <div className="min-h-screen bg-canvas text-ink flex flex-col overflow-x-clip">
       <main className="flex-1 w-full max-w-[680px] mx-auto px-5 sm:px-8 pt-[140px] sm:pt-[160px] pb-24 flex flex-col justify-center">
-        <p className="font-mono text-xs uppercase tracking-[0.06em] text-ink-3">
+        <p className="text-[13px] leading-[18px] font-medium text-ink-3 tabular-nums">
           404 &middot; Page not found
         </p>
         <h1

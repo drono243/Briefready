@@ -740,7 +740,7 @@ export const AnnotatedPaper = memo(function AnnotatedPaper({
           <h2 className="text-[15px] leading-[22px] font-medium text-ink">
             {isMultiSource ? 'Request and replies' : 'Original request'}
           </h2>
-          <span className="type-mono-counter text-ink-3">
+          <span className="type-counter text-ink-3">
             {isMultiSource
               ? `${effectiveSources.length} messages`
               : `${requestText.length} chars`}
@@ -805,7 +805,7 @@ export const AnnotatedPaper = memo(function AnnotatedPaper({
                             {timeLabel}
                           </span>
                         )}
-                        <span className="type-mono-counter text-ink-3">
+                        <span className="type-counter text-ink-3">
                           {source.text.length} chars
                         </span>
                       </div>

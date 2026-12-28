@@ -163,7 +163,6 @@ html[data-theme="dark"] {
 @theme {
   --font-display: "Hanken Grotesk", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-sans: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
   --color-canvas: var(--bg);
   --color-surface: var(--surface);
@@ -216,6 +215,13 @@ html[data-theme="dark"] {
     line-height: 24px;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: inherit;
   }
 
   ::selection {
@@ -484,10 +490,11 @@ html[data-vt-dir="close"]::view-transition-old(root) {
   text-wrap: balance;
 }
 
-.type-mono-counter {
-  font-family: var(--font-mono);
+.type-counter {
+  font-family: var(--font-sans);
   font-size: 13px;
   line-height: 20px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
@@ -550,7 +557,7 @@ html[data-vt-dir="close"]::view-transition-old(root) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 10px;
   line-height: 14px;
   font-weight: 600;
@@ -1166,7 +1173,7 @@ html[data-theme="dark"] {
   }
 
   .up-pct {
-    font-family: var(--font-mono);
+    font-family: var(--font-sans);
     font-size: 13px;
     line-height: 20px;
     color: var(--stage-muted);

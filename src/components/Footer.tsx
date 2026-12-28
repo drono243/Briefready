@@ -56,7 +56,7 @@ export const Footer = memo(function Footer({
 
           <div className="grid grid-cols-2 gap-10 sm:gap-14">
             <nav aria-label="Product" className="space-y-3">
-              <p className="font-mono text-xs uppercase tracking-[0.06em] text-ink-3">
+              <p className="text-[13px] leading-[18px] font-medium text-ink-3">
                 Product
               </p>
               <ul className="space-y-2 list-none p-0 m-0 text-[14px] leading-[20px]">
@@ -120,7 +120,7 @@ export const Footer = memo(function Footer({
             </nav>
 
             <nav aria-label="Legal" className="space-y-3">
-              <p className="font-mono text-xs uppercase tracking-[0.06em] text-ink-3">
+              <p className="text-[13px] leading-[18px] font-medium text-ink-3">
                 Legal
               </p>
               <ul className="space-y-2 list-none p-0 m-0 text-[14px] leading-[20px]">

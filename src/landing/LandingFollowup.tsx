@@ -59,7 +59,7 @@ function ExampleReplySheet({
     <div className="rounded-[18px] border border-line bg-surface-raised p-4 sm:p-5 space-y-3 h-full">
       <div className="flex items-baseline justify-between gap-2 pb-2.5 border-b border-line">
         <span className="text-[13px] leading-[18px] font-medium text-ink">Reply 1</span>
-        <span className="type-mono-counter text-ink-3">{text.length} chars</span>
+        <span className="type-counter text-ink-3">{text.length} chars</span>
       </div>
       <div className="paper-ruled rounded-[12px] border border-line bg-surface p-4 text-[15px] leading-[26px] text-ink">
         {pieces.map((p, idx) =>
@@ -130,7 +130,7 @@ const FEATURE_TILES: FeatureTileDef[] = [
               <mark className="inline rounded-[6px] bg-conflict-bg px-1.5 py-0.5 text-ink underline decoration-conflict-border underline-offset-4">
                 &ldquo;{exampleConflict.conflict.a.quote}&rdquo;
               </mark>
-              <span className="ml-1.5 font-mono text-[11px] leading-[14px] font-medium text-conflict align-middle">
+              <span className="ml-1.5 text-[11px] leading-[14px] font-medium text-conflict align-middle tabular-nums">
                 C1
               </span>
             </p>
@@ -144,7 +144,7 @@ const FEATURE_TILES: FeatureTileDef[] = [
               <mark className="inline rounded-[6px] bg-conflict-bg px-1.5 py-0.5 text-ink underline decoration-conflict-border underline-offset-4">
                 &ldquo;{exampleConflict.conflict.b.quote}&rdquo;
               </mark>
-              <span className="ml-1.5 font-mono text-[11px] leading-[14px] font-medium text-conflict align-middle">
+              <span className="ml-1.5 text-[11px] leading-[14px] font-medium text-conflict align-middle tabular-nums">
                 C1
               </span>
             </p>

@@ -234,7 +234,7 @@ export function LandingScanOcr({ onTrySampleScan }: LandingScanOcrProps) {
         {/* Left editorial column (5 cols) — asymmetric side-by-side layout */}
         <div className="lg:col-span-5 space-y-6 lg:sticky lg:top-[112px]">
           <div className="space-y-3">
-            <span className="scan-copy-in inline-block text-[12px] leading-[16px] font-medium text-ink-3 tracking-[0.04em] uppercase">
+            <span className="scan-copy-in inline-block text-[13px] leading-[18px] font-medium text-ink-3">
               Example · Documents &amp; scans
             </span>
             <h2
@@ -255,7 +255,7 @@ export function LandingScanOcr({ onTrySampleScan }: LandingScanOcrProps) {
                 <h3 className="text-[14px] leading-[20px] font-medium text-ink">
                   Text documents
                 </h3>
-                <span className="type-mono-counter text-[12px] text-ink-3 tabular-nums">
+                <span className="type-counter text-[12px] text-ink-3 tabular-nums">
                   Up to 5 MB
                 </span>
               </div>
@@ -269,7 +269,7 @@ export function LandingScanOcr({ onTrySampleScan }: LandingScanOcrProps) {
                 <h3 className="text-[14px] leading-[20px] font-medium text-ink">
                   Scans and images
                 </h3>
-                <span className="type-mono-counter text-[12px] text-ink-3 tabular-nums">
+                <span className="type-counter text-[12px] text-ink-3 tabular-nums">
                   Up to 3 MB
                 </span>
               </div>
@@ -319,7 +319,7 @@ export function LandingScanOcr({ onTrySampleScan }: LandingScanOcrProps) {
                     <path d="M3.5 2.75A1.25 1.25 0 0 1 4.75 1.5h7.5l4.25 4.25v13.5a1.25 1.25 0 0 1-1.25 1.25H4.75a1.25 1.25 0 0 1-1.25-1.25V2.75Z" stroke="currentColor" strokeWidth="1.35" />
                     <path d="M12 1.75v4.25h4.25" stroke="currentColor" strokeWidth="1.35" strokeLinejoin="round" />
                   </svg>
-                  <span className="type-mono-counter text-[12px] leading-[15px] font-medium text-ink">
+                  <span className="type-counter text-[12px] leading-[15px] font-medium text-ink">
                     {card.ext}
                   </span>
                   <span className="text-[11px] leading-[13px] text-ink-3">
@@ -352,7 +352,7 @@ export function LandingScanOcr({ onTrySampleScan }: LandingScanOcrProps) {
                   Page 1 of 2 · Fictional example scan
                 </span>
               </div>
-              <span className="type-mono-counter text-[12px] text-unclear tabular-nums">
+              <span className="type-counter text-[12px] text-unclear tabular-nums">
                 1 line flagged
               </span>
             </div>
@@ -368,7 +368,7 @@ export function LandingScanOcr({ onTrySampleScan }: LandingScanOcrProps) {
                   }`}
                 >
                   <div className="flex items-start gap-3">
-                    <span className="type-mono-counter text-[11px] leading-[21px] text-ink-3 tabular-nums shrink-0 w-4 text-right">
+                    <span className="type-counter text-[11px] leading-[21px] text-ink-3 tabular-nums shrink-0 w-4 text-right">
                       {line.lineNum}
                     </span>
                     <div className="min-w-0 flex-1 space-y-1">

@@ -145,7 +145,7 @@ export function OrganizersSpeedSection() {
     <section id="org-speed" className="scroll-mt-[100px] space-y-8">
       {/* Header + Main Message */}
       <div className="org-reveal is-visible space-y-2 max-w-[680px]">
-        <p className="font-mono text-xs font-medium tracking-[0.06em] uppercase text-ink-3">
+        <p className="text-[13px] leading-[18px] font-medium text-ink-3 tabular-nums">
           09 · Performance
         </p>
         <h2 className="font-display text-[26px] leading-[32px] sm:text-[32px] sm:leading-[38px] font-medium tracking-[-0.02em] text-ink">
@@ -165,7 +165,7 @@ export function OrganizersSpeedSection() {
       {/* Philosophy Callout */}
       <div className="card-surface rounded-xl p-6 sm:p-8 space-y-6">
         <div className="rounded-xl border border-line-strong bg-surface-sunk p-5 sm:p-6">
-          <p className="font-mono text-xs uppercase tracking-[0.06em] text-ink-3 mb-2">
+          <p className="text-[13px] leading-[18px] font-medium text-ink-3 mb-2">
             Engineering philosophy
           </p>
           <p className="font-display text-[21px] leading-[29px] sm:text-[25px] sm:leading-[33px] font-medium text-ink">
@@ -202,7 +202,7 @@ export function OrganizersSpeedSection() {
                   <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
-                  <p className="font-mono text-[11px] uppercase tracking-[0.04em] text-ink-3">
+                  <p className="text-[13px] leading-[18px] font-medium text-ink-3">
                     Principle {letter}
                   </p>
                   <h4 className="text-[15px] leading-[20px] font-medium text-ink">{title}</h4>
@@ -229,7 +229,7 @@ export function OrganizersSpeedSection() {
       <div className="card-surface rounded-xl p-6 sm:p-8 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 border-b border-line">
           <div className="space-y-1">
-            <p className="font-mono text-xs uppercase tracking-[0.06em] text-ink-3">
+            <p className="text-[13px] leading-[18px] font-medium text-ink-3">
               Production build comparison
             </p>
             <h3 className="font-display text-[22px] leading-[28px] sm:text-[26px] sm:leading-[32px] font-medium text-ink">
@@ -237,10 +237,10 @@ export function OrganizersSpeedSection() {
             </h3>
           </div>
           <div className="rounded-xl border border-confirmed-border bg-confirmed-bg px-4 py-3 shrink-0">
-            <p className="font-mono text-[11px] uppercase tracking-[0.04em] text-confirmed">
+            <p className="text-[13px] leading-[18px] font-medium text-confirmed">
               Preloaded initial JS
             </p>
-            <p className="font-mono text-[18px] leading-[24px] font-medium text-ink tabular-nums mt-0.5">
+            <p className="text-[18px] leading-[24px] font-medium text-ink tabular-nums mt-0.5">
               644.2 KB &rarr; 320.06 KB
             </p>
           </div>
@@ -251,7 +251,7 @@ export function OrganizersSpeedSection() {
           <div className="space-y-1.5">
             <div className="flex items-baseline justify-between gap-2 text-[13px]">
               <span className="font-medium text-ink-2">Before optimization (single initial bundle)</span>
-              <span className="font-mono text-ink tabular-nums">644.2 KB</span>
+              <span className="font-medium text-ink tabular-nums">644.2 KB</span>
             </div>
             <div className="h-3 w-full rounded-full bg-surface-sunk border border-line overflow-hidden">
               <div className="h-full w-full rounded-full bg-ink-3/60" />
@@ -263,7 +263,7 @@ export function OrganizersSpeedSection() {
               <span className="font-medium text-ink">
                 After optimization (99.84 KB entry + 220.22 KB preloaded vendor/runtime/review)
               </span>
-              <span className="font-mono font-medium text-confirmed tabular-nums">
+              <span className="font-medium text-confirmed tabular-nums">
                 320.06 KB (99.13 KB gzip)
               </span>
             </div>
@@ -286,7 +286,7 @@ export function OrganizersSpeedSection() {
         <div className="rounded-xl border border-line overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-line bg-surface-sunk text-xs font-mono uppercase tracking-[0.04em] text-ink-3">
+              <tr className="border-b border-line bg-surface-sunk text-[13px] leading-[18px] font-medium text-ink-3">
                 <th className="py-2.5 px-4 font-medium">Metric</th>
                 <th className="py-2.5 px-4 font-medium">Before</th>
                 <th className="py-2.5 px-4 font-medium">After</th>
@@ -296,11 +296,11 @@ export function OrganizersSpeedSection() {
               {BUILD_METRICS.map((row) => (
                 <tr key={row.metric} className="align-top">
                   <td className="py-3 px-4 text-ink font-medium">{row.metric}</td>
-                  <td className="py-3 px-4 font-mono text-[13px] text-ink-2 tabular-nums">
+                  <td className="py-3 px-4 text-[13px] text-ink-2 tabular-nums">
                     {row.before}
                   </td>
                   <td
-                    className={`py-3 px-4 font-mono text-[13px] tabular-nums ${
+                    className={`py-3 px-4 text-[13px] tabular-nums ${
                       row.highlight ? 'font-medium text-confirmed' : 'text-ink'
                     }`}
                   >
@@ -341,24 +341,24 @@ export function OrganizersSpeedSection() {
           </ul>
 
           <div className="rounded-xl border border-line bg-surface-sunk p-4 space-y-2">
-            <p className="font-mono text-[11px] uppercase tracking-[0.04em] text-ink-3">
+            <p className="text-[13px] leading-[18px] font-medium text-ink-3">
               What this number measures
             </p>
             <p>
               The <strong className="font-medium text-ink">320.06 KB</strong> figure reflects the
-              initial bundle-split milestone (entry <code className="font-mono text-xs">99.84 KB</code>{' '}
+              initial bundle-split milestone (entry <code className="text-[13px] font-medium tabular-nums">99.84 KB</code>{' '}
               plus React vendor, runtime, and shared review chunks) compared against the original{' '}
-              <code className="font-mono text-xs">644.2 KB</code> single bundle rather than comparing{' '}
-              <code className="font-mono text-xs">99.84 KB</code> alone.
+              <code className="text-[13px] font-medium tabular-nums">644.2 KB</code> single bundle rather than comparing{' '}
+              <code className="text-[13px] font-medium tabular-nums">99.84 KB</code> alone.
             </p>
             <p>
               After adding multi-project management, custom dropdowns, and deferred loading, the
               current production build measures <strong className="font-medium text-ink">334.16 kB</strong>{' '}
-              of initially preloaded JS (<code className="font-mono text-xs">104.15 kB</code> gzip,{' '}
-              <code className="font-mono text-xs">103.40 kB</code> entry chunk) and{' '}
-              <code className="font-mono text-xs">73.89 kB</code> CSS (<code className="font-mono text-xs">14.37 kB</code> gzip)&mdash;about{' '}
+              of initially preloaded JS (<code className="text-[13px] font-medium tabular-nums">104.15 kB</code> gzip,{' '}
+              <code className="text-[13px] font-medium tabular-nums">103.40 kB</code> entry chunk) and{' '}
+              <code className="text-[13px] font-medium tabular-nums">73.89 kB</code> CSS (<code className="text-[13px] font-medium tabular-nums">14.37 kB</code> gzip)&mdash;about{' '}
               <strong className="font-medium text-ink">48.1%</strong> smaller than the original{' '}
-              <code className="font-mono text-xs">644.2 KB</code> bundle.
+              <code className="text-[13px] font-medium tabular-nums">644.2 KB</code> bundle.
             </p>
             <p>
               Reduced preloaded JavaScript does not equal a proportional speed-up across every
@@ -393,7 +393,7 @@ export function OrganizersSpeedSection() {
                     <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
                   </span>
                   <div className="min-w-0">
-                    <p className="font-mono text-[11px] uppercase tracking-[0.04em] text-ink-3">
+                    <p className="text-[13px] leading-[18px] font-medium text-ink-3">
                       {num}
                     </p>
                     <h4 className="text-[15px] leading-[20px] font-medium text-ink">{title}</h4>
@@ -402,14 +402,14 @@ export function OrganizersSpeedSection() {
 
                 <div className="space-y-3 text-[13px] leading-[19px]">
                   <div className="rounded-lg bg-surface-sunk p-3 space-y-1">
-                    <p className="font-mono text-[11px] uppercase tracking-[0.04em] text-ink-3">
+                    <p className="text-[13px] leading-[18px] font-medium text-ink-3">
                       Before
                     </p>
                     <p className="text-ink-2">{before}</p>
                   </div>
 
                   <div className="rounded-lg border border-confirmed-border bg-confirmed-bg p-3 space-y-1">
-                    <p className="font-mono text-[11px] uppercase tracking-[0.04em] text-confirmed">
+                    <p className="text-[13px] leading-[18px] font-medium text-confirmed">
                       After
                     </p>
                     <p className="text-ink">{after}</p>
@@ -430,7 +430,7 @@ export function OrganizersSpeedSection() {
       <div className="card-surface rounded-xl p-6 sm:p-8 grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="space-y-4">
           <div className="space-y-1">
-            <p className="font-mono text-xs uppercase tracking-[0.06em] text-ink-3">
+            <p className="text-[13px] leading-[18px] font-medium text-ink-3">
               Process
             </p>
             <h3 className="text-[18px] leading-[24px] font-medium text-ink">
@@ -441,7 +441,7 @@ export function OrganizersSpeedSection() {
           <ol className="space-y-2.5">
             {TIMELINE_STEPS.map((step, index) => (
               <li key={step} className="flex items-start gap-3 text-[14px] leading-[20px]">
-                <span className="shrink-0 w-6 h-6 rounded-md bg-surface-sunk border border-line text-xs font-mono font-medium text-ink flex items-center justify-center tabular-nums mt-0.5">
+                <span className="shrink-0 w-6 h-6 rounded-md bg-surface-sunk border border-line text-[13px] font-medium text-ink flex items-center justify-center tabular-nums mt-0.5">
                   {index + 1}
                 </span>
                 <span className="text-ink-2 pt-0.5">{step}</span>
@@ -452,7 +452,7 @@ export function OrganizersSpeedSection() {
 
         <div className="space-y-4">
           <div className="space-y-1">
-            <p className="font-mono text-xs uppercase tracking-[0.06em] text-ink-3">
+            <p className="text-[13px] leading-[18px] font-medium text-ink-3">
               Reported verification
             </p>
             <h3 className="text-[18px] leading-[24px] font-medium text-ink">

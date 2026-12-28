@@ -788,8 +788,8 @@ export default function Auth({
                     <Info size={16} strokeWidth={1.75} aria-hidden="true" className="shrink-0 mt-0.5 text-ink-3" />
                     <p>
                       Demo account. Email{' '}
-                      <span className="font-mono text-ink">{DEMO_EMAIL}</span>, password{' '}
-                      <span className="font-mono text-ink">{DEMO_PASSWORD}</span>.
+                      <span className="font-medium text-ink">{DEMO_EMAIL}</span>, password{' '}
+                      <span className="font-medium text-ink">{DEMO_PASSWORD}</span>.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-4 pl-6">

@@ -726,7 +726,7 @@ export function MeetingRecorderModal({
               ) : (
                 <div className="space-y-4">
                   <div className="space-y-1">
-                    <p className="font-mono text-[30px] leading-[36px] text-ink tabular-nums">
+                    <p className="text-[30px] leading-[36px] font-medium text-ink tabular-nums">
                       {formatTimestamp(elapsedSec)}
                       <span className="text-[14px] text-ink-3 font-normal"> / 10:00</span>
                     </p>
@@ -833,7 +833,7 @@ export function MeetingRecorderModal({
               ) : (
                 <div className="space-y-4 text-center">
                   <div className="space-y-1">
-                    <p className="font-mono text-[30px] leading-[36px] text-ink tabular-nums">
+                    <p className="text-[30px] leading-[36px] font-medium text-ink tabular-nums">
                       {formatTimestamp(elapsedSec)}
                       <span className="text-[14px] text-ink-3 font-normal"> / 10:00</span>
                     </p>

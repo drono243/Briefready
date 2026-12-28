@@ -289,7 +289,7 @@ export default function Projects({
         {/* Dashboard header */}
         <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-5">
           <div className="space-y-2 max-w-[620px]">
-            <p className="font-mono text-xs uppercase tracking-[0.06em] text-ink-3">
+            <p className="text-[13px] leading-[18px] font-medium text-ink-3">
               Workspace
             </p>
             <h1
@@ -336,7 +336,7 @@ export default function Projects({
           <p>
             Your projects and review history are stored locally in this browser. They are not automatically synchronized across devices.
           </p>
-          <span className="font-mono text-[11px] uppercase tracking-[0.04em] text-ink-3 whitespace-nowrap">
+          <span className="text-[13px] leading-[18px] font-medium text-ink-3 whitespace-nowrap">
             IndexedDB &middot; Backup anytime
           </span>
         </div>
@@ -640,7 +640,7 @@ export default function Projects({
                     <dl className="grid grid-cols-2 gap-2 text-[12px] leading-[16px]">
                       <div>
                         <dt className="text-ink-3">Reviews</dt>
-                        <dd className="mt-0.5 font-mono tabular-nums font-medium text-ink">
+                        <dd className="mt-0.5 tabular-nums font-medium text-ink">
                           {project.reviewCount}
                         </dd>
                       </div>

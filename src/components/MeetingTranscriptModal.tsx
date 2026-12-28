@@ -244,7 +244,7 @@ export function MeetingTranscriptModal({
                 }`}
               >
                 <div className="flex flex-wrap items-center gap-2 mb-1">
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-line-strong bg-surface text-[11px] font-mono text-ink tabular-nums">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-line-strong bg-surface text-[12px] font-medium text-ink tabular-nums">
                     {isPlaying ? <Square size={9} aria-hidden="true" /> : <Play size={9} aria-hidden="true" />}
                     <span>{formatTimestamp(seg.start)}</span>
                   </span>

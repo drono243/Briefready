@@ -664,6 +664,6 @@ Real beta submissions can be sent via the `/contact` quick feedback form (`POST 
 
 - **License:** [MIT License](LICENSE) (`Copyright (c) 2026 Ruturaj Raju Kulkarni (iflixeditor)`).
 - **Built with:** [React](https://react.dev/), [Vite](https://vite.dev/), [Tailwind CSS](https://tailwindcss.com/), [Express](https://expressjs.com/), [Zod](https://zod.dev/), [PDF.js](https://mozilla.github.io/pdf.js/), [Mammoth](https://github.com/mwilliamson/mammoth.js), [Lucide](https://lucide.dev/), [GSAP](https://gsap.com/), [Paper Shaders](https://paper.design/), and the [Google Gemini API](https://ai.google.dev/) via `@google/genai`.
-- **Fonts:** Hanken Grotesk, Instrument Sans, and Geist Mono loaded from Google Fonts.
+- **Fonts:** Hanken Grotesk (headings) and Instrument Sans (body, UI, and tabular numbers, weights 400, 500, and 600) loaded from Google Fonts.
 - **Hosting:** Vercel.
 - **Note:** This project is independent and is not affiliated with or endorsed by Google, Vercel, or any listed library maintainer.

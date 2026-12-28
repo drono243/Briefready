@@ -290,7 +290,7 @@ export function MeetingQuickCheckCard({
                       )}
                     </button>
                     <span className="text-[12px] font-medium text-ink">{seg.speaker}</span>
-                    <span className="text-[11px] font-mono text-ink-3 tabular-nums">
+                    <span className="text-[12px] font-medium text-ink-3 tabular-nums">
                       {formatTimestamp(seg.start)} - {formatTimestamp(seg.end)}
                     </span>
                   </div>

@@ -127,7 +127,7 @@ export const ReplyComposer = memo(function ReplyComposer({
           Reply {replyNumber}
         </h3>
         <span
-          className={`type-mono-counter ${isOverLimit ? 'text-ink font-medium' : 'text-ink-3'}`}
+          className={`type-counter ${isOverLimit ? 'text-ink font-medium' : 'text-ink-3'}`}
         >
           {text.length.toLocaleString('en-US')} / {MAX_REPLY_CHARS.toLocaleString('en-US')}
         </span>

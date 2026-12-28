@@ -373,7 +373,7 @@ export function LandingEvidence() {
       {/* Left-aligned compact editorial header — distinct from Sections A & B */}
       <div className="border-t border-line pt-10 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
         <div className="max-w-[620px]">
-          <span className="ev-head-in inline-block text-[12px] leading-[16px] font-medium text-ink-3 tracking-[0.04em] uppercase">
+          <span className="ev-head-in inline-block text-[13px] leading-[18px] font-medium text-ink-3">
             Example · Evidence verification
           </span>
           <h2
@@ -493,7 +493,7 @@ export function LandingEvidence() {
                         <span>{pt.labelText}</span>
                       </span>
                       {pt.timestamp ? (
-                        <span className="type-mono-counter text-[11px] text-ink-3 tabular-nums">
+                        <span className="type-counter text-[11px] text-ink-3 tabular-nums">
                           {pt.timestamp}
                         </span>
                       ) : (
@@ -524,7 +524,7 @@ export function LandingEvidence() {
               <span className="text-[13px] leading-[18px] font-medium text-ink">
                 Source · Meeting transcript (example)
               </span>
-              <span className="type-mono-counter text-[12px] text-ink-3 tabular-nums">
+              <span className="type-counter text-[12px] text-ink-3 tabular-nums">
                 {activePoint.timestamp ? `At ${activePoint.timestamp}` : 'No match'}
               </span>
             </div>
@@ -546,7 +546,7 @@ export function LandingEvidence() {
                   >
                     <div className="flex items-center justify-between gap-2 flex-wrap mb-1">
                       <div className="flex items-center gap-2">
-                        <span className="type-mono-counter text-[11px] text-ink-3 tabular-nums">
+                        <span className="type-counter text-[11px] text-ink-3 tabular-nums">
                           {line.time}
                         </span>
                         <span className="text-[12px] leading-[16px] font-medium text-ink">

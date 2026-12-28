@@ -285,7 +285,7 @@ export function OcrQuickCheckCard({
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-mono text-ink-3 tabular-nums">
+                          <span className="text-[12px] font-medium text-ink-3 tabular-nums">
                             Line {idx + 1}
                             {line.uncertain ? ' · Uncertain' : ''}
                             {line.edited ? ' · Edited' : ''}

@@ -391,7 +391,7 @@ function SectionHeading({
 }) {
   return (
     <div className="space-y-2 max-w-[680px]">
-      <p className="font-mono text-xs font-medium tracking-[0.06em] uppercase text-ink-3">
+      <p className="text-[13px] leading-[18px] font-medium text-ink-3 tabular-nums">
         {kicker}
       </p>
       <h2
@@ -575,7 +575,7 @@ export default function Organizers({
         <div className="mt-10 lg:mt-14 lg:grid lg:grid-cols-[176px_minmax(0,1fr)] lg:gap-12 items-start">
           <aside className="hidden lg:block sticky top-[96px]">
             <nav aria-label="Page sections" className="space-y-1">
-              <p className="px-3 pb-2 font-mono text-xs uppercase tracking-[0.06em] text-ink-3">
+              <p className="px-3 pb-2 text-[13px] leading-[18px] font-medium text-ink-3">
                 On this page
               </p>
               {SECTION_LINKS.map((link) => {
@@ -609,7 +609,7 @@ export default function Organizers({
                     title="Take the tour"
                     description="Walk through the full loop using the built-in Contradictory sample."
                   />
-                  <span className="font-mono text-xs text-ink-3">About two minutes.</span>
+                  <span className="text-[13px] font-medium text-ink-3">About two minutes.</span>
                 </div>
               </Reveal>
 
@@ -617,7 +617,7 @@ export default function Organizers({
                 <div className="card-surface rounded-xl p-5 sm:p-6 space-y-5">
                   <div className="rounded-lg border border-line bg-paper p-4 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-ink-3 font-mono">
+                      <span className="text-[13px] font-medium text-ink-3">
                         Sample: Contradictory
                       </span>
                       <button
@@ -666,7 +666,7 @@ export default function Organizers({
                       },
                     ].map((item, idx) => (
                       <li key={item.step} className="py-3.5 first:pt-0 last:pb-0 flex items-start gap-4">
-                        <span className="shrink-0 w-7 h-7 rounded-lg bg-surface-sunk border border-line text-xs font-mono font-medium text-ink flex items-center justify-center tabular-nums mt-0.5">
+                        <span className="shrink-0 w-7 h-7 rounded-lg bg-surface-sunk border border-line text-[13px] font-medium text-ink flex items-center justify-center tabular-nums mt-0.5">
                           {idx + 1}
                         </span>
                         <div className="min-w-0">
@@ -697,7 +697,7 @@ export default function Organizers({
               <Reveal>
                 <div className="card-surface rounded-xl p-6 sm:p-8 space-y-8">
                   <div className="rounded-xl border border-line bg-paper p-5 sm:p-6">
-                    <p className="font-mono text-xs text-ink-3 mb-2">Typical incoming message</p>
+                    <p className="text-[13px] font-medium text-ink-3 mb-2">Typical incoming message</p>
                     <p className="font-display text-[22px] leading-[30px] sm:text-[26px] sm:leading-[34px] text-ink">
                       &ldquo;Build a modern website quickly&rdquo;
                     </p>
@@ -751,7 +751,7 @@ export default function Organizers({
                   </div>
 
                   <div className="rounded-xl border border-line-strong bg-surface-sunk p-5 sm:p-6">
-                    <p className="font-mono text-xs uppercase tracking-[0.06em] text-ink-3 mb-2">
+                    <p className="text-[13px] leading-[18px] font-medium text-ink-3 mb-2">
                       Our rule
                     </p>
                     <p className="font-display text-[20px] leading-[28px] sm:text-[22px] sm:leading-[30px] font-medium text-ink">
@@ -765,7 +765,7 @@ export default function Organizers({
               <Reveal>
                 <div className="card-surface rounded-xl p-6 sm:p-8 space-y-6">
                   <div className="space-y-1">
-                    <p className="font-mono text-xs uppercase tracking-[0.06em] text-ink-3">
+                    <p className="text-[13px] leading-[18px] font-medium text-ink-3">
                       Round 1 research
                     </p>
                     <h3 className="font-display text-[20px] leading-[26px] sm:text-[22px] sm:leading-[28px] font-medium text-ink">
@@ -804,7 +804,7 @@ export default function Organizers({
                   </div>
 
                   <div className="rounded-xl border border-line bg-surface-sunk p-4 sm:p-5 space-y-2">
-                    <p className="font-mono text-xs uppercase tracking-[0.04em] text-ink-3">
+                    <p className="text-[13px] leading-[18px] font-medium text-ink-3">
                       Context figures
                     </p>
                     <p className="text-[14px] leading-[22px] text-ink-2">
@@ -845,7 +845,7 @@ export default function Organizers({
                 <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] gap-4 items-stretch">
                   <div className="card-surface rounded-xl p-5 flex flex-col justify-between gap-4">
                     <div className="space-y-3">
-                      <span className="font-mono text-xs text-ink-3 uppercase tracking-[0.06em]">
+                      <span className="text-[13px] leading-[18px] font-medium text-ink-3">
                         Before
                       </span>
                       <div className="rounded-lg border border-line bg-paper p-4 text-[15px] leading-[24px] text-ink">
@@ -867,7 +867,7 @@ export default function Organizers({
                   </div>
 
                   <div className="card-surface rounded-xl p-5 space-y-4">
-                    <span className="font-mono text-xs text-ink-3 uppercase tracking-[0.06em]">
+                    <span className="text-[13px] leading-[18px] font-medium text-ink-3">
                       After
                     </span>
 
@@ -951,7 +951,7 @@ export default function Organizers({
                         className="rounded-xl border border-line bg-surface-raised p-4 space-y-1.5"
                       >
                         <div className="flex items-center gap-2">
-                          <span className="w-6 h-6 rounded-md bg-surface-sunk border border-line text-xs font-mono font-medium text-ink flex items-center justify-center tabular-nums">
+                          <span className="w-6 h-6 rounded-md bg-surface-sunk border border-line text-[13px] font-medium text-ink flex items-center justify-center tabular-nums">
                             {node.step}
                           </span>
                           <h3 className="text-sm font-medium text-ink">{node.title}</h3>
@@ -1049,7 +1049,7 @@ export default function Organizers({
                 <div className="hidden md:block card-surface rounded-xl overflow-hidden">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-line bg-surface-sunk text-xs font-mono uppercase tracking-[0.04em] text-ink-3">
+                      <tr className="border-b border-line bg-surface-sunk text-[13px] leading-[18px] font-medium text-ink-3">
                         <th className="py-3 px-5 font-medium">Layer</th>
                         <th className="py-3 px-5 font-medium">Choice</th>
                         <th className="py-3 px-5 font-medium">Why</th>
@@ -1064,7 +1064,7 @@ export default function Organizers({
                               {layer}
                             </span>
                           </td>
-                          <td className="py-3.5 px-5 font-mono text-[13px] text-ink">
+                          <td className="py-3.5 px-5 text-[13px] font-medium text-ink">
                             {choice}
                           </td>
                           <td className="py-3.5 px-5 text-ink-2">{reason}</td>
@@ -1081,7 +1081,7 @@ export default function Organizers({
                         <Icon size={15} strokeWidth={1.75} aria-hidden="true" className="text-ink-3" />
                         <span>{layer}</span>
                       </div>
-                      <p className="font-mono text-xs text-ink break-words">{choice}</p>
+                      <p className="text-[13px] font-medium text-ink break-words">{choice}</p>
                       <p className="text-[13px] leading-[19px] text-ink-2">{reason}</p>
                     </div>
                   ))}
@@ -1106,19 +1106,19 @@ export default function Organizers({
                       <h3 className="text-[15px] font-medium text-ink">{row.topic}</h3>
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[13px] leading-[20px]">
                         <div className="rounded-lg bg-surface-sunk p-3">
-                          <p className="font-mono text-[11px] uppercase tracking-[0.04em] text-ink-3 mb-1">
+                          <p className="text-[13px] leading-[18px] font-medium text-ink-3 mb-1">
                             Before
                           </p>
                           <p className="text-ink-2">{row.before}</p>
                         </div>
                         <div className="rounded-lg border border-confirmed-border bg-confirmed-bg p-3">
-                          <p className="font-mono text-[11px] uppercase tracking-[0.04em] text-confirmed mb-1">
+                          <p className="text-[13px] leading-[18px] font-medium text-confirmed mb-1">
                             Now
                           </p>
                           <p className="text-ink">{row.now}</p>
                         </div>
                         <div className="rounded-lg border border-line bg-surface-raised p-3">
-                          <p className="font-mono text-[11px] uppercase tracking-[0.04em] text-ink-3 mb-1">
+                          <p className="text-[13px] leading-[18px] font-medium text-ink-3 mb-1">
                             Why
                           </p>
                           <p className="text-ink-2">{row.why}</p>
@@ -1193,27 +1193,27 @@ export default function Organizers({
               <Reveal>
                 <div className="card-surface rounded-xl p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-2 gap-4 text-[13px] leading-[20px]">
                   <div className="rounded-lg border border-line bg-surface-raised p-4 space-y-1.5">
-                    <p className="font-mono text-[11px] uppercase tracking-[0.04em] text-ink-3">
+                    <p className="text-[13px] leading-[18px] font-medium text-ink-3">
                       Sent to Gemini (via our server)
                     </p>
                     <p className="text-ink-2">
                       Submitted text for review, follow-up comparison, or scope check (plus compact
                       existing item or locked-scope context), scanned PDFs/images sent to{' '}
-                      <code className="font-mono text-[12px]">/api/ocr</code>, and consented meeting
-                      audio sent to <code className="font-mono text-[12px]">/api/transcribe</code>{' '}
+                      <code className="text-[13px] font-medium">/api/ocr</code>, and consented meeting
+                      audio sent to <code className="text-[13px] font-medium">/api/transcribe</code>{' '}
                       (inline, capped at {MAX_MEETING_MB} MB to fit Vercel&apos;s 4.5 MB limit).
                     </p>
                   </div>
                   <div className="rounded-lg border border-confirmed-border bg-confirmed-bg p-4 space-y-1.5">
-                    <p className="font-mono text-[11px] uppercase tracking-[0.04em] text-confirmed">
+                    <p className="text-[13px] leading-[18px] font-medium text-confirmed">
                       Stays in your browser
                     </p>
                     <p className="text-ink">
                       Text-selectable PDF, DOCX, TXT, and MD files and filenames, screen video
                       (never recorded during online meetings), optional local accounts, theme, brief
                       edits, checklist ticks, and saved projects/drafts/recordings in IndexedDB (
-                      <code className="font-mono text-[12px]">briefready_projects_db</code> and{' '}
-                      <code className="font-mono text-[12px]">briefready_review_drafts_db</code>,
+                      <code className="text-[13px] font-medium">briefready_projects_db</code> and{' '}
+                      <code className="text-[13px] font-medium">briefready_review_drafts_db</code>,
                       plus {MAX_DRAFT_KB} KB intake draft fallback).
                     </p>
                   </div>

@@ -5,7 +5,7 @@ import { initClientMonitoring } from './lib/monitoring.ts';
 import './index.css';
 
 const GOOGLE_FONTS_HREF =
-  'https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400&family=Hanken+Grotesk:wght@300;400;500&family=Instrument+Sans:wght@400;500&display=swap';
+  'https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500&family=Instrument+Sans:wght@400;500;600&display=swap';
 
 initClientMonitoring();
 

@@ -433,7 +433,7 @@ const WorkspaceView = memo(function WorkspaceView({
               <div className="card-surface rounded-[24px] p-6 sm:p-8 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="space-y-1">
-                    <p className="text-[12px] font-medium uppercase tracking-[0.06em] text-ink-3">
+                    <p className="text-[13px] leading-[18px] font-medium text-ink-3 tabular-nums">
                       Step 2 &middot; Loading
                     </p>
                     <p className="text-[16px] font-medium text-ink">

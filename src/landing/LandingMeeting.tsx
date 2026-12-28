@@ -324,7 +324,7 @@ export function LandingMeeting({ onTrySampleMeeting }: LandingMeetingProps) {
     >
       {/* Centered editorial header — distinct from Bento's split row */}
       <div className="border-t border-line pt-10 flex flex-col items-center text-center max-w-[680px] mx-auto">
-        <span className="meeting-header-in text-[12px] leading-[16px] font-medium text-ink-3 tracking-[0.04em] uppercase">
+        <span className="meeting-header-in text-[13px] leading-[18px] font-medium text-ink-3">
           Example · Meeting audio
         </span>
         <h2
@@ -392,7 +392,7 @@ export function LandingMeeting({ onTrySampleMeeting }: LandingMeetingProps) {
                   <TabIcon id={currentTab.id} />
                   <span>{currentTab.label}</span>
                 </span>
-                <span className="type-mono-counter text-[12px] text-ink-3 tabular-nums">
+                <span className="type-counter text-[12px] text-ink-3 tabular-nums">
                   {activeTab === 'online' ? 'Chrome / Edge' : 'Max 10 min · 3 MB'}
                 </span>
               </div>
@@ -413,7 +413,7 @@ export function LandingMeeting({ onTrySampleMeeting }: LandingMeetingProps) {
                     ? 'Tab audio + microphone'
                     : 'Microphone level'}
                 </span>
-                <span className="type-mono-counter text-[12px] tabular-nums">00:35</span>
+                <span className="type-counter text-[12px] tabular-nums">00:35</span>
               </div>
 
               <div
@@ -482,7 +482,7 @@ export function LandingMeeting({ onTrySampleMeeting }: LandingMeetingProps) {
               <span className="text-[13px] leading-[18px] font-medium text-ink">
                 Transcript preview · Greenleaf Studio (example)
               </span>
-              <span className="type-mono-counter text-[12px] text-ink-3 tabular-nums">
+              <span className="type-counter text-[12px] text-ink-3 tabular-nums">
                 5 of 10 segments
               </span>
             </div>
@@ -500,7 +500,7 @@ export function LandingMeeting({ onTrySampleMeeting }: LandingMeetingProps) {
                     }`}
                   >
                     <div className="flex items-center gap-2.5 flex-wrap mb-1">
-                      <span className="type-mono-counter text-[12px] text-ink-3 tabular-nums">
+                      <span className="type-counter text-[12px] text-ink-3 tabular-nums">
                         {row.time}
                       </span>
                       <span className="text-[13px] leading-[18px] font-medium text-ink">

@@ -557,7 +557,7 @@ export const IntakeView = memo(function IntakeView({
                   </button>
                 )}
                 <span
-                  className={`type-mono-counter ${
+                  className={`type-counter ${
                     isOverLimit ? 'text-ink font-medium' : 'text-ink-3'
                   }`}
                   aria-live="polite"

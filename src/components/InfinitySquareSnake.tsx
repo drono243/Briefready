@@ -29,7 +29,7 @@ export function InfinitySquareSnake({
     <span
       role={decorative ? undefined : 'status'}
       aria-hidden={decorative ? 'true' : undefined}
-      className={`infinity-square-snake relative inline-flex h-[5ch] w-[9ch] shrink-0 overflow-hidden font-mono text-xl leading-none text-current select-none ${className}`.trim()}
+      className={`infinity-square-snake relative inline-flex h-[5ch] w-[9ch] shrink-0 overflow-hidden font-sans text-xl leading-none text-current select-none ${className}`.trim()}
     >
       {glyphs.map((glyph, index) => (
         <span

@@ -157,7 +157,7 @@ export function OcrSourceModal({
                       }`}
                     >
                       <div className="flex items-center gap-2 mb-0.5">
-                        <span className="text-[11px] font-mono text-ink-3 tabular-nums">
+                        <span className="text-[12px] font-medium text-ink-3 tabular-nums">
                           Line {idx + 1}
                         </span>
                         {line.uncertain && (

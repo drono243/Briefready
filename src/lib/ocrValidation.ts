@@ -459,10 +459,10 @@ function buildSamplePageSvgDataUrl(
     <rect width="720" height="520" fill="#FCFBF8"/>
     <rect x="24" y="24" width="672" height="472" rx="6" fill="#FFFFFF" stroke="#E5E1D8" stroke-width="2"/>
     <text x="56" y="70" font-family="Georgia, serif" font-size="22" font-weight="bold" fill="#111827">${escapeXml(title)}</text>
-    <text x="664" y="70" text-anchor="end" font-family="monospace" font-size="13" fill="#6B7280">Page ${pageNumber} of ${totalPages}</text>
+    <text x="664" y="70" text-anchor="end" font-family="sans-serif" font-size="13" fill="#6B7280">Page ${pageNumber} of ${totalPages}</text>
     <line x1="56" y1="88" x2="664" y2="88" stroke="#E5E1D8" stroke-width="1.5"/>
     ${lineNodes}
-    <text x="56" y="468" font-family="monospace" font-size="12" fill="#9CA3AF">Fictional scanned brief sample for OCR testing</text>
+    <text x="56" y="468" font-family="sans-serif" font-size="12" fill="#9CA3AF">Fictional scanned brief sample for OCR testing</text>
   </svg>`;
 
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;

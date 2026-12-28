@@ -69,7 +69,7 @@ export default function Privacy({
         <ul className="list-disc pl-5 space-y-1">
           <li>No account is required, and BriefReady has no server-side user database. Optional accounts live strictly in this browser, passwords are hashed on your device, and nothing about accounts is sent to our server.</li>
           <li>Text-selectable PDF, DOCX, TXT, and MD files are read locally in your browser; the file itself is never uploaded.</li>
-          <li>Scanned PDFs/images (up to {MAX_OCR_MB} MB) are sent to <code className="font-mono text-[13px]">/api/ocr</code> for text extraction, and consented meeting audio (up to {MAX_MEETING_MB} MB / {MAX_MEETING_MIN} min) is sent to <code className="font-mono text-[13px]">/api/transcribe</code>. Online meetings mix tab audio and mic locally and never save screen video.</li>
+          <li>Scanned PDFs/images (up to {MAX_OCR_MB} MB) are sent to <code className="font-medium text-[13px]">/api/ocr</code> for text extraction, and consented meeting audio (up to {MAX_MEETING_MB} MB / {MAX_MEETING_MIN} min) is sent to <code className="font-medium text-[13px]">/api/transcribe</code>. Online meetings mix tab audio and mic locally and never save screen video.</li>
           <li>When you click <strong className="font-medium text-ink">Get results</strong>, compare a reply, or run a scope check, the submitted text is sent through our server to Google&apos;s Gemini API.</li>
           <li>Your projects, drafts, OCR previews, and recordings are stored locally in your browser (IndexedDB), do not sync across devices, and can be exported as JSON backups.</li>
         </ul>
@@ -99,12 +99,12 @@ export default function Privacy({
           <li>
             <strong className="font-medium text-ink">Scanned PDFs and images (OCR):</strong> Scanned
             PDF, JPG, or PNG files up to {MAX_OCR_MB} MB (maximum {MAX_OCR_PAGES} pages) sent to{' '}
-            <code className="font-mono text-[13px] text-ink">/api/ocr</code> solely to extract text lines.
+            <code className="font-medium text-[13px] text-ink">/api/ocr</code> solely to extract text lines.
           </li>
           <li>
             <strong className="font-medium text-ink">Meeting audio and recordings:</strong> MP3, WAV,
             M4A, WEBM, or MP4 audio up to {MAX_MEETING_MB} MB and {MAX_MEETING_MIN} minutes sent to{' '}
-            <code className="font-mono text-[13px] text-ink">/api/transcribe</code> only after you
+            <code className="font-medium text-[13px] text-ink">/api/transcribe</code> only after you
             confirm that all participants agreed to be recorded.
           </li>
           <li>
@@ -127,26 +127,26 @@ export default function Privacy({
           <li>
             <strong className="font-medium text-ink">Text-selectable PDF, DOCX, TXT, and MD (up to {MAX_FILE_MB} MB, {MAX_PDF_PAGES} PDF pages):</strong>{' '}
             Parsed <strong className="font-medium text-ink">entirely inside your browser</strong> using{' '}
-            <code className="font-mono text-[13px] text-ink">pdfjs-dist</code> (JavaScript and XFA forms disabled),{' '}
-            <code className="font-mono text-[13px] text-ink">mammoth</code> (archive size checks), or UTF-8 decoding.
+            <code className="font-medium text-[13px] text-ink">pdfjs-dist</code> (JavaScript and XFA forms disabled),{' '}
+            <code className="font-medium text-[13px] text-ink">mammoth</code> (archive size checks), or UTF-8 decoding.
             The original file and filename are never uploaded to our server.
           </li>
           <li>
             <strong className="font-medium text-ink">Scanned PDFs and images (PDF, JPG, PNG up to {MAX_OCR_MB} MB):</strong>{' '}
             When a PDF has no selectable text or you upload a JPG/PNG image, the file is validated by
             magic bytes (password-protected PDFs are rejected) and sent over HTTPS to{' '}
-            <code className="font-mono text-[13px] text-ink">/api/ocr</code> so Gemini can extract
+            <code className="font-medium text-[13px] text-ink">/api/ocr</code> so Gemini can extract
             verbatim lines. The server does not permanently save the file.
           </li>
           <li>
             <strong className="font-medium text-ink">Meeting audio (MP3, WAV, M4A, WEBM, MP4 up to {MAX_MEETING_MB} MB / {MAX_MEETING_MIN} min):</strong>{' '}
             Before microphone capture, tab-audio capture, or file upload begins, you must confirm{' '}
             <em>&ldquo;All participants agreed to be recorded&rdquo;</em>; the server also enforces{' '}
-            <code className="font-mono text-[13px] text-ink">consentConfirmed: true</code>. When you
+            <code className="font-medium text-[13px] text-ink">consentConfirmed: true</code>. When you
             choose <strong className="font-medium text-ink">Record online meeting</strong> (desktop Chrome
             or Edge), your browser mixes tab audio and echo-cancelled mic audio locally using the Web
             Audio API—screen video is never recorded or uploaded. Audio is sent to{' '}
-            <code className="font-mono text-[13px] text-ink">/api/transcribe</code> (inline within
+            <code className="font-medium text-[13px] text-ink">/api/transcribe</code> (inline within
             Vercel&apos;s 4.5 MB request limit after base64 encoding; live and online recordings
             encode at 32 kbps and stop automatically at 10 minutes or before 3 MB while keeping what
             was recorded) and is not permanently saved on our server.
@@ -159,25 +159,25 @@ export default function Privacy({
           When you click <strong className="font-medium text-ink">Get results</strong>, upload a
           scanned document/image, transcribe a meeting recording, compare a follow-up reply, or run
           a scope check, your browser sends the relevant payload over HTTPS to our Express API (
-          <code className="font-mono text-[13px] text-ink">/api/review</code>,{' '}
-          <code className="font-mono text-[13px] text-ink">/api/ocr</code>,{' '}
-          <code className="font-mono text-[13px] text-ink">/api/transcribe</code>,{' '}
-          <code className="font-mono text-[13px] text-ink">/api/followup</code>, or{' '}
-          <code className="font-mono text-[13px] text-ink">/api/scope-check</code>).
+          <code className="font-medium text-[13px] text-ink">/api/review</code>,{' '}
+          <code className="font-medium text-[13px] text-ink">/api/ocr</code>,{' '}
+          <code className="font-medium text-[13px] text-ink">/api/transcribe</code>,{' '}
+          <code className="font-medium text-[13px] text-ink">/api/followup</code>, or{' '}
+          <code className="font-medium text-[13px] text-ink">/api/scope-check</code>).
         </p>
         <p>
           Our server then forwards that text to <strong className="font-medium text-ink">Google&apos;s Gemini API</strong>{' '}
-          (using the <code className="font-mono text-[13px] text-ink">@google/genai</code> Interactions
+          (using the <code className="font-medium text-[13px] text-ink">@google/genai</code> Interactions
           API) to produce structured JSON output. Specifically:
         </p>
         <ul className="list-disc pl-5 space-y-1.5">
           <li>Requests wrap your submitted text in a random per-call delimiter tag to separate data from instructions.</li>
-          <li>Calls are sent with no external tools, no URL fetching, and <code className="font-mono text-[13px] text-ink">store: false</code>.</li>
-          <li>The current default model is <code className="font-mono text-[13px] text-ink">gemini-3.5-flash-lite</code>, with fallback order <code className="font-mono text-[13px] text-ink">gemini-3.1-flash-lite</code> and <code className="font-mono text-[13px] text-ink">gemini-helium</code> (unless an operator overrides <code className="font-mono text-[13px] text-ink">GEMINI_MODEL</code>).</li>
+          <li>Calls are sent with no external tools, no URL fetching, and <code className="font-medium text-[13px] text-ink">store: false</code>.</li>
+          <li>The current default model is <code className="font-medium text-[13px] text-ink">gemini-3.5-flash-lite</code>, with fallback order <code className="font-medium text-[13px] text-ink">gemini-3.1-flash-lite</code> and <code className="font-medium text-[13px] text-ink">gemini-helium</code> (unless an operator overrides <code className="font-medium text-[13px] text-ink">GEMINI_MODEL</code>).</li>
           <li>If the Gemini API is unavailable, times out, or lacks a key, BriefReady runs built-in text rules on our server and returns a partial rules-only review instead.</li>
         </ul>
         <p>
-          Important: setting <code className="font-mono text-[13px] text-ink">store: false</code> asks
+          Important: setting <code className="font-medium text-[13px] text-ink">store: false</code> asks
           the Gemini API not to save the interaction for stateful retrieval, but we cannot guarantee
           zero retention or zero internal processing by Google. How Google handles API data depends
           on the API billing tier and Google&apos;s own terms and privacy policies linked below.
@@ -189,51 +189,51 @@ export default function Privacy({
           To keep multiple client projects separate without requiring an account or cloud database,
           BriefReady stores your project records and versioned review histories locally in your
           browser&apos;s <strong className="font-medium text-ink">IndexedDB</strong> and uses limited{' '}
-          <code className="font-mono text-[13px] text-ink">localStorage</code> entries for preferences
+          <code className="font-medium text-[13px] text-ink">localStorage</code> entries for preferences
           and unsubmitted text:
         </p>
         <ul className="list-disc pl-5 space-y-1.5">
           <li>
-            <code className="font-mono text-[13px] text-ink">briefready_projects_db</code> (IndexedDB)
-            &mdash; Stores each project&apos;s metadata (<code className="font-mono text-[13px] text-ink">projects</code>{' '}
+            <code className="font-medium text-[13px] text-ink">briefready_projects_db</code> (IndexedDB)
+            &mdash; Stores each project&apos;s metadata (<code className="font-medium text-[13px] text-ink">projects</code>{' '}
             store) and each versioned review&apos;s request text, items, edits, checklist, questions,
-            follow-up replies, conflicts, and locked scope snapshots (<code className="font-mono text-[13px] text-ink">reviews</code>{' '}
+            follow-up replies, conflicts, and locked scope snapshots (<code className="font-medium text-[13px] text-ink">reviews</code>{' '}
             store), plus a lightweight pointer to the currently open project and migration status.
           </li>
           <li>
-            <code className="font-mono text-[13px] text-ink">briefready_review_drafts_db</code> (IndexedDB)
+            <code className="font-medium text-[13px] text-ink">briefready_review_drafts_db</code> (IndexedDB)
             &mdash; Autosaves each review by unique review ID so refreshes or Back/Forward never lose
             work: source text, OCR page previews, uploaded or recorded meeting audio blobs, edits,
             confirmations, results, and the current step.
           </li>
           <li>
-            <code className="font-mono text-[13px] text-ink">briefready_draft_v1</code> (localStorage)
+            <code className="font-medium text-[13px] text-ink">briefready_draft_v1</code> (localStorage)
             &mdash; Your pasted input draft before starting a project (capped at {MAX_DRAFT_KB} KB,
             expires after 7 days, cleared when you submit).
           </li>
           <li>
-            <code className="font-mono text-[13px] text-ink">briefready_workspace_draft_v1</code> (legacy
+            <code className="font-medium text-[13px] text-ink">briefready_workspace_draft_v1</code> (legacy
             localStorage) &mdash; If you used BriefReady before multi-project storage was added, your
             existing workspace draft is safely migrated once into IndexedDB as{' '}
             <strong className="font-medium text-ink">&ldquo;Imported Project&rdquo;</strong>. The
             original key is not silently deleted so it remains available as a local recovery fallback.
           </li>
           <li>
-            <code className="font-mono text-[13px] text-ink">briefready_has_active_project_v1</code>{' '}
-            &amp; <code className="font-mono text-[13px] text-ink">briefready_legacy_migrated_flag_v1</code>{' '}
+            <code className="font-medium text-[13px] text-ink">briefready_has_active_project_v1</code>{' '}
+            &amp; <code className="font-medium text-[13px] text-ink">briefready_legacy_migrated_flag_v1</code>{' '}
             (localStorage) &mdash; Tiny boolean flags used to avoid loading storage work unnecessarily
             on first visit or repeating legacy migration.
           </li>
           <li>
-            <code className="font-mono text-[13px] text-ink">briefready_auth_db</code> (IndexedDB)
-            and <code className="font-mono text-[13px] text-ink">briefready_auth_session_v1</code> /{' '}
-            <code className="font-mono text-[13px] text-ink">briefready_auth_lockout_v1</code>{' '}
+            <code className="font-medium text-[13px] text-ink">briefready_auth_db</code> (IndexedDB)
+            and <code className="font-medium text-[13px] text-ink">briefready_auth_session_v1</code> /{' '}
+            <code className="font-medium text-[13px] text-ink">briefready_auth_lockout_v1</code>{' '}
             (localStorage) &mdash; Optional local-only account records (email, random salt, and
             PBKDF2-SHA256 hash; never plaintext passwords), a 30-day session marker, and failed-login
             lockout counters. None of this data is sent to our server.
           </li>
           <li>
-            <code className="font-mono text-[13px] text-ink">briefready_theme_v1</code> (localStorage)
+            <code className="font-medium text-[13px] text-ink">briefready_theme_v1</code> (localStorage)
             &mdash; Your light or dark theme preference.
           </li>
         </ul>
@@ -249,8 +249,8 @@ export default function Privacy({
         <p>
           BriefReady does <strong className="font-medium text-ink">not</strong> run a database and
           does not permanently save submitted client requests, replies, generated briefs, scanned
-          files, or meeting audio on our server. Files sent to <code className="font-mono text-[13px] text-ink">/api/ocr</code>{' '}
-          or <code className="font-mono text-[13px] text-ink">/api/transcribe</code> are processed
+          files, or meeting audio on our server. Files sent to <code className="font-medium text-[13px] text-ink">/api/ocr</code>{' '}
+          or <code className="font-medium text-[13px] text-ink">/api/transcribe</code> are processed
           transiently to return text or transcript segments (capped at {MAX_OCR_MB} MB / {MAX_MEETING_MB} MB
           so base64 JSON stays below Vercel&apos;s 4.5 MB serverless request body limit).
         </p>
@@ -258,9 +258,9 @@ export default function Privacy({
         <ul className="list-disc pl-5 space-y-1.5">
           <li>
             <strong className="font-medium text-ink">Application logs:</strong> Each API call emits a
-            single-line JSON log containing a random <code className="font-mono text-[13px] text-ink">requestId</code>,
-            route path, HTTP status code, duration in milliseconds, character count (<code className="font-mono text-[13px] text-ink">inputLength</code>),
-            a truncated SHA-256 hash of the client IP address (<code className="font-mono text-[13px] text-ink">ipHash</code>, first 12 hex characters),
+            single-line JSON log containing a random <code className="font-medium text-[13px] text-ink">requestId</code>,
+            route path, HTTP status code, duration in milliseconds, character count (<code className="font-medium text-[13px] text-ink">inputLength</code>),
+            a truncated SHA-256 hash of the client IP address (<code className="font-medium text-[13px] text-ink">ipHash</code>, first 12 hex characters),
             and an error class name when an error occurs. Request text, file contents, and raw IP
             addresses are not written to our application logs.
           </li>
@@ -285,8 +285,8 @@ export default function Privacy({
         </p>
         <p>
           The site loads web fonts from <strong className="font-medium text-ink">Google Fonts</strong>{' '}
-          (<code className="font-mono text-[13px] text-ink">fonts.googleapis.com</code> and{' '}
-          <code className="font-mono text-[13px] text-ink">fonts.gstatic.com</code>). When your
+          (<code className="font-medium text-[13px] text-ink">fonts.googleapis.com</code> and{' '}
+          <code className="font-medium text-[13px] text-ink">fonts.gstatic.com</code>). When your
           browser downloads those font files, Google receives standard connection information such as
           your IP address and browser user agent.
         </p>
@@ -367,8 +367,8 @@ export default function Privacy({
             <p className="font-medium text-ink text-[14px]">Optional sharing (WhatsApp &amp; your email client)</p>
             <p className="text-[13px] leading-[20px] text-ink-2">
               When you choose &ldquo;Open in WhatsApp&rdquo; or &ldquo;Open in email&rdquo;, your
-              browser passes the drafted message text to WhatsApp (<code className="font-mono text-[12px]">wa.me</code>)
-              or your default mail app (<code className="font-mono text-[12px]">mailto:</code>).
+              browser passes the drafted message text to WhatsApp (<code className="text-[13px] font-medium">wa.me</code>)
+              or your default mail app (<code className="text-[13px] font-medium">mailto:</code>).
               Nothing is sent until you press send in those apps.
             </p>
           </li>
@@ -378,10 +378,10 @@ export default function Privacy({
       <InfoSection id="security" title="10. Security practices and limitations">
         <p>
           BriefReady applies practical security safeguards, including HTTPS in production, strict
-          Content Security Policy (<code className="font-mono text-[13px] text-ink">media-src &apos;self&apos; blob: data:</code>)
-          and <code className="font-mono text-[13px] text-ink">Permissions-Policy</code> restricting
-          browser media to <code className="font-mono text-[13px] text-ink">microphone=(self), display-capture=(self)</code>,
-          server-side secret storage for <code className="font-mono text-[13px] text-ink">GEMINI_API_KEY</code>,
+          Content Security Policy (<code className="font-medium text-[13px] text-ink">media-src &apos;self&apos; blob: data:</code>)
+          and <code className="font-medium text-[13px] text-ink">Permissions-Policy</code> restricting
+          browser media to <code className="font-medium text-[13px] text-ink">microphone=(self), display-capture=(self)</code>,
+          server-side secret storage for <code className="font-medium text-[13px] text-ink">GEMINI_API_KEY</code>,
           Zod input and output validation, magic-byte file checks, password-protected PDF and silent
           audio rejection, server-enforced meeting consent checks, same-origin checks, request size
           and rate limits, and React escaping to prevent script injection.
@@ -405,7 +405,7 @@ export default function Privacy({
               email us at{' '}
               <a
                 href={privacyMailto}
-                className="text-ink underline underline-offset-4 hover:opacity-80 font-mono text-[14px]"
+                className="text-ink underline underline-offset-4 hover:opacity-80 font-medium text-[14px]"
               >
                 {supportEmail}
               </a>

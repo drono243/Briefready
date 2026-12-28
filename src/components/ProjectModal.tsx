@@ -150,7 +150,7 @@ export function ProjectFormModal({
               >
                 Project name <span className="text-missing">*</span>
               </label>
-              <span className="font-mono text-[11px] tabular-nums text-ink-3">
+              <span className="text-[12px] font-medium tabular-nums text-ink-3">
                 {name.length}/{PROJECT_NAME_MAX_LENGTH}
               </span>
             </div>
@@ -179,7 +179,7 @@ export function ProjectFormModal({
               >
                 Client name <span className="text-ink-3 font-normal">(optional)</span>
               </label>
-              <span className="font-mono text-[11px] tabular-nums text-ink-3">
+              <span className="text-[12px] font-medium tabular-nums text-ink-3">
                 {clientName.length}/{PROJECT_CLIENT_MAX_LENGTH}
               </span>
             </div>
@@ -203,7 +203,7 @@ export function ProjectFormModal({
               >
                 Short description <span className="text-ink-3 font-normal">(optional)</span>
               </label>
-              <span className="font-mono text-[11px] tabular-nums text-ink-3">
+              <span className="text-[12px] font-medium tabular-nums text-ink-3">
                 {description.length}/{PROJECT_DESCRIPTION_MAX_LENGTH}
               </span>
             </div>

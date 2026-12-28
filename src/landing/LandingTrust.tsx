@@ -271,7 +271,7 @@ export function LandingTrust() {
           <ol className="divide-y divide-line border-t border-b border-line">
             {TRUST_ROWS.map((row) => (
               <li key={row.num} className="trust-row py-5 flex items-start gap-4">
-                <span className="type-mono-counter text-ink-3 pt-0.5 shrink-0">
+                <span className="type-counter text-ink-3 pt-0.5 shrink-0">
                   {row.num}
                 </span>
                 <div className="space-y-1">

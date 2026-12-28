@@ -93,21 +93,21 @@ export const VerdictTile = memo(function VerdictTile({
             <div className="inline-flex items-center gap-2">
               <StatusIcon status="confirmed" size={14} />
               <dt className="text-ink-2">Settled</dt>
-              <dd className="font-mono tabular-nums font-medium text-ink">
+              <dd className="tabular-nums font-medium text-ink">
                 {verdict.settledCount} of 12
               </dd>
             </div>
             <div className="inline-flex items-center gap-2">
               <StatusIcon status="unclear" size={14} />
               <dt className="text-ink-2">Vague</dt>
-              <dd className="font-mono tabular-nums font-medium text-ink">
+              <dd className="tabular-nums font-medium text-ink">
                 {verdict.vagueCount}
               </dd>
             </div>
             <div className="inline-flex items-center gap-2">
               <StatusIcon status="missing" size={14} />
               <dt className="text-ink-2">Not mentioned</dt>
-              <dd className="font-mono tabular-nums font-medium text-ink">
+              <dd className="tabular-nums font-medium text-ink">
                 {verdict.missingCount}
               </dd>
             </div>
@@ -115,7 +115,7 @@ export const VerdictTile = memo(function VerdictTile({
               <div className="inline-flex items-center gap-2">
                 <StatusIcon status="conflict" size={14} />
                 <dt className="text-ink-2">Conflicts</dt>
-                <dd className="font-mono tabular-nums font-medium text-conflict">
+                <dd className="tabular-nums font-medium text-conflict">
                   {verdict.conflictCount}
                 </dd>
               </div>

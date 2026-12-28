@@ -144,7 +144,7 @@ export default function Terms({
         <p>
           Optical character recognition (OCR) and speech-to-text transcription can misread handwriting,
           low-resolution scans, overlapping voices, or background noise, and may mark passages as{' '}
-          <code className="font-mono text-[13px] text-ink">[unclear]</code>. Always compare flagged
+          <code className="text-[13px] font-medium text-ink">[unclear]</code>. Always compare flagged
           lines against the original document or audio playback before relying on them.
         </p>
         <p>
@@ -227,7 +227,7 @@ export default function Terms({
               at{' '}
               <a
                 href={termsMailto}
-                className="text-ink underline underline-offset-4 hover:opacity-80 font-mono text-[14px]"
+                className="text-ink underline underline-offset-4 hover:opacity-80 font-medium text-[14px]"
               >
                 {supportEmail}
               </a>

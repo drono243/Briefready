@@ -160,7 +160,7 @@ export function InfoPageLayout({
 
         <header className="pb-10 border-b border-line space-y-3">
           {kicker && (
-            <p className="font-mono text-xs uppercase tracking-[0.06em] text-ink-3">
+            <p className="text-[13px] leading-[18px] font-medium text-ink-3">
               {kicker}
             </p>
           )}
@@ -177,7 +177,7 @@ export function InfoPageLayout({
             </p>
           )}
           {metaLine && (
-            <p className="pt-1 font-mono text-xs text-ink-3">
+            <p className="pt-1 text-[13px] leading-[18px] font-medium text-ink-3 tabular-nums">
               {metaLine}
             </p>
           )}
@@ -208,7 +208,7 @@ export function InfoPageLayout({
             <div className="mt-10 lg:mt-12 lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-12 items-start">
               <aside className="hidden lg:block sticky top-[96px]">
                 <nav aria-label="On this page" className="space-y-0.5">
-                  <p className="px-3 pb-2 font-mono text-xs uppercase tracking-[0.06em] text-ink-3">
+                  <p className="px-3 pb-2 text-[13px] leading-[18px] font-medium text-ink-3">
                     On this page
                   </p>
                   {toc.map((item) => {
