@@ -1,4 +1,4 @@
-import { memo, useEffect } from 'react';
+import { lazy, memo, Suspense, useEffect, useRef } from 'react';
 import type { AppRoute } from '../lib/routeTransition.ts';
 import type { ThemeMode } from '../lib/theme.ts';
 import type { FooterNavigateOptions } from '../components/Footer.tsx';
@@ -9,10 +9,16 @@ import { LandingFollowup } from './LandingFollowup.tsx';
 import { LandingTrust } from './LandingTrust.tsx';
 import { LandingClosing } from './LandingClosing.tsx';
 
+const LandingMeeting = lazy(() => import('./LandingMeeting.tsx'));
+const LandingScanOcr = lazy(() => import('./LandingScanOcr.tsx'));
+const LandingEvidence = lazy(() => import('./LandingEvidence.tsx'));
+
 interface LandingSectionsProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
   onOpenHowItDecides: () => void;
+  onTrySampleMeeting?: () => void;
+  onTrySampleScan?: () => void;
   onNavigate?: (
     route: Exclude<AppRoute, 'not-found'>,
     options?: FooterNavigateOptions
@@ -23,8 +29,12 @@ export const LandingSections = memo(function LandingSections({
   theme,
   onToggleTheme,
   onOpenHowItDecides,
+  onTrySampleMeeting,
+  onTrySampleScan,
   onNavigate,
 }: LandingSectionsProps) {
+  const wrapperRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     ensureGsapRegistered();
 
@@ -40,26 +50,42 @@ export const LandingSections = memo(function LandingSections({
     }
 
     let resizeTimer: number | null = null;
-    const onResize = () => {
+    const scheduleRefresh = () => {
       if (resizeTimer !== null) window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(() => {
         ScrollTrigger.refresh();
       }, 150);
     };
 
+    const ro =
+      typeof ResizeObserver !== 'undefined' && wrapperRef.current
+        ? new ResizeObserver(scheduleRefresh)
+        : null;
+    if (ro && wrapperRef.current) ro.observe(wrapperRef.current);
+
     window.dispatchEvent(new Event('briefready:landing-mounted'));
-    window.addEventListener('resize', onResize, { passive: true });
+    window.addEventListener('resize', scheduleRefresh, { passive: true });
     return () => {
       cancelAnimationFrame(raf);
       if (resizeTimer !== null) window.clearTimeout(resizeTimer);
-      window.removeEventListener('resize', onResize);
+      ro?.disconnect();
+      window.removeEventListener('resize', scheduleRefresh);
     };
   }, []);
 
   return (
-    <div className="w-full">
+    <div ref={wrapperRef} className="w-full">
       <LandingStory />
       <LandingBento />
+      <Suspense fallback={<div className="min-h-[620px]" aria-hidden="true" />}>
+        <LandingMeeting onTrySampleMeeting={onTrySampleMeeting} />
+      </Suspense>
+      <Suspense fallback={<div className="min-h-[620px]" aria-hidden="true" />}>
+        <LandingScanOcr onTrySampleScan={onTrySampleScan} />
+      </Suspense>
+      <Suspense fallback={<div className="min-h-[680px]" aria-hidden="true" />}>
+        <LandingEvidence />
+      </Suspense>
       <LandingFollowup />
       <LandingTrust />
       <LandingClosing

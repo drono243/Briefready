@@ -4047,6 +4047,8 @@ export default function App() {
                       theme={theme}
                       onToggleTheme={handleToggleTheme}
                       onOpenHowItDecides={handleOpenHowItDecides}
+                      onTrySampleMeeting={handleTrySampleMeeting}
+                      onTrySampleScan={handleTrySampleScan}
                       onNavigate={handleNavigatePage}
                     />
                   </Suspense>
