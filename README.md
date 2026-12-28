@@ -292,6 +292,7 @@ briefready/
 │   ├── FEEDBACK_LOG.md           # Structured beta user feedback log
 │   └── screenshots/              # Real desktop screenshots (01–16) used in this README
 ├── public/
+│   ├── sample-meeting.wav        # Fictional sample meeting audio
 │   └── theme-init.js             # Pre-paint theme script (keeps CSP script-src clean)
 ├── scripts/
 │   ├── security-check.mjs        # Static scan blocking DOM injection sinks, eval, key literals
@@ -578,8 +579,8 @@ BriefReady uses **7 Node/`tsx` unit & integration test suites** (no `GEMINI_API_
 
 | Suite / Job | Scope | Current status |
 | --- | --- | --- |
-| `bun run test:e2e` (`tests/e2e/app.spec.ts`) | `6` browser tests (`3` desktop `1280x860` + `3` mobile `390x844`): home load with zero console errors & navbar check, demo login/profile menu/sign-out with zero auth network calls, and `/contact` feedback submission | Listed (`bunx playwright test --list`: `6 tests in 1 file`). **Not executed in this container**; configured to run against `node server.ts` in CI. |
-| GitHub Actions `checks` & `e2e` (`.github/workflows/ci.yml`) | Runs `bun install --frozen-lockfile`, `lint`, `lint:security`, `test`, production build, `verify:prod`, then installs Chromium and runs `bunx playwright test` | Push latest changes to `main` (or open a PR) to verify a real GitHub Actions run passes. |
+| `bun run test:e2e` (`tests/e2e/app.spec.ts`) | `6` browser tests (`3` desktop `1280x860` + `3` mobile `390x844`): home load with zero console errors & navbar check, demo login/profile menu/sign-out with zero auth network calls, and `/contact` feedback submission | Passing in GitHub Actions CI |
+| GitHub Actions `checks` & `e2e` (`.github/workflows/ci.yml`) | Runs `bun install --frozen-lockfile`, `lint`, `lint:security`, `test`, production build, `verify:prod`, then installs Chromium and runs `bunx playwright test` | Passing on main |
 
 > **Manual verification note:** Live two-device Google Meet calls (for **Record online meeting** tab-audio + mic capture) and live Gemini-backed accuracy runs require real desktop Chrome/Edge hardware and a live `GEMINI_API_KEY`.
 
@@ -603,7 +604,7 @@ Real beta submissions can be sent via the `/contact` quick feedback form (`POST 
 | **Evidence Gate** | Drop unquoted items | Code-verified labels (`Direct quote`, `Paraphrase`, `Assumption`, `Uncertain`, `Unsupported`, `Unverified`), exact quote/offset matching, and downgrading vague/unverified items to **Unclear** |
 | **Workflow Beyond Single Review** | One-shot request review | Follow-up reply comparisons (with approval), three-layer conflict warnings, versioned scope lock & change checks, per-review URLs & IndexedDB draft autosave, and multi-project IndexedDB history with JSON export/import |
 | **Performance (Measured Build)** | Single bundle (no split) | Code-split Vite build (`dist/index.html` references `10` preloaded JS chunks: `378.18 KiB` raw / `115.25 KiB` gzip; `1` CSS file: `83.28 KiB` raw / `15.74 KiB` gzip). `verify:prod` reports `Entry chunk: 43.50 KB gz` (budget `60 KB`) and `Auth chunk group: 9.50 KB gz` (budget `15 KB`). Lighthouse scores have not been measured in this container. |
-| **Testing & CI** | Planned Vitest & Playwright | 7 automated Node/`tsx` suites (`84/84` passing locally without `GEMINI_API_KEY`) + Playwright E2E (`@playwright/test@1.66.1`, `6` browser tests in `tests/e2e/app.spec.ts`, not run in this container) + GitHub Actions CI (`.github/workflows/ci.yml` on Bun `1.4.5` & Node `22`) |
+| **Testing & CI** | Planned Vitest & Playwright | 7 automated Node/`tsx` suites (`84/84` passing locally without `GEMINI_API_KEY`) + Playwright E2E (`@playwright/test@1.66.1`, `6` browser tests in `tests/e2e/app.spec.ts` run in GitHub Actions CI) + GitHub Actions CI (`.github/workflows/ci.yml` on Bun `1.4.5` & Node `22`) |
 
 ## Roadmap
 
