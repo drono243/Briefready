@@ -72,7 +72,7 @@ BriefReady handles untrusted client-supplied text, locally parsed documents (tex
 ### Security Headers (Production Only)
 When `NODE_ENV=production`, the server sends:
 - `Content-Security-Policy`:
-  `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; media-src 'self' blob: data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests`
+  `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'sha256-03H/EKQ3LJuQsQVJzaVxXiTovqZXv4fPdrGh2+TOZOc='; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self' data:; media-src 'self' blob: data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests`
 - `Strict-Transport-Security: max-age=31536000`
 - `X-Content-Type-Options: nosniff`
 - `Referrer-Policy: no-referrer`
@@ -82,7 +82,7 @@ When `NODE_ENV=production`, the server sends:
 
 The pre-paint theme script was moved out of `index.html` into `/public/theme-init.js` so `script-src` needs no `'unsafe-inline'`. Headers are gated on `NODE_ENV=production` so the AI Studio preview iframe continues to render cleanly.
 
-**CSP style exception**: React inline `style={{...}}` attributes (used for dynamic progress bar scale, popover positioning, scroll transforms, and animation delays) require `style-src-attr 'unsafe-inline'`. `<style>` elements (`style-src`) remain restricted to `'self'` and `https://fonts.googleapis.com`, and `script-src` has no `'unsafe-inline'`.
+**CSP style exception**: React inline `style={{...}}` attributes (used for dynamic progress bar scale, popover positioning, scroll transforms, and animation delays) require `style-src-attr 'unsafe-inline'`. `<style>` elements (`style-src`) stay restricted to `'self'` plus the single SHA-256 hash (`'sha256-03H/EKQ3LJuQsQVJzaVxXiTovqZXv4fPdrGh2+TOZOc='`) for the runtime `<style data-paper-shader>` element injected by `@paper-design/shaders`. No `'unsafe-inline'` is allowed in `style-src` or `script-src`, and fonts are self-hosted (`font-src 'self'`).
 
 ### Monitoring, Analytics, and Feedback (`server/monitoring.ts`, `src/lib/monitoring.ts`, `src/lib/analytics.ts`)
 - **Error monitoring (optional):** Server (`SENTRY_DSN`) and browser (`VITE_SENTRY_DSN`) send minimal, scrubbed event envelopes (`errorClass`/`errorName`, route path, status, `requestId`) with zero brief text, emails, API keys, or raw IP addresses. Both are complete no-ops when unset.

@@ -52,11 +52,12 @@ warnIfGeminiKeyMissing();
 
 // Strict Content-Security-Policy applied in production only so the AI Studio preview iframe works.
 // Note: script-src contains NO 'unsafe-inline'. React inline style attributes require style-src-attr 'unsafe-inline'.
+// @paper-design/shaders injects one runtime <style data-paper-shader> element allowed strictly by SHA-256 hash.
 const TELEMETRY_CONNECT_ORIGINS = getTelemetryCspOrigins();
 const PRODUCTION_CSP = [
   "default-src 'self'",
   "script-src 'self' 'wasm-unsafe-eval'",
-  "style-src 'self'",
+  "style-src 'self' 'sha256-03H/EKQ3LJuQsQVJzaVxXiTovqZXv4fPdrGh2+TOZOc='",
   "style-src-attr 'unsafe-inline'",
   "font-src 'self'",
   "img-src 'self' data:",
