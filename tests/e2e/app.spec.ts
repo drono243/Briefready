@@ -76,6 +76,7 @@ test.describe('BriefReady critical flows', () => {
 
     const playBtn = tutorial.getByRole('button', { name: /play walkthrough video/i });
     await expect(playBtn).toBeVisible();
+    await page.route('**/tutorial.mp4', () => {});
     await playBtn.click();
     const video = tutorial.locator('video');
     await expect(video).toHaveAttribute('src', '/tutorial.mp4');
