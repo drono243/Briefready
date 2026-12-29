@@ -155,6 +155,7 @@ import {
 } from './lib/scroll.ts';
 import { Header } from './components/Header.tsx';
 import { IntakeView } from './components/IntakeView.tsx';
+import { LoadingScreen } from './components/LoadingScreen.tsx';
 import type { PaperScrollTarget } from './components/AnnotatedPaper.tsx';
 
 const ACTIVE_PROJECT_FLAG_KEY = 'briefready_has_active_project_v1';
@@ -4281,9 +4282,16 @@ export default function App() {
         {route !== 'tool' ? (
           <Suspense
             fallback={
-              <div
-                className="min-h-screen bg-canvas pt-[104px] sm:pt-[116px]"
-                aria-hidden="true"
+              <LoadingScreen
+                message={
+                  route === 'projects'
+                    ? 'Loading your projects...'
+                    : route === 'organizers'
+                      ? 'Loading organizer notes...'
+                      : route === 'login' || route === 'signup'
+                        ? 'Loading account...'
+                        : 'Loading page...'
+                }
               />
             }
           >
