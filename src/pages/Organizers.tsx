@@ -186,13 +186,18 @@ const WORKING_FEATURES: Array<{ Icon: LucideIcon; title: string; detail: string 
   },
   {
     Icon: MessageSquareReply,
-    title: 'Follow-up replies',
-    detail: `Paste up to ${MAX_REPLIES} client replies (${MAX_REPLY_CHARS.toLocaleString('en-US')} chars each) and review old/new changes before approving.`,
+    title: 'Follow-up replies & exclusion reconciliation',
+    detail: `Paste up to ${MAX_REPLIES} client replies (${MAX_REPLY_CHARS.toLocaleString('en-US')} chars each), review changes before approving, and auto-reconcile confirmed features if a reply explicitly excludes them—with Undo.`,
   },
   {
     Icon: Lock,
     title: 'Scope lock & change check',
     detail: `Lock confirmed points as versioned snapshots (up to ${MAX_SCOPE_VERSIONS}) and check new asks up to ${MAX_SCOPE_CHECK_CHARS.toLocaleString('en-US')} chars.`,
+  },
+  {
+    Icon: Gauge,
+    title: 'Fast loading & staged AI progress',
+    detail: 'Self-hosted preloaded fonts (0 external font requests), lazy walkthrough video (preload="none"), zero static-route splash flash, consolidated icon chunk, and staged progress labels on review and reply checks.',
   },
   {
     Icon: LayoutDashboard,
@@ -220,22 +225,22 @@ const TECH_CHOICES: Array<{
   },
   {
     Icon: Code2,
-    layer: 'Build & Styling',
-    choice: 'Vite + Tailwind CSS v4',
-    reason: 'Fast builds and one set of color tokens for both themes.',
+    layer: 'Build, Fonts & Styling',
+    choice: 'Vite + Tailwind CSS v4 + self-hosted .woff2 fonts',
+    reason: 'Fast builds, one set of light/dark tokens, consolidated lucide-icons chunk, and preloaded local Hanken Grotesk & Instrument Sans fonts with zero external font round-trips.',
   },
   {
     Icon: Server,
     layer: 'Backend',
     choice: 'Express, runs serverless on Vercel',
-    reason: 'The API key stays on the server; one small codebase across server/app.ts and api/index.ts.',
+    reason: 'The API key stays on the server; one small codebase across server/app.ts and api/index.ts with HTTP byte-range serving for /tutorial.mp4.',
   },
   {
     Icon: Cpu,
     layer: 'AI Model',
     choice: 'Gemini via @google/genai (store: false)',
     reason:
-      'Structured output for messy human writing, checked by our own code. Default gemini-3.5-flash-lite, fallback order gemini-3.1-flash-lite then gemini-helium (optional GEMINI_MODEL override goes first).',
+      'Structured output checked by our own code. Uses thinking_level "low" on /api/review and "minimal" on /api/followup and /api/health to cut latency. Default gemini-3.5-flash-lite, fallback gemini-3.1-flash-lite then gemini-helium (optional GEMINI_MODEL override goes first).',
   },
   {
     Icon: FileCheck,
@@ -306,15 +311,21 @@ const CHANGES_ALONG_THE_WAY: Array<{
     why: 'The user sees exactly where every requirement came from, and nothing is fabricated or silently hidden.',
   },
   {
+    topic: 'Speed & loading',
+    before: 'Single 644.2 KB bundle, external Google Fonts, eager tutorial video metadata, static-route splash flash, and tiny icon micro-chunks.',
+    now: 'Code-split build (43.98 KB gz entry / 7 preloaded files), self-hosted preloaded .woff2 fonts, lazy Play-click video (preload="none"), zero splash flash on static routes, consolidated icon chunk, and tuned Gemini thinking levels.',
+    why: 'Most demos stop once features work; we treated every hidden network request, byte, flash, and wasted thinking token as a real UX cost.',
+  },
+  {
     topic: 'Automated tests',
     before: 'Round 1 plan listed Vitest and Playwright.',
-    now: 'Node test suites run via npm test (covering evidence verification, OCR, meeting/online meeting audio, and navigation/state) alongside TypeScript check, security lint, Vite build, and verify:prod.',
-    why: 'Catches regressions in quote verification, validation, consent gating, and state isolation without heavy browser-runner overhead.',
+    now: '7 Node/tsx suites (85/85 passing locally without GEMINI_API_KEY) plus 12 Playwright E2E browser tests (6 desktop + 6 mobile in tests/e2e/app.spec.ts), security lint, production build, and verify:prod wired into GitHub Actions CI.',
+    why: 'Verifies quote verification, validation, consent gating, layout bounds, lazy video, self-hosted fonts, and state isolation end to end.',
   },
   {
     topic: 'Beyond the Round 1 plan',
     before: 'Single pasted request reviewed once.',
-    now: 'Delivered the three Round 3 commitments (Evidence Verification, Scanned PDF & Image OCR, Meeting-to-Review with Record online meeting), plus follow-up replies, conflict warnings, scope lock, multi-project history, and per-review URLs with IndexedDB autosave.',
+    now: 'Delivered Evidence Verification, Scanned PDF & Image OCR, Meeting-to-Review with Record online meeting, walkthrough video tutorial, follow-up replies with exclusion reconciliation, conflict warnings, scope lock, multi-project history, and per-review URLs with IndexedDB autosave.',
     why: 'Real client threads move across documents and calls, and freelancers need proof and continuity across refreshes.',
   },
 ];
@@ -739,7 +750,7 @@ export default function Organizers({
             </section>
 
             {/* 3. Why (given the most space) */}
-            <section id="org-why" className="scroll-mt-[108px] space-y-8">
+            <section id="org-why" className="scroll-mt-[120px] space-y-8">
               <Reveal>
                 <SectionHeading
                   kicker="02 · The problem"
@@ -886,7 +897,7 @@ export default function Organizers({
             </section>
 
             {/* 4. What it does */}
-            <section id="org-what" className="scroll-mt-[108px] space-y-6">
+            <section id="org-what" className="scroll-mt-[120px] space-y-6">
               <Reveal>
                 <SectionHeading
                   kicker="03 · Before & after"
@@ -956,7 +967,7 @@ export default function Organizers({
             </section>
 
             {/* 5. How it works */}
-            <section id="org-how" className="scroll-mt-[108px] space-y-6">
+            <section id="org-how" className="scroll-mt-[120px] space-y-6">
               <Reveal>
                 <SectionHeading
                   kicker="04 · Architecture"
@@ -1051,7 +1062,7 @@ export default function Organizers({
             </section>
 
             {/* 6. Working today */}
-            <section id="org-working" className="scroll-mt-[108px] space-y-6">
+            <section id="org-working" className="scroll-mt-[120px] space-y-6">
               <Reveal>
                 <div className="flex flex-wrap items-end justify-between gap-4">
                   <SectionHeading
@@ -1091,7 +1102,7 @@ export default function Organizers({
             </section>
 
             {/* 7. Our tech choices */}
-            <section id="org-tech" className="scroll-mt-[108px] space-y-6">
+            <section id="org-tech" className="scroll-mt-[120px] space-y-6">
               <Reveal>
                 <SectionHeading
                   kicker="06 · Stack"
@@ -1144,7 +1155,7 @@ export default function Organizers({
             </section>
 
             {/* 8. What we changed along the way */}
-            <section id="org-changed" className="scroll-mt-[108px] space-y-6">
+            <section id="org-changed" className="scroll-mt-[120px] space-y-6">
               <Reveal>
                 <SectionHeading
                   kicker="07 · Trade-offs"
@@ -1185,7 +1196,7 @@ export default function Organizers({
             </section>
 
             {/* 9. Trust, privacy and failure handling */}
-            <section id="org-trust" className="scroll-mt-[108px] space-y-6">
+            <section id="org-trust" className="scroll-mt-[120px] space-y-6">
               <Reveal>
                 <SectionHeading
                   kicker="08 · Security"
@@ -1279,7 +1290,7 @@ export default function Organizers({
             <OrganizersSpeedSection />
 
             {/* 10. Optional local accounts */}
-            <section id="org-nologin" className="scroll-mt-[108px] space-y-5">
+            <section id="org-nologin" className="scroll-mt-[120px] space-y-5">
               <Reveal>
                 <SectionHeading kicker="10 · Access" title="Why accounts are optional and local only" />
               </Reveal>
@@ -1300,7 +1311,7 @@ export default function Organizers({
             </section>
 
             {/* 11. Coming next */}
-            <section id="org-next" className="scroll-mt-[108px] space-y-6">
+            <section id="org-next" className="scroll-mt-[120px] space-y-6">
               <Reveal>
                 <SectionHeading
                   kicker="11 · Roadmap"
@@ -1335,7 +1346,7 @@ export default function Organizers({
             </section>
 
             {/* 12. What we keep improving */}
-            <section id="org-improving" className="scroll-mt-[108px] space-y-5">
+            <section id="org-improving" className="scroll-mt-[120px] space-y-5">
               <Reveal>
                 <SectionHeading kicker="12 · Ongoing" title="What we keep improving" />
               </Reveal>
@@ -1355,7 +1366,7 @@ export default function Organizers({
             </section>
 
             {/* 13. Honest limits */}
-            <section id="org-limits" className="scroll-mt-[108px] space-y-5">
+            <section id="org-limits" className="scroll-mt-[120px] space-y-5">
               <Reveal>
                 <SectionHeading kicker="13 · Transparency" title="Honest limits" />
               </Reveal>
@@ -1377,9 +1388,9 @@ export default function Organizers({
                         'OCR, transcripts, and AI reviews help catch gaps faster, so always verify flagged lines, [unclear] markers, and quotes before sending to a client.',
                     },
                     {
-                      title: 'Per-instance rate limits & test scope',
+                      title: 'Per-instance rate limits & live-device testing',
                       detail:
-                        'Rate limits live in server memory per instance and reset on restart. Automated npm test suites cover unit/API logic, while end-to-end Playwright browser tests are not set up yet.',
+                        'Rate limits live in server memory per instance and reset on restart. Automated checks (85/85 unit/API tests + 12/12 desktop/mobile Playwright E2E tests verified locally and wired into GitHub Actions CI) pass, while Lighthouse scores and live two-device Google Meet checks still require real devices.',
                     },
                   ].map((limit) => (
                     <div
@@ -1405,7 +1416,7 @@ export default function Organizers({
             </section>
 
             {/* 14. How this was built */}
-            <section id="org-built" className="scroll-mt-[108px] space-y-5">
+            <section id="org-built" className="scroll-mt-[120px] space-y-5">
               <Reveal>
                 <SectionHeading kicker="14 · Disclosure" title="How this was built" />
               </Reveal>

@@ -182,12 +182,13 @@ Every feature below is implemented in the current repository:
   - Audio is transcribed verbatim inline via `POST /api/transcribe`, reviewed via a compact **Quick check** card with editable speaker names and playback, and linked from extracted items by speaker, timestamp, and exact quote (clicking jumps and plays that moment). Includes a fictional sample meeting with a changed-budget conflict (`$3,500` vs `$3,200`).
 - **Vague wording & missing-decision detection:** Deterministic rules flag subjective terms, budgets without a currency, dates without a year, and omitted topics from the 12-item checklist (`quote: null`). Modal wording (*may*, *might*, *preferably*) is preserved rather than turned into *must*.
 - **Conflict warnings:** Three-layer conflict detection (deterministic scope/value/exclusion rules plus model-reported pairs) quotes both conflicting statements side by side and adds a neutral clarification question without picking a side.
-- **Editable project brief, checklist & prioritised questions:** Built client-side strictly from **Confirmed** items with zero extra model calls, plus inline editing, copy/export (Markdown, plain text, Chat, Email), and follow-up reply updates (`POST /api/followup`, up to 6 replies).
+- **Editable project brief, checklist & prioritised questions:** Built client-side strictly from **Confirmed** items with zero extra model calls, plus inline editing, copy/export (Markdown, plain text, Chat, Email), follow-up reply updates (`POST /api/followup`, up to 6 replies) with **automatic reconciliation** when a follow-up explicitly excludes a previously confirmed feature (with Undo), and staged progress feedback (`Reading request...` → `Matching exact quotes...` → `Checking quote blockers...`).
 - **Scope lock & change check:** Lock Confirmed points into versioned snapshots (up to 5 versions) inside the **Scope** tab and check new client asks via `POST /api/scope-check`.
+- **Walkthrough video tutorial (`#tutorial`):** Native 16:9 walkthrough (`public/tutorial.mp4`, HTTP byte-range serving in `server.ts`) lazy-mounted behind a Play button with `preload="none"` so zero video bytes download on initial page load.
 - **Per-review URLs & autosave:** Dedicated routes (`/reviews/new`, `/reviews/:id`, `/reviews/:id/loading`, `/reviews/:id/check`, `/reviews/:id/results`) with per-review IndexedDB drafts (`briefready_review_drafts_db` storing text, OCR file previews, recorded/uploaded audio blobs, edits, confirmations, results, and step) and a per-review task registry so concurrent reviews never mix data and late/cancelled AI responses cannot overwrite the open review.
 - **Multi-project management & backups:** Independent projects on `/projects` (**My Projects**) in IndexedDB (`briefready_projects_db`) with versioned review histories, search/filter/sort, and Zod-validated JSON backup export/import.
 - **Optional local browser accounts (`/signup`, `/login`):** Optional local-only accounts in IndexedDB (`briefready_auth_db`) with WebCrypto **PBKDF2-SHA256** (`600,000` iterations) and zero server auth calls.
-- **Light & dark themes + supporting pages:** Semantic CSS tokens power both themes, with lazy-loaded `/projects`, `/organizers`, `/about`, `/contact`, `/privacy`, `/terms`, `/signup`, and `/login` pages plus a Not Found page for invalid URLs.
+- **Light & dark themes + supporting pages:** Semantic CSS tokens and self-hosted variable fonts (**Hanken Grotesk** + **Instrument Sans**) power both themes, with lazy-loaded `/projects`, `/organizers`, `/about`, `/contact`, `/privacy`, `/terms`, `/signup`, and `/login` pages (zero `"Preparing your workspace..."` splash flash on static routes) plus a Not Found page for invalid URLs.
 
 ---
 
@@ -273,7 +274,7 @@ In `server/gemini.ts`, candidate models are tried in this order:
 3. `gemini-3.1-flash-lite` (fallback on model-rejection errors such as HTTP 404 or unsupported model).
 4. `gemini-helium` (second fallback on model-rejection errors).
 
-Timeouts (25s) and non-JSON transport errors return the rules-only partial review instead of walking the remaining fallback models.
+Timeouts (25s) and non-JSON transport errors return the rules-only partial review instead of walking the remaining fallback models. To cut real latency without sacrificing quote-evidence accuracy, `server/gemini.ts` sets `thinking_level: "low"` on `/api/review` and `thinking_level: "minimal"` on `/api/followup` and `/api/health`, paired with tightened system prompts and schemas.
 
 ---
 
@@ -292,8 +293,10 @@ briefready/
 │   ├── FEEDBACK_LOG.md           # Structured beta user feedback log
 │   └── screenshots/              # Real desktop screenshots (01–16) used in this README
 ├── public/
+│   ├── fonts/                    # Self-hosted .woff2 variable fonts (Hanken Grotesk & Instrument Sans)
 │   ├── sample-meeting.wav        # Fictional sample meeting audio
-│   └── theme-init.js             # Pre-paint theme script (keeps CSP script-src clean)
+│   ├── theme-init.js             # Pre-paint theme script (keeps CSP script-src clean)
+│   └── tutorial.mp4              # 30s walkthrough video (lazy-mounted on Play, preload="none")
 ├── scripts/
 │   ├── security-check.mjs        # Static scan blocking DOM injection sinks, eval, key literals
 │   └── verify-prod.mjs           # Post-build CSP, LICENSE, SPA rewrite & bundle budget check
@@ -331,15 +334,15 @@ briefready/
 │   ├── evidence-verification.test.ts # Quote verification & label unit tests (10 tests)
 │   ├── ocr.test.ts               # OCR magic-byte, 3 MB/413 & schema tests (9 tests)
 │   ├── meeting.test.ts           # Audio validation, online meeting, 3 MB/413 & health tests (8 tests)
-│   ├── requirement-reasoning.test.ts # Conflict, vague-word & question rules tests (32 tests)
+│   ├── requirement-reasoning.test.ts # Conflict, vague-word, deadline & question rules tests (33 tests)
 │   ├── navigation-state.test.ts  # Routing, draft isolation & task registry tests (6 tests)
 │   ├── smoke.test.ts             # API smoke, feedback & regression tests (11 tests)
 │   └── e2e/
-│       └── app.spec.ts           # Playwright browser E2E tests (3 desktop + 3 mobile)
+│       └── app.spec.ts           # Playwright browser E2E tests (6 desktop + 6 mobile)
 ├── .env.example                  # Documented environment variable placeholders (no secrets)
 ├── bun.lock                      # Committed Bun lockfile (lockfileVersion 2)
 ├── eslint.config.mjs             # ESLint security rules for JS/MJS files
-├── index.html                    # HTML shell, metadata & Google Fonts links
+├── index.html                    # HTML shell, metadata & self-hosted .woff2 font preloads
 ├── package.json                  # Project metadata (briefready), dependencies & scripts
 ├── playwright.config.ts          # Playwright E2E configuration (desktop + mobile)
 ├── SECURITY.md                   # Security controls and operator notes
@@ -553,7 +556,7 @@ Full operator details are documented in [SECURITY.md](SECURITY.md). Summary of c
 - **Optional local-only accounts, no server database:** There is no server-side login system or database persisting accounts, client requests, file names, or generated briefs. Optional accounts stay strictly in browser IndexedDB (`briefready_auth_db`) with WebCrypto PBKDF2-SHA256 hashing and zero auth network calls.
 - **Browser-local files, projects & backups:** Uploaded documents are parsed locally in the browser (`pdfjs-dist` runs in a dedicated worker with `isEvalSupported: false`, `enableXfa: false`, `disableFontFace: true`; DOCX archives are inspected for `word/document.xml` and a `50 MB` uncompressed cap). Projects and review histories are stored locally in browser **IndexedDB** (`briefready_projects_db`) with no automatic cloud sync, can be exported/imported as Zod-validated JSON backups (IDs are remapped on import), and unsubmitted intake drafts use `localStorage` (`<= 400 KB`, `7` days, Zod-validated on load).
 - **Prompt-injection mitigations:** Each model call wraps untrusted client text inside a random per-call delimiter (`UNTRUSTED_<24-hex>`), runs with `store: false`, no tools, and no URL access, and validates all model JSON output with strict Zod schemas.
-- **Origin, size, and rate limits:** Foreign `Origin` headers receive `403` (no wildcard CORS). JSON bodies are capped (`64 KB` default including `/api/review`, `/api/scope-check`, and `/api/feedback`; `128 KB` on `/api/followup`; `4.2 MB` on `/api/ocr` and `/api/transcribe` for base64 framing of max `3 MB` files). In-memory sliding windows enforce **12 req/min**, **60 req/hr**, **2 concurrent per IP**, and `DAILY_REVIEW_CAP` (default `1,500`/UTC day) per server instance (`10 req/min` on `/api/health`, `5 req/hr` on `/api/feedback`).
+- **Origin, size, CSP, and rate limits:** Foreign `Origin` headers receive `403` (no wildcard CORS). Production CSP restricts both `style-src` and `font-src` strictly to `'self'` (no external Google Fonts origins). JSON bodies are capped (`64 KB` default including `/api/review`, `/api/scope-check`, and `/api/feedback`; `128 KB` on `/api/followup`; `4.2 MB` on `/api/ocr` and `/api/transcribe` for base64 framing of max `3 MB` files). In-memory sliding windows enforce **12 req/min**, **60 req/hr**, **2 concurrent per IP**, and `DAILY_REVIEW_CAP` (default `1,500`/UTC day) per server instance (`10 req/min` on `/api/health`, `5 req/hr` on `/api/feedback`).
 - **Privacy-safe logging & safe rendering:** Logs record only `requestId`, `route`, `status`, `durationMs`, `inputLength`, truncated SHA-256 `ipHash`, and `errorClass`. User and model text render exclusively via React text nodes (enforced by `scripts/security-check.mjs`).
 - **Dependency audit:** `bun audit` checked `360` packages in this workspace with `0` known vulnerabilities reported.
 - **Known limitations:** In-memory rate limits reset on restart and are not shared across serverless instances. LLM outputs are probabilistic and should always be reviewed before sending to a client. These controls reduce risk but do not constitute a formal security certification or absolute guarantee.
@@ -571,15 +574,15 @@ BriefReady uses **7 Node/`tsx` unit & integration test suites** (no `GEMINI_API_
 | `bun install --frozen-lockfile` | Reproducible install matching committed `bun.lock` | Passed |
 | `bun run lint` | TypeScript compilation check (`tsc --noEmit`) | Passed (0 errors) |
 | `bun run lint:security` | ESLint on `public/theme-init.js`, `scripts/security-check.mjs`, `eslint.config.mjs`, plus static scan across `src/`, `server/`, `api/`, `server.ts`, and `public/` | Passed |
-| `bun run test` | Runs 7 unit/integration suites: `auth` (`8/8`), `evidence-verification` (`10/10`), `ocr` (`9/9`), `meeting` (`8/8`, including missing-key `503` health check), `requirement-reasoning` (`32/32`), `navigation-state` (`6/6`), and `smoke` (`11/11`) | Passed (**84/84**, 0 failed) |
-| `NODE_ENV=production bun run build && bun run verify:prod` | Production Vite build (`2749` modules, `1.99s`), CSP/inline-script check, LICENSE & SPA rewrite check, and gzipped bundle budgets | Passed (`Entry chunk: 43.50 KB gz` / budget `60 KB`; `Auth chunk group: 9.50 KB gz` / budget `15 KB`) |
+| `bun run test` | Runs 7 unit/integration suites: `auth` (`8/8`), `evidence-verification` (`10/10`), `ocr` (`9/9`), `meeting` (`8/8`, including missing-key `503` health check), `requirement-reasoning` (`33/33`), `navigation-state` (`6/6`), and `smoke` (`11/11`) | Passed (**85/85**, 0 failed) |
+| `NODE_ENV=production bun run build && bun run verify:prod` | Production Vite build (`2752` modules, `2.71s`), CSP/inline-script check, LICENSE & SPA rewrite check, and gzipped bundle budgets | Passed (`Entry chunk: 43.98 KB gz` / budget `60 KB`; `Auth chunk group: 9.26 KB gz` / budget `15 KB`) |
 | `bun audit` | Dependency vulnerability scan against `bun.lock` (`360` packages) | Passed (`0` vulnerabilities) |
 
 ### Playwright E2E Suite & GitHub Actions CI Status
 
 | Suite / Job | Scope | Current status |
 | --- | --- | --- |
-| `bun run test:e2e` (`tests/e2e/app.spec.ts`) | `6` browser tests (`3` desktop `1280x860` + `3` mobile `390x844`): home load with zero console errors & navbar check, demo login/profile menu/sign-out with zero auth network calls, and `/contact` feedback submission | Passing in GitHub Actions CI |
+| `bun run test:e2e` (`tests/e2e/app.spec.ts`) | `12` browser tests (`6` desktop `1280x860` + `6` mobile `390x844`): home load, zero console errors, zero external font requests, lazy `/tutorial.mp4` video loading, Explore/Menu navigation & For organizers, demo login/profile menu/sign-out with zero auth network calls, `/contact` feedback, meeting banner/recorder bounds, opaque mobile drawer, zero static-route splash flash, and `/organizers` section `01` reveal & sidebar highlight | 12/12 verified locally (headless Chromium); GitHub Actions CI passing on main |
 | GitHub Actions `checks` & `e2e` (`.github/workflows/ci.yml`) | Runs `bun install --frozen-lockfile`, `lint`, `lint:security`, `test`, production build, `verify:prod`, then installs Chromium and runs `bunx playwright test` | Passing on main |
 
 > **Manual verification note:** Live two-device Google Meet calls (for **Record online meeting** tab-audio + mic capture) and live Gemini-backed accuracy runs require real desktop Chrome/Edge hardware and a live `GEMINI_API_KEY`.
@@ -594,17 +597,46 @@ Real beta submissions can be sent via the `/contact` quick feedback form (`POST 
 
 ---
 
+## Speed & Performance Engineering
+
+Almost no hackathon project stops to optimize speed. Most stop once features work—leaving behind external font round-trips, eager multi-megabyte video downloads, dozens of tiny icon requests, splash flashes on static pages, bloated AI prompts, and main-thread parsing stalls. When a freelancer opens a client message on a phone between calls, those hidden delays add up.
+
+**Our engineering philosophy:** *Load what is needed. Process what is necessary. Render what matters. Cut every hidden wait.*
+
+Inspired by how game engines stream only what sits inside the player's current view, BriefReady applies four concrete practices across the stack:
+
+1. **Load on demand:** `WorkspaceView`, `Organizers`, `LandingSections`, `gsapSetup`, `pdfjs-dist` (`444.09 kB` / `133.43 kB gz`), and `mammoth` (`306.73 kB` / `94.28 kB gz`) stay off the initial homepage path. All `lucide-react` icons consolidate into one shared chunk (`32.11 KiB` raw / `10.93 KiB gz`), cutting preloaded JS files from `10` to `7`.
+2. **Eliminate hidden network & UI waits:** **Hanken Grotesk** (`34,704 B`) and **Instrument Sans** (`30,092 B`) are self-hosted in `public/fonts/` with `<link rel="preload">` and `font-display: swap`—**0 external Google Fonts requests** and CSP tightened to `'self'`. The `8.00 MB` walkthrough video (`public/tutorial.mp4`) renders as a lightweight 16:9 Play card and only mounts `<video preload="none">` after you click Play (**0 eager/aborted MP4 requests** on load). Static routes (`/pricing`, `/contact`, `/about`, `/terms`, `/organizers`) render directly into the canvas without flashing `"Preparing your workspace..."`.
+3. **Render intelligently & keep the main thread free:** DOCX validation and extraction run in a dedicated Web Worker (`docxExtract.worker.ts`), editing state is localized with memoized panels and debounced IndexedDB writes, and above-the-fold sections on `/organizers` render immediately at `opacity: 1`.
+4. **Cut real & perceived AI latency:** `server/gemini.ts` sets `thinking_level: "low"` on `/api/review` and `"minimal"` on `/api/followup` and `/api/health`, tightens system prompts and JSON schemas, and shows clear staged progress labels (`Reading request...` → `Matching exact quotes...` → `Checking quote blockers...`) instead of a static spinner.
+
+### Measured Production Build Progression
+
+| Metric | Original (Round 1) | First Split Milestone | Current Full Build (incl. OCR, Meetings, Tutorial & Self-Hosted Fonts) |
+| --- | --- | --- | --- |
+| Preloaded initial JS (raw) | `644.2 KB` (1 bundle) | `320.06 KB` (`-50.3%`) | `402.34 KiB` (`7` files, `-37.5%` vs original) |
+| Preloaded initial JS (gzip) | Not measured | `99.13 KB` | `121.96 KiB` |
+| Entry chunk (gzip) | Bundled | — | `43.98 KB gz` (budget `60 KB`) |
+| Auth chunk group (gzip) | Bundled | — | `9.26 KB gz` (budget `15 KB`) |
+| Preloaded CSS (`1` file) | — | — | `87.98 KiB` raw / `16.44 KiB` gzip |
+| External Google Fonts requests | `2` origins + CSS | `2` origins + CSS | **`0`** (self-hosted `.woff2`) |
+| Eager `/tutorial.mp4` requests | — | — | **`0`** (lazy Play-click mount, `preload="none"`) |
+
+> **Honest note:** Bundle byte reductions improve download cost, not every real-world latency factor (device CPU, network conditions, and live Gemini API response times still apply). Lighthouse scores and real-device lab benchmarks were not run in this container and are not estimated.
+
+---
+
 ## Round 1 vs Current Implementation
 
 | Area | Round 1 Plan | Current Implementation |
 | --- | --- | --- |
 | **Stack & Hosting** | Planned Next.js + TypeScript | React 19 + Vite + Express serverless API (`api/index.ts`) on Vercel |
 | **Input & Files** | Pasted text only | Pasted text, browser-local text docs (PDF <= 30 pages, DOCX, TXT, MD <= 5 MB), scanned PDF/JPG/PNG OCR (<= 3 MB via `POST /api/ocr`), and consented meeting audio (in-person mic, Chrome/Edge online tab audio + mic at 32 kbps, or audio upload <= 3 MB / 10 min via `POST /api/transcribe`) |
-| **Models & Fallback** | Single model named (`gemini-3.5-flash-lite`) | `gemini-3.5-flash-lite` default -> `gemini-3.1-flash-lite` -> `gemini-helium` (with optional `GEMINI_MODEL` override, `thinking_level` guard, and rules-only fallback) |
+| **Models & Fallback** | Single model named (`gemini-3.5-flash-lite`) | `gemini-3.5-flash-lite` default -> `gemini-3.1-flash-lite` -> `gemini-helium` (with optional `GEMINI_MODEL` override, `thinking_level: "low"`/`"minimal"`, and rules-only fallback) |
 | **Evidence Gate** | Drop unquoted items | Code-verified labels (`Direct quote`, `Paraphrase`, `Assumption`, `Uncertain`, `Unsupported`, `Unverified`), exact quote/offset matching, and downgrading vague/unverified items to **Unclear** |
-| **Workflow Beyond Single Review** | One-shot request review | Follow-up reply comparisons (with approval), three-layer conflict warnings, versioned scope lock & change checks, per-review URLs & IndexedDB draft autosave, and multi-project IndexedDB history with JSON export/import |
-| **Performance (Measured Build)** | Single bundle (no split) | Code-split Vite build (`dist/index.html` references `10` preloaded JS chunks: `378.18 KiB` raw / `115.25 KiB` gzip; `1` CSS file: `83.28 KiB` raw / `15.74 KiB` gzip). `verify:prod` reports `Entry chunk: 43.50 KB gz` (budget `60 KB`) and `Auth chunk group: 9.50 KB gz` (budget `15 KB`). Lighthouse scores have not been measured in this container. |
-| **Testing & CI** | Planned Vitest & Playwright | 7 automated Node/`tsx` suites (`84/84` passing locally without `GEMINI_API_KEY`) + Playwright E2E (`@playwright/test@1.66.1`, `6` browser tests in `tests/e2e/app.spec.ts` run in GitHub Actions CI) + GitHub Actions CI (`.github/workflows/ci.yml` on Bun `1.4.5` & Node `22`) |
+| **Workflow Beyond Single Review** | One-shot request review | Follow-up reply comparisons (with approval & exclusion reconciliation), three-layer conflict warnings, versioned scope lock & change checks, walkthrough video tutorial, per-review URLs & IndexedDB draft autosave, and multi-project IndexedDB history with JSON export/import |
+| **Performance (Measured Build)** | Single `644.2 KB` bundle | Code-split build (`7` preloaded JS chunks: `402.34 KiB` raw / `121.96 KiB` gzip; `1` CSS file: `87.98 KiB` raw / `16.44 KiB` gzip). `verify:prod` reports `Entry chunk: 43.98 KB gz` (budget `60 KB`) and `Auth chunk group: 9.26 KB gz` (budget `15 KB`), plus `0` external font requests and `0` eager `/tutorial.mp4` requests. Lighthouse scores have not been measured in this container. |
+| **Testing & CI** | Planned Vitest & Playwright | 7 automated Node/`tsx` suites (`85/85` passing locally without `GEMINI_API_KEY`) + Playwright E2E (`@playwright/test@1.66.1`, `12` browser tests in `tests/e2e/app.spec.ts`: `6` desktop + `6` mobile, run in GitHub Actions CI and verified locally) + GitHub Actions CI (`.github/workflows/ci.yml` on Bun `1.4.5` & Node `22`) |
 
 ## Roadmap
 
@@ -664,6 +696,6 @@ Real beta submissions can be sent via the `/contact` quick feedback form (`POST 
 
 - **License:** [MIT License](LICENSE) (`Copyright (c) 2026 Ruturaj Raju Kulkarni (iflixeditor)`).
 - **Built with:** [React](https://react.dev/), [Vite](https://vite.dev/), [Tailwind CSS](https://tailwindcss.com/), [Express](https://expressjs.com/), [Zod](https://zod.dev/), [PDF.js](https://mozilla.github.io/pdf.js/), [Mammoth](https://github.com/mwilliamson/mammoth.js), [Lucide](https://lucide.dev/), [GSAP](https://gsap.com/), [Paper Shaders](https://paper.design/), and the [Google Gemini API](https://ai.google.dev/) via `@google/genai`.
-- **Fonts:** Hanken Grotesk (headings) and Instrument Sans (body, UI, and tabular numbers, weights 400, 500, and 600) loaded from Google Fonts.
+- **Fonts:** Hanken Grotesk (headings) and Instrument Sans (body, UI, and tabular numbers, weights 400, 500, and 600), self-hosted as local `.woff2` variable fonts in `public/fonts/` with `font-display: swap` and zero external font requests.
 - **Hosting:** Vercel.
 - **Note:** This project is independent and is not affiliated with or endorsed by Google, Vercel, or any listed library maintainer.

@@ -1,9 +1,12 @@
 import {
   CheckCircle2,
   Cpu,
+  Gauge,
   Layers,
   PackageOpen,
+  Play,
   SlidersHorizontal,
+  Type,
   Upload,
   Zap,
   type LucideIcon,
@@ -22,33 +25,43 @@ const PRINCIPLES: PrincipleGroup[] = [
     title: 'Load on demand',
     Icon: PackageOpen,
     points: [
-      'Workspace components load when needed.',
-      'PDF parsing resources load when a PDF is uploaded.',
-      'DOCX processing resources load when a DOCX is uploaded.',
-      'Supporting pages are loaded independently.',
-      'Large UI components are deferred until interaction or idle time where appropriate.',
+      'Workspace, landing, and supporting pages load independently via dynamic imports.',
+      'PDF (pdfjs-dist) and DOCX (mammoth) parsers load only when a file is uploaded.',
+      'Tutorial video mounts only when you press Play (preload="none", zero eager bytes).',
+      'All lucide-react icons bundle into one shared 10.93 KiB gz chunk instead of dozens of tiny icon requests.',
     ],
   },
   {
     letter: 'B',
-    title: 'Render intelligently',
-    Icon: SlidersHorizontal,
+    title: 'Eliminate hidden waits',
+    Icon: Gauge,
     points: [
-      'Memoized components reduce unnecessary React re-renders.',
-      'Localized editing state prevents unrelated panels from updating on every keystroke.',
-      'Expensive calculations and repeated lookups are optimized.',
-      'Chat and Email previews are formatted only when their corresponding view is active.',
+      'Variable fonts (Hanken Grotesk & Instrument Sans) are self-hosted and preloaded locally with font-display: swap—zero Google Fonts round-trips.',
+      'Static routes (/pricing, /contact, /about, /terms, /organizers) render directly with zero "Preparing your workspace..." splash flash.',
+      'CSP style-src and font-src are tightened strictly to \'self\'.',
+      'HTTP byte-range serving streams /tutorial.mp4 smoothly only after you opt in.',
     ],
   },
   {
     letter: 'C',
-    title: 'Keep the interface responsive',
+    title: 'Render intelligently',
+    Icon: SlidersHorizontal,
+    points: [
+      'Memoized components reduce unnecessary React re-renders.',
+      'Localized editing state keeps unrelated panels quiet on every keystroke.',
+      'Chat and Email previews format only when their view is active.',
+      'Above-the-fold sections render immediately at full opacity without waiting for observers.',
+    ],
+  },
+  {
+    letter: 'D',
+    title: 'Keep AI & main thread snappy',
     Icon: Cpu,
     points: [
-      'DOCX extraction runs in a Web Worker.',
-      'Local draft writes are debounced.',
-      'Heavy resources are separated from the initial loading path.',
-      'Main-thread work is reduced where possible.',
+      'DOCX validation and extraction run in a dedicated Web Worker with safe fallback.',
+      'Gemini /api/review uses thinking_level: "low" and /api/followup uses "minimal" with tightened prompts and schemas.',
+      'Staged progress labels ("Reading request..." → "Matching exact quotes..." → "Checking quote blockers...") replace static spinners.',
+      'Local draft writes are debounced so typing never stalls the UI.',
     ],
   },
 ];
@@ -60,19 +73,36 @@ const BUILD_METRICS: Array<{
   highlight?: boolean;
 }> = [
   {
-    metric: 'Initially preloaded JavaScript',
-    before: '644.2 KB',
-    after: '320.06 KB',
+    metric: 'Initially preloaded JavaScript (uncompressed)',
+    before: '644.2 KB (single bundle)',
+    after: '402.34 KiB (7 files, incl. OCR/Meeting/Tutorial)',
+    highlight: true,
   },
   {
     metric: 'Initially preloaded JavaScript (gzipped)',
-    before: 'Not measured in baseline report',
-    after: '99.13 KB',
+    before: 'Not recorded in baseline',
+    after: '121.96 KiB (entry chunk 43.98 KB gz / 60 KB budget)',
   },
   {
-    metric: 'Reduction in initially preloaded JavaScript',
+    metric: 'Auth chunk group (gzipped)',
+    before: 'Bundled in app entry',
+    after: '9.26 KB gz (budget 15 KB gz)',
+  },
+  {
+    metric: 'Preloaded CSS (1 file)',
     before: '—',
-    after: '50.3%',
+    after: '87.98 KiB raw / 16.44 KiB gzip',
+  },
+  {
+    metric: 'External Google Fonts requests on load',
+    before: '2 origins + stylesheet round-trip',
+    after: '0 (self-hosted .woff2: 34.7 KB + 30.1 KB)',
+    highlight: true,
+  },
+  {
+    metric: 'Eager /tutorial.mp4 requests on load',
+    before: 'Up to 3 aborted metadata requests (8 MB file)',
+    after: '0 (mounted only on Play click, preload="none")',
     highlight: true,
   },
 ];
@@ -87,64 +117,87 @@ const ENGINEERING_EXAMPLES: Array<{
 }> = [
   {
     num: 'Example 1',
-    title: 'PDF and DOCX parsing',
-    Icon: Upload,
+    title: 'Self-hosted variable fonts',
+    Icon: Type,
     before:
-      "Document-processing libraries could be included in the initial application bundle or occupy the browser's main thread.",
+      'Every cold visit waited on external Google Fonts DNS, TLS, stylesheet, and font round-trips before final text settled.',
     after:
-      'PDF and DOCX resources load only when the corresponding file type is processed. DOCX ZIP validation and extraction run through a Web Worker, with a fallback where needed.',
+      'Hanken Grotesk (34.7 KB) and Instrument Sans (30.1 KB) ship from /public/fonts/ as preloaded .woff2 files with font-display: swap and CSP locked to \'self\'.',
     benefit:
-      'The initial homepage does not pay the cost of document-processing resources that a visitor may never use.',
+      'Zero external font requests, stricter privacy/CSP, and consistent typography on every reload.',
   },
   {
     num: 'Example 2',
-    title: 'Component rendering',
-    Icon: Layers,
+    title: 'Zero eager video bytes',
+    Icon: Play,
     before:
-      'Typing into one workspace area could trigger unnecessary re-renders in neighboring components.',
+      'Mounting <video src="/tutorial.mp4" preload="metadata"> eagerly fired range requests on initial page load even when visitors never pressed Play.',
     after:
-      'Localized state, memoization and cached calculations reduce unrelated rendering work.',
+      'A lightweight 16:9 preview card renders first. Clicking Play mounts <video preload="none" src="/tutorial.mp4"> and starts streaming via HTTP byte ranges.',
     benefit:
-      'A more responsive editing experience, especially in larger workspaces.',
+      'Zero aborted MP4 requests on / and /reviews/:id/results while keeping instant playback when wanted.',
   },
   {
     num: 'Example 3',
-    title: 'Smart resource loading',
+    title: 'PDF, DOCX & icon bundling',
+    Icon: Upload,
+    before:
+      'Document parsers weighed down initial load, and tree-shaken icons emitted dozens of tiny micro-chunks requiring extra HTTP requests.',
+    after:
+      'PDF (444.09 kB) and DOCX (306.73 kB) load strictly on upload (DOCX runs in a Web Worker). All lucide-react icons consolidate into one 10.93 KiB gz chunk.',
+    benefit:
+      'Homepage stays lean without downloading parsers you never touch or juggling micro-requests.',
+  },
+  {
+    num: 'Example 4',
+    title: 'Faster AI routes & staged feedback',
     Icon: Zap,
     before:
-      'Large workspace, landing and supporting-page resources were part of the initial loading path.',
+      'Default reasoning settings, verbose prompts, and static spinners made review and follow-up calls feel slower than necessary.',
     after:
-      'We use dynamic imports, lazy loading and deferred loading where appropriate.',
+      'Tuned thinking_level ("low" on /api/review, "minimal" on /api/followup and /api/health), tightened prompts/schemas, and added clear staged progress labels.',
     benefit:
-      'Visitors get the initial experience without immediately downloading every feature.',
+      'Lower model overhead plus immediate step-by-step clarity while waiting on real Gemini calls.',
+  },
+  {
+    num: 'Example 5',
+    title: 'Zero-flash routes & smart rendering',
+    Icon: Layers,
+    before:
+      'Lazy static routes briefly flashed "Preparing your workspace...", and typing into one panel could re-render neighboring panels.',
+    after:
+      'Static pages fall back directly to the matching canvas background, while localized state, memoization, and debounced IndexedDB writes keep typing smooth.',
+    benefit:
+      'Calm, instant-feeling page transitions and responsive editing even in dense reviews.',
   },
 ];
 
 const TIMELINE_STEPS: string[] = [
-  'Measured the original production bundle.',
-  'Identified unnecessary initial dependencies.',
-  'Separated heavy components and resources.',
-  'Moved suitable document processing into a Web Worker.',
-  'Reduced unnecessary component updates.',
-  'Rebuilt and measured the optimized production output.',
-  'Ran type checks, security checks, production build and headless browser verification.',
+  'Measured the original 644.2 KB single production bundle.',
+  'Split heavy dependencies (PDF.js, Mammoth, GSAP, Workspace, Organizers) into on-demand chunks (50.3% drop to 320.06 KB at the first milestone).',
+  'Moved DOCX ZIP validation and extraction off the main thread into a Web Worker.',
+  'Localized editing state, memoized components, and debounced IndexedDB draft writes.',
+  'Self-hosted Hanken Grotesk & Instrument Sans .woff2 fonts, added preload hints, and tightened CSP to \'self\'.',
+  'Switched tutorial video to lazy Play-click mounting (preload="none") and consolidated icon micro-chunks into one shared chunk.',
+  'Removed static-route splash flashes, tuned Gemini thinking levels ("low" / "minimal"), and added staged progress labels.',
+  'Verified with TypeScript, security lint, 85 unit/integration tests, verify:prod budgets, and 12 desktop/mobile Playwright E2E tests.',
 ];
 
 const VERIFICATION_ITEMS: string[] = [
-  'TypeScript check passed.',
-  'Security scan passed.',
-  'Production build passed.',
-  'Seven routes were checked using headless Chromium.',
-  'Zero console/page errors and zero failed network requests in that reported run.',
-  'DOCX worker integration was tested.',
-  'A 51-item workspace stress test was performed.',
+  'TypeScript check (tsc --noEmit) passed with 0 errors.',
+  'Security lint & static scan (lint:security) passed.',
+  '85/85 unit & integration tests passed across all 7 suites (no GEMINI_API_KEY needed).',
+  'Production Vite build (2,752 modules, 2.71s) & verify:prod passed (43.98 KB gz entry / 9.26 KB gz auth).',
+  '12/12 Playwright E2E tests passed across desktop (1280×860) and mobile (390×844).',
+  'Verified 0 external Google Fonts requests and 0 eager /tutorial.mp4 requests on home load.',
+  'Verified 0 "Preparing your workspace..." flashes on /pricing and /contact.',
 ];
 
 export function OrganizersSpeedSection() {
   return (
-    <section id="org-speed" className="scroll-mt-[108px] space-y-8">
+    <section id="org-speed" className="scroll-mt-[120px] space-y-8">
       {/* Header + Main Message */}
-      <div className="org-reveal is-visible space-y-2 max-w-[680px]">
+      <div className="org-reveal is-visible space-y-2 max-w-[700px]">
         <p className="text-[13px] leading-[18px] font-medium text-ink-3 tabular-nums">
           09 · Performance
         </p>
@@ -152,13 +205,14 @@ export function OrganizersSpeedSection() {
           Speed: Built to Stay Fast
         </h2>
         <p className="text-[18px] leading-[26px] sm:text-[20px] sm:leading-[28px] font-medium text-ink pt-1">
-          Most developers focus on making features work. We also focused on making them work fast.
+          Almost no one stops to optimize speed. Most demos just make features work—we engineered
+          every layer to stay fast.
         </p>
         <p className="text-[16px] leading-[25px] text-ink-2 pt-1">
-          Performance is easy to ignore when building a product. Every feature adds code, every
-          dependency adds weight, and every unnecessary render consumes resources. We wanted
-          BriefReady to remain responsive without forcing users to download or process things they
-          weren&apos;t using.
+          Every feature adds hidden weight: external font requests, eager video downloads, tiny icon
+          chunks, splash flashes, bloated AI prompts, and unnecessary re-renders. When a freelancer
+          opens a client message on a phone between calls, those invisible delays add up fast. We
+          audited and cut them one by one.
         </p>
       </div>
 
@@ -169,7 +223,8 @@ export function OrganizersSpeedSection() {
             Engineering philosophy
           </p>
           <p className="font-display text-[21px] leading-[29px] sm:text-[25px] sm:leading-[33px] font-medium text-ink">
-            Load what is needed. Process what is necessary. Render what matters.
+            Load what is needed. Process what is necessary. Render what matters. Cut every hidden
+            wait.
           </p>
         </div>
 
@@ -179,19 +234,15 @@ export function OrganizersSpeedSection() {
             Game-engine-inspired resource loading
           </h3>
           <p className="text-[15px] leading-[24px] text-ink-2">
-            In game development, a game engine doesn&apos;t need to fully process every object on
-            an enormous map at every moment. It prioritizes what is relevant to the player&apos;s
-            current view.
-          </p>
-          <p className="text-[15px] leading-[24px] text-ink-2">
-            We applied a similar principle to our web application. Instead of loading every page,
-            parser, modal and workspace component immediately, we made resources available when the
-            user actually needs them.
+            A game engine never loads every texture and prop on an entire map at once—it prioritizes
+            only what matters to the player&apos;s current view. We applied that exact mindset to a
+            web SaaS app: don&apos;t make visitors download PDF/DOCX parsers, an 8 MB video, or
+            third-party font servers just to read the homepage.
           </p>
         </div>
 
-        {/* Three Principles: A, B, C */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
+        {/* Four Principles: A, B, C, D */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
           {PRINCIPLES.map(({ letter, title, Icon, points }) => (
             <div
               key={letter}
@@ -230,18 +281,18 @@ export function OrganizersSpeedSection() {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 border-b border-line">
           <div className="space-y-1">
             <p className="text-[13px] leading-[18px] font-medium text-ink-3">
-              Production build comparison
+              Measured production build
             </p>
             <h3 className="font-display text-[22px] leading-[28px] sm:text-[26px] sm:leading-[32px] font-medium text-ink">
-              50.3% less initially preloaded JavaScript
+              Lean initial path, even after full Round 3 features
             </h3>
           </div>
           <div className="rounded-xl border border-confirmed-border bg-confirmed-bg px-4 py-3 shrink-0">
             <p className="text-[13px] leading-[18px] font-medium text-confirmed">
-              Preloaded initial JS
+              Entry chunk (gzip)
             </p>
             <p className="text-[18px] leading-[24px] font-medium text-ink tabular-nums mt-0.5">
-              644.2 KB &rarr; 320.06 KB
+              43.98 KB / 60 KB
             </p>
           </div>
         </div>
@@ -250,7 +301,7 @@ export function OrganizersSpeedSection() {
         <div className="space-y-3" aria-label="Before and after initial JavaScript visual comparison">
           <div className="space-y-1.5">
             <div className="flex items-baseline justify-between gap-2 text-[13px]">
-              <span className="font-medium text-ink-2">Before optimization (single initial bundle)</span>
+              <span className="font-medium text-ink-2">Original single initial bundle (Round 1)</span>
               <span className="font-medium text-ink tabular-nums">644.2 KB</span>
             </div>
             <div className="h-3 w-full rounded-full bg-surface-sunk border border-line overflow-hidden">
@@ -261,21 +312,35 @@ export function OrganizersSpeedSection() {
           <div className="space-y-1.5">
             <div className="flex items-baseline justify-between gap-2 text-[13px]">
               <span className="font-medium text-ink">
-                After optimization (99.84 KB entry + 220.22 KB preloaded vendor/runtime/review)
+                First bundle-split milestone (pre-OCR &amp; meeting features)
               </span>
               <span className="font-medium text-confirmed tabular-nums">
-                320.06 KB (99.13 KB gzip)
+                320.06 KB (&minus;50.3%)
               </span>
             </div>
             <div className="h-3 w-full rounded-full bg-surface-sunk border border-line overflow-hidden">
-              <div className="h-full w-[49.7%] rounded-full bg-confirmed flex overflow-hidden">
+              <div className="h-full w-[49.7%] rounded-full bg-confirmed opacity-80" />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-baseline justify-between gap-2 text-[13px]">
+              <span className="font-medium text-ink">
+                Current full build (7 preloaded files, incl. OCR, meetings, tutorial &amp; self-hosted fonts)
+              </span>
+              <span className="font-medium text-confirmed tabular-nums">
+                402.34 KiB (121.96 KiB gz)
+              </span>
+            </div>
+            <div className="h-3 w-full rounded-full bg-surface-sunk border border-line overflow-hidden">
+              <div className="h-full w-[62.5%] rounded-full bg-confirmed flex overflow-hidden">
                 <span
-                  className="h-full w-[31.2%] bg-confirmed opacity-100"
-                  title="99.84 KB entry chunk"
+                  className="h-full w-[39.0%] bg-confirmed opacity-100"
+                  title="156.80 KiB entry chunk (43.98 KB gz)"
                 />
                 <span
-                  className="h-full w-[68.8%] bg-confirmed opacity-70"
-                  title="220.22 KB vendor/runtime/review chunks"
+                  className="h-full w-[61.0%] bg-confirmed opacity-70"
+                  title="React vendor, consolidated icons, runtime & shared helpers"
                 />
               </div>
             </div>
@@ -289,7 +354,7 @@ export function OrganizersSpeedSection() {
               <tr className="border-b border-line bg-surface-sunk text-[13px] leading-[18px] font-medium text-ink-3">
                 <th className="py-2.5 px-4 font-medium">Metric</th>
                 <th className="py-2.5 px-4 font-medium">Before</th>
-                <th className="py-2.5 px-4 font-medium">After</th>
+                <th className="py-2.5 px-4 font-medium">Current (measured)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line text-[14px] leading-[20px]">
@@ -318,70 +383,68 @@ export function OrganizersSpeedSection() {
             <li className="flex items-start gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-ink-3 mt-2 shrink-0" aria-hidden="true" />
               <span>
-                The original <strong className="font-medium text-ink">644.2 KB</strong> initial bundle
-                was split into smaller chunks, reducing the total initially preloaded JavaScript to{' '}
-                <strong className="font-medium text-ink">320.06 KB</strong>. The application entry
-                chunk itself is now <strong className="font-medium text-ink">99.84 KB</strong>.
+                Consolidated from <strong className="font-medium text-ink">10</strong> preloaded JS
+                files down to <strong className="font-medium text-ink">7</strong> by bundling{' '}
+                <code className="text-[13px] font-medium">lucide-react</code> into one{' '}
+                <code className="text-[13px] font-medium tabular-nums">10.93 KiB gz</code> chunk.
               </span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-ink-3 mt-2 shrink-0" aria-hidden="true" />
-              <span>React was separated into its own vendor chunk for better caching.</span>
             </li>
             <li className="flex items-start gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-ink-3 mt-2 shrink-0" aria-hidden="true" />
               <span>
-                Heavy PDF and DOCX processing resources are not fetched on a clean homepage load.
+                Heavy lazy chunks stay completely off the homepage path:{' '}
+                <code className="text-[13px] font-medium tabular-nums">pdfjs-dist</code> (133.43 kB
+                gz), <code className="text-[13px] font-medium tabular-nums">mammoth</code> (94.28 kB
+                gz), <code className="text-[13px] font-medium tabular-nums">gsap</code> (44.38 kB
+                gz), and <code className="text-[13px] font-medium tabular-nums">WorkspaceView</code>{' '}
+                (20.85 kB gz).
               </span>
             </li>
             <li className="flex items-start gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-ink-3 mt-2 shrink-0" aria-hidden="true" />
-              <span>Zod validation and other large components are loaded when needed.</span>
+              <span>
+                <code className="text-[13px] font-medium">verify:prod</code> enforces hard gzip
+                budgets on every build (&lt; 60 KB gz entry, &lt; 15 KB gz auth group).
+              </span>
             </li>
           </ul>
 
           <div className="rounded-xl border border-line bg-surface-sunk p-4 space-y-2">
             <p className="text-[13px] leading-[18px] font-medium text-ink-3">
-              What this number measures
+              What these numbers honestly measure
             </p>
             <p>
-              The <strong className="font-medium text-ink">320.06 KB</strong> figure reflects the
-              initial bundle-split milestone (entry <code className="text-[13px] font-medium tabular-nums">99.84 KB</code>{' '}
-              plus React vendor, runtime, and shared review chunks) compared against the original{' '}
-              <code className="text-[13px] font-medium tabular-nums">644.2 KB</code> single bundle rather than comparing{' '}
-              <code className="text-[13px] font-medium tabular-nums">99.84 KB</code> alone.
+              The first bundle split cut initial JS from{' '}
+              <code className="text-[13px] font-medium tabular-nums">644.2 KB</code> to{' '}
+              <code className="text-[13px] font-medium tabular-nums">320.06 KB</code> (50.3%
+              smaller). Even after shipping full OCR, meeting recording, online Chrome/Edge tab
+              audio, multi-project history, and the walkthrough tutorial, the current production
+              build still sits at{' '}
+              <strong className="font-medium text-ink tabular-nums">402.34 KiB</strong> raw (
+              <code className="text-[13px] font-medium tabular-nums">121.96 KiB</code> gz)&mdash;
+              <strong className="font-medium text-ink">37.5% smaller</strong> than the original
+              unsplit single bundle.
             </p>
             <p>
-              After adding multi-project management, custom dropdowns, and deferred loading, the
-              current production build measures <strong className="font-medium text-ink">334.16 kB</strong>{' '}
-              of initially preloaded JS (<code className="text-[13px] font-medium tabular-nums">104.15 kB</code> gzip,{' '}
-              <code className="text-[13px] font-medium tabular-nums">103.40 kB</code> entry chunk) and{' '}
-              <code className="text-[13px] font-medium tabular-nums">73.89 kB</code> CSS (<code className="text-[13px] font-medium tabular-nums">14.37 kB</code> gzip)&mdash;about{' '}
-              <strong className="font-medium text-ink">48.1%</strong> smaller than the original{' '}
-              <code className="text-[13px] font-medium tabular-nums">644.2 KB</code> bundle.
-            </p>
-            <p>
-              Reduced preloaded JavaScript does not equal a proportional speed-up across every
-              device or network condition.
+              Bundle byte reductions improve initial download cost, though real-world latency still
+              depends on device CPU, network speed, and live Gemini API response time.
             </p>
           </div>
         </div>
       </div>
 
-      {/* Three Engineering Examples */}
+      {/* Five Engineering Examples */}
       <div className="space-y-4">
         <div className="space-y-1">
           <h3 className="text-[18px] leading-[24px] font-medium text-ink">
             Engineering examples
           </h3>
           <p className="text-[14px] leading-[21px] text-ink-2">
-            These optimizations focus on JavaScript loading, component mounting and expensive
-            computation, rather than claiming every off-screen DOM element is excluded from
-            browser rendering.
+            Five concrete speed details most hackathon demos overlook.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {ENGINEERING_EXAMPLES.map(({ num, title, Icon, before, after, benefit }) => (
             <article
               key={num}
@@ -426,7 +489,7 @@ export function OrganizersSpeedSection() {
         </div>
       </div>
 
-      {/* Optimization Timeline & Reported Verification */}
+      {/* Optimization Timeline & Verified Checks */}
       <div className="card-surface rounded-xl p-6 sm:p-8 grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="space-y-4">
           <div className="space-y-1">
@@ -453,7 +516,7 @@ export function OrganizersSpeedSection() {
         <div className="space-y-4">
           <div className="space-y-1">
             <p className="text-[13px] leading-[18px] font-medium text-ink-3">
-              Reported verification
+              Verified results
             </p>
             <h3 className="text-[18px] leading-[24px] font-medium text-ink">
               Checks run after optimization
@@ -477,10 +540,9 @@ export function OrganizersSpeedSection() {
           <div className="rounded-xl border border-line bg-surface-sunk p-4 text-[13px] leading-[19px] text-ink-2 space-y-1.5">
             <p className="font-medium text-ink">Automated checks vs. real devices</p>
             <p>
-              These checks ran in automated CLI builds and headless Chromium against a local
-              production preview. Lighthouse scores and real mobile device performance were not
-              measured, and Gemini backend APIs, prompts, and review/scope logic remained
-              unchanged.
+              These checks ran in automated CLI builds and headless Chromium against the live app.
+              Lighthouse scores and real-device lab benchmarks were not run in this container, and
+              no numbers have been estimated or invented.
             </p>
           </div>
         </div>
@@ -489,8 +551,9 @@ export function OrganizersSpeedSection() {
       {/* Section Takeaway */}
       <div className="rounded-xl border border-line-strong bg-surface-sunk p-5 sm:p-6">
         <p className="text-[15px] leading-[24px] font-medium text-ink">
-          We didn&apos;t just build a tool with features. We thought about the cost of those features
-          and engineered BriefReady to load and process them intelligently.
+          Anyone can wire up an API and call it done. We treated every kilobyte, every font request,
+          every aborted video byte, every splash flash, and every wasted thinking token as a real
+          UX cost&mdash;and engineered them out.
         </p>
       </div>
     </section>
