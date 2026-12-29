@@ -31,13 +31,19 @@ export function SuggestedChangesCard({
   onJumpToQuote,
   onDismissCard,
 }: SuggestedChangesCardProps) {
-  const [confirmApproveAll, setConfirmApproveAll] = useState(false);
+  const [applyingAll, setApplyingAll] = useState(false);
 
   useEffect(() => {
-    setConfirmApproveAll(false);
-  }, [proposals.length]);
+    setApplyingAll(false);
+  }, [proposals]);
 
   const count = proposals.length;
+
+  const handleApproveAllClick = () => {
+    if (applyingAll || count === 0) return;
+    setApplyingAll(true);
+    onApproveAll();
+  };
 
   return (
     <section
@@ -49,39 +55,18 @@ export function SuggestedChangesCard({
           <h3 className="text-[15px] leading-[22px] font-medium text-ink">
             Suggested changes from {sourceLabel}
           </h3>
-          <span className="text-[13px] leading-[18px] text-ink-3">{count}</span>
+          <span className="text-[13px] leading-[18px] text-ink-3 tabular-nums">{count}</span>
         </div>
 
         {count > 1 && (
-          confirmApproveAll ? (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setConfirmApproveAll(false);
-                  onApproveAll();
-                }}
-                className="min-h-[36px] px-3 rounded-full bg-primary-fill text-primary-text text-[13px] font-medium whitespace-nowrap cursor-pointer"
-              >
-                Approve all {count} changes?
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmApproveAll(false)}
-                className="min-h-[36px] px-2 text-[13px] text-ink-2 hover:text-ink cursor-pointer"
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setConfirmApproveAll(true)}
-              className="min-h-[36px] px-1 text-[13px] font-medium text-ink-2 underline underline-offset-4 hover:text-ink cursor-pointer"
-            >
-              Approve all
-            </button>
-          )
+          <button
+            type="button"
+            disabled={applyingAll}
+            onClick={handleApproveAllClick}
+            className="min-h-[36px] px-3.5 rounded-full bg-primary-fill text-primary-text text-[13px] font-medium whitespace-nowrap cursor-pointer transition-opacity duration-150 hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            {applyingAll ? 'Applying...' : 'Approve all'}
+          </button>
         )}
       </div>
 

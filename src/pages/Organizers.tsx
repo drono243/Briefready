@@ -415,6 +415,24 @@ export default function Organizers({
   onToggleTheme,
 }: OrganizersProps) {
   const [activeId, setActiveId] = useState<string>(SECTION_LINKS[0].id);
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 1024px)').matches
+      : true
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onChange = () => setIsDesktop(mq.matches);
+    onChange();
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    }
+    mq.addListener(onChange);
+    return () => mq.removeListener(onChange);
+  }, []);
 
   // Gentle one-time fade reveal on scroll; falls back immediately if unsupported or throws.
   useEffect(() => {
@@ -496,10 +514,19 @@ export default function Organizers({
   const handleJump = (id: string) => {
     const el = document.getElementById(id);
     if (!el) return;
+    // Ensure revealed sections don't keep a vertical transform offset when calculating jump target.
+    document.querySelectorAll<HTMLElement>('[data-org-reveal]').forEach((node) => {
+      node.classList.add('is-visible');
+    });
     const reduced =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+    const headerOffset = 104;
+    const targetTop = Math.max(0, Math.round(el.getBoundingClientRect().top + window.scrollY - headerOffset));
+    window.scrollTo({ top: targetTop, behavior: reduced ? 'auto' : 'smooth' });
+    if (window.location.hash !== `#${id}`) {
+      window.history.replaceState(window.history.state, '', `#${id}`);
+    }
     setActiveId(id);
   };
 
@@ -551,57 +578,62 @@ export default function Organizers({
         </header>
 
         {/* Mobile / tablet compact horizontal scroller (contained, zero page overflow at 375px) */}
-        <nav
-          aria-label="Page sections"
-          className="lg:hidden py-4 border-b border-line flex items-center gap-2 overflow-x-auto max-w-full"
-        >
-          {SECTION_LINKS.map((link) => (
-            <button
-              key={link.id}
-              type="button"
-              onClick={() => handleJump(link.id)}
-              className={`shrink-0 min-h-[36px] px-3 rounded-lg text-xs font-medium whitespace-nowrap border cursor-pointer transition-colors duration-150 ${
-                activeId === link.id
-                  ? 'bg-primary-fill text-primary-text border-primary-fill'
-                  : 'bg-surface text-ink-2 border-line hover:text-ink hover:border-line-strong'
-              }`}
-            >
-              {link.label}
-            </button>
-          ))}
-        </nav>
+        {!isDesktop && (
+          <nav
+            aria-label="Page sections"
+            className="lg:hidden py-4 border-b border-line flex items-center gap-2 overflow-x-auto max-w-full"
+          >
+            {SECTION_LINKS.map((link) => (
+              <button
+                key={link.id}
+                type="button"
+                onClick={() => handleJump(link.id)}
+                aria-current={activeId === link.id ? 'location' : undefined}
+                className={`shrink-0 min-h-[36px] px-3 rounded-lg text-xs font-medium whitespace-nowrap border cursor-pointer transition-colors duration-150 ${
+                  activeId === link.id
+                    ? 'bg-primary-fill text-primary-text border-primary-fill'
+                    : 'bg-surface text-ink-2 border-line hover:text-ink hover:border-line-strong'
+                }`}
+              >
+                {link.label}
+              </button>
+            ))}
+          </nav>
+        )}
 
         {/* Main 2-column grid with sticky desktop index */}
         <div className="mt-10 lg:mt-14 lg:grid lg:grid-cols-[176px_minmax(0,1fr)] lg:gap-12 items-start">
-          <aside className="hidden lg:block sticky top-[96px]">
-            <nav aria-label="Page sections" className="space-y-1">
-              <p className="px-3 pb-2 text-[13px] leading-[18px] font-medium text-ink-3">
-                On this page
-              </p>
-              {SECTION_LINKS.map((link) => {
-                const isActive = activeId === link.id;
-                return (
-                  <button
-                    key={link.id}
-                    type="button"
-                    onClick={() => handleJump(link.id)}
-                    aria-current={isActive ? 'location' : undefined}
-                    className={`w-full text-left px-3 py-1.5 rounded-lg text-[13px] leading-[18px] cursor-pointer transition-colors duration-150 ${
-                      isActive
-                        ? 'bg-surface-sunk text-ink font-medium'
-                        : 'text-ink-3 hover:text-ink hover:bg-surface'
-                    }`}
-                  >
-                    {link.label}
-                  </button>
-                );
-              })}
-            </nav>
-          </aside>
+          {isDesktop && (
+            <aside className="hidden lg:block sticky top-[96px]">
+              <nav aria-label="Page sections" className="space-y-1">
+                <p className="px-3 pb-2 text-[13px] leading-[18px] font-medium text-ink-3">
+                  On this page
+                </p>
+                {SECTION_LINKS.map((link) => {
+                  const isActive = activeId === link.id;
+                  return (
+                    <button
+                      key={link.id}
+                      type="button"
+                      onClick={() => handleJump(link.id)}
+                      aria-current={isActive ? 'location' : undefined}
+                      className={`w-full text-left px-3 py-1.5 rounded-lg text-[13px] leading-[18px] cursor-pointer transition-colors duration-150 ${
+                        isActive
+                          ? 'bg-surface-sunk text-ink font-medium'
+                          : 'text-ink-3 hover:text-ink hover:bg-surface'
+                      }`}
+                    >
+                      {link.label}
+                    </button>
+                  );
+                })}
+              </nav>
+            </aside>
+          )}
 
           <div className="min-w-0 space-y-20">
             {/* 2. Take the tour */}
-            <section id="org-tour" className="scroll-mt-[100px] space-y-6">
+            <section id="org-tour" className="scroll-mt-[108px] space-y-6">
               <Reveal>
                 <div className="flex flex-wrap items-end justify-between gap-3">
                   <SectionHeading
@@ -685,7 +717,7 @@ export default function Organizers({
             </section>
 
             {/* 3. Why (given the most space) */}
-            <section id="org-why" className="scroll-mt-[100px] space-y-8">
+            <section id="org-why" className="scroll-mt-[108px] space-y-8">
               <Reveal>
                 <SectionHeading
                   kicker="02 · The problem"
@@ -832,7 +864,7 @@ export default function Organizers({
             </section>
 
             {/* 4. What it does */}
-            <section id="org-what" className="scroll-mt-[100px] space-y-6">
+            <section id="org-what" className="scroll-mt-[108px] space-y-6">
               <Reveal>
                 <SectionHeading
                   kicker="03 · Before & after"
@@ -902,7 +934,7 @@ export default function Organizers({
             </section>
 
             {/* 5. How it works */}
-            <section id="org-how" className="scroll-mt-[100px] space-y-6">
+            <section id="org-how" className="scroll-mt-[108px] space-y-6">
               <Reveal>
                 <SectionHeading
                   kicker="04 · Architecture"
@@ -997,7 +1029,7 @@ export default function Organizers({
             </section>
 
             {/* 6. Working today */}
-            <section id="org-working" className="scroll-mt-[100px] space-y-6">
+            <section id="org-working" className="scroll-mt-[108px] space-y-6">
               <Reveal>
                 <div className="flex flex-wrap items-end justify-between gap-4">
                   <SectionHeading
@@ -1037,7 +1069,7 @@ export default function Organizers({
             </section>
 
             {/* 7. Our tech choices */}
-            <section id="org-tech" className="scroll-mt-[100px] space-y-6">
+            <section id="org-tech" className="scroll-mt-[108px] space-y-6">
               <Reveal>
                 <SectionHeading
                   kicker="06 · Stack"
@@ -1090,7 +1122,7 @@ export default function Organizers({
             </section>
 
             {/* 8. What we changed along the way */}
-            <section id="org-changed" className="scroll-mt-[100px] space-y-6">
+            <section id="org-changed" className="scroll-mt-[108px] space-y-6">
               <Reveal>
                 <SectionHeading
                   kicker="07 · Trade-offs"
@@ -1131,7 +1163,7 @@ export default function Organizers({
             </section>
 
             {/* 9. Trust, privacy and failure handling */}
-            <section id="org-trust" className="scroll-mt-[100px] space-y-6">
+            <section id="org-trust" className="scroll-mt-[108px] space-y-6">
               <Reveal>
                 <SectionHeading
                   kicker="08 · Security"
@@ -1225,7 +1257,7 @@ export default function Organizers({
             <OrganizersSpeedSection />
 
             {/* 10. Optional local accounts */}
-            <section id="org-nologin" className="scroll-mt-[100px] space-y-5">
+            <section id="org-nologin" className="scroll-mt-[108px] space-y-5">
               <Reveal>
                 <SectionHeading kicker="10 · Access" title="Why accounts are optional and local only" />
               </Reveal>
@@ -1246,7 +1278,7 @@ export default function Organizers({
             </section>
 
             {/* 11. Coming next */}
-            <section id="org-next" className="scroll-mt-[100px] space-y-6">
+            <section id="org-next" className="scroll-mt-[108px] space-y-6">
               <Reveal>
                 <SectionHeading
                   kicker="11 · Roadmap"
@@ -1281,7 +1313,7 @@ export default function Organizers({
             </section>
 
             {/* 12. What we keep improving */}
-            <section id="org-improving" className="scroll-mt-[100px] space-y-5">
+            <section id="org-improving" className="scroll-mt-[108px] space-y-5">
               <Reveal>
                 <SectionHeading kicker="12 · Ongoing" title="What we keep improving" />
               </Reveal>
@@ -1301,7 +1333,7 @@ export default function Organizers({
             </section>
 
             {/* 13. Honest limits */}
-            <section id="org-limits" className="scroll-mt-[100px] space-y-5">
+            <section id="org-limits" className="scroll-mt-[108px] space-y-5">
               <Reveal>
                 <SectionHeading kicker="13 · Transparency" title="Honest limits" />
               </Reveal>
@@ -1351,7 +1383,7 @@ export default function Organizers({
             </section>
 
             {/* 14. How this was built */}
-            <section id="org-built" className="scroll-mt-[100px] space-y-5">
+            <section id="org-built" className="scroll-mt-[108px] space-y-5">
               <Reveal>
                 <SectionHeading kicker="14 · Disclosure" title="How this was built" />
               </Reveal>

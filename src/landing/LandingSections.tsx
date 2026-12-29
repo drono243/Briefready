@@ -3,13 +3,15 @@ import type { AppRoute } from '../lib/routeTransition.ts';
 import type { ThemeMode } from '../lib/theme.ts';
 import type { FooterNavigateOptions } from '../components/Footer.tsx';
 import { ensureGsapRegistered, ScrollTrigger } from './gsapSetup.ts';
+import { LandingTutorial } from './LandingTutorial.tsx';
 import { LandingStory } from './LandingStory.tsx';
 import { LandingBento } from './LandingBento.tsx';
 import { LandingFollowup } from './LandingFollowup.tsx';
 import { LandingTrust } from './LandingTrust.tsx';
 import { LandingClosing } from './LandingClosing.tsx';
 
-const LandingMeeting = lazy(() => import('./LandingMeeting.tsx'));
+export const loadLandingMeeting = () => import('./LandingMeeting.tsx');
+const LandingMeeting = lazy(loadLandingMeeting);
 const LandingScanOcr = lazy(() => import('./LandingScanOcr.tsx'));
 const LandingEvidence = lazy(() => import('./LandingEvidence.tsx'));
 
@@ -75,11 +77,12 @@ export const LandingSections = memo(function LandingSections({
 
   return (
     <div ref={wrapperRef} className="w-full">
-      <LandingStory />
-      <LandingBento />
-      <Suspense fallback={<div className="min-h-[620px]" aria-hidden="true" />}>
+      <LandingTutorial />
+      <Suspense fallback={<div id="meeting-to-brief" className="min-h-[620px] scroll-mt-[108px]" aria-hidden="true" />}>
         <LandingMeeting onTrySampleMeeting={onTrySampleMeeting} />
       </Suspense>
+      <LandingStory />
+      <LandingBento />
       <Suspense fallback={<div className="min-h-[620px]" aria-hidden="true" />}>
         <LandingScanOcr onTrySampleScan={onTrySampleScan} />
       </Suspense>

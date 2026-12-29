@@ -5,6 +5,7 @@ export type AppRoute =
   | 'projects'
   | 'organizers'
   | 'about'
+  | 'pricing'
   | 'contact'
   | 'privacy'
   | 'terms'
@@ -17,6 +18,7 @@ export const ROUTE_PATHS: Record<Exclude<AppRoute, 'not-found'>, string> = {
   projects: '/projects',
   organizers: '/organizers',
   about: '/about',
+  pricing: '/pricing',
   contact: '/contact',
   privacy: '/privacy',
   terms: '/terms',
@@ -44,6 +46,11 @@ const ROUTE_META: Record<AppRoute, { title: string; description: string }> = {
     title: 'About - BriefReady',
     description:
       'How BriefReady helps freelancers turn vague client requests into evidence-backed requirements without inventing scope. Built by Team Iflixeditor.',
+  },
+  pricing: {
+    title: 'Pricing - BriefReady',
+    description:
+      'Use BriefReady free today with local browser storage and JSON backups. Join the waitlist for Pro / Studio cloud sync and team features.',
   },
   contact: {
     title: 'Contact & Support - BriefReady',
@@ -128,6 +135,8 @@ export function parseLocation(pathname: string): ParsedLocation {
       return { route: 'organizers', reviewId: null, reviewStep: null, isNewReview: false };
     case '/about':
       return { route: 'about', reviewId: null, reviewStep: null, isNewReview: false };
+    case '/pricing':
+      return { route: 'pricing', reviewId: null, reviewStep: null, isNewReview: false };
     case '/contact':
       return { route: 'contact', reviewId: null, reviewStep: null, isNewReview: false };
     case '/privacy':

@@ -142,7 +142,7 @@ const VERIFICATION_ITEMS: string[] = [
 
 export function OrganizersSpeedSection() {
   return (
-    <section id="org-speed" className="scroll-mt-[100px] space-y-8">
+    <section id="org-speed" className="scroll-mt-[108px] space-y-8">
       {/* Header + Main Message */}
       <div className="org-reveal is-visible space-y-2 max-w-[680px]">
         <p className="text-[13px] leading-[18px] font-medium text-ink-3 tabular-nums">

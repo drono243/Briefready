@@ -48,7 +48,7 @@ html[data-theme="light"] {
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.03);
   --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.06);
   --wavy-url: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='5' viewBox='0 0 12 5'%3E%3Cpath d='M0 3.2 Q3 0.6 6 3.2 T12 3.2' fill='none' stroke='%2392500a' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
-  --capsule-bg: rgba(255, 255, 255, 0.90);
+  --capsule-bg: rgba(255, 255, 255, 0.94);
   --capsule-sheen: linear-gradient(
     135deg,
     rgba(255, 255, 255, 0.55) 0%,
@@ -62,7 +62,7 @@ html[data-theme="light"] {
     0 2px 6px rgba(0, 0, 0, 0.04),
     inset 0 1px 0 rgba(255, 255, 255, 0.95),
     inset 0 -1px 0 rgba(0, 0, 0, 0.05);
-  --capsule-scrim: rgba(245, 245, 245, 0.55);
+  --capsule-scrim: rgba(10, 10, 10, 0.44);
   --on-shader: #111111;
   --on-shader-muted: #383838;
   --on-shader-scrim: rgba(245, 245, 245, 0.28);
@@ -126,7 +126,7 @@ html[data-theme="dark"] {
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --shadow-popover: 0 16px 40px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --wavy-url: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='5' viewBox='0 0 12 5'%3E%3Cpath d='M0 3.2 Q3 0.6 6 3.2 T12 3.2' fill='none' stroke='%23fbbf24' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
-  --capsule-bg: rgba(18, 18, 18, 0.88);
+  --capsule-bg: rgba(18, 18, 18, 0.94);
   --capsule-sheen: linear-gradient(
     135deg,
     rgba(255, 255, 255, 0.11) 0%,
@@ -140,7 +140,7 @@ html[data-theme="dark"] {
     0 2px 8px rgba(0, 0, 0, 0.36),
     inset 0 1px 0 rgba(255, 255, 255, 0.20),
     inset 0 -1px 0 rgba(0, 0, 0, 0.45);
-  --capsule-scrim: rgba(10, 10, 10, 0.55);
+  --capsule-scrim: rgba(0, 0, 0, 0.72);
   --on-shader: #f5f5f5;
   --on-shader-muted: #d4d4d4;
   --on-shader-scrim: rgba(10, 10, 10, 0.25);
@@ -222,6 +222,10 @@ html[data-theme="dark"] {
   kbd,
   samp {
     font-family: inherit;
+  }
+
+  [id] {
+    scroll-margin-top: 108px;
   }
 
   ::selection {
@@ -342,6 +346,18 @@ html.theme-transition *::after {
     border-color: var(--capsule-border-scrolled);
   }
 
+  /* Solid opaque surface for mobile navigation drawer rows so underlying text never bleeds through */
+  @media (max-width: 767px) {
+    #explore-nav-panel .capsule-surface {
+      background-color: var(--surface-raised);
+      background-image: none;
+      border: 1px solid var(--line-strong);
+      box-shadow: var(--shadow-popover);
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+  }
+
   /* Confirmed-green liquid glass pill for the "For organizers" / "Back to tool" button */
   .capsule-organizers {
     background-color: color-mix(in srgb, var(--status-confirmed-bg) 90%, var(--surface));
@@ -409,19 +425,30 @@ html.theme-transition *::after {
 
 @keyframes vtDimOut {
   from {
+    opacity: 1;
     filter: brightness(1);
   }
   to {
-    filter: brightness(0.9);
+    opacity: 0;
+    filter: brightness(0.92);
   }
 }
 
 @keyframes vtDimIn {
   from {
-    filter: brightness(0.9);
+    filter: brightness(0.92);
   }
   to {
     filter: brightness(1);
+  }
+}
+
+@keyframes loadingFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 
@@ -429,26 +456,27 @@ html[data-vt-dir]::view-transition-old(root),
 html[data-vt-dir]::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;
+  background-color: var(--bg);
 }
 
 html[data-vt-dir="open"]::view-transition-old(root) {
   z-index: 1;
-  animation: vtDimOut 600ms cubic-bezier(0.65, 0, 0.35, 1) both;
+  animation: vtDimOut 360ms cubic-bezier(0.65, 0, 0.35, 1) both;
 }
 
 html[data-vt-dir="open"]::view-transition-new(root) {
   z-index: 2;
-  animation: vtCircleOpen 600ms cubic-bezier(0.65, 0, 0.35, 1) both;
+  animation: vtCircleOpen 420ms cubic-bezier(0.65, 0, 0.35, 1) both;
 }
 
 html[data-vt-dir="close"]::view-transition-new(root) {
   z-index: 1;
-  animation: vtDimIn 600ms cubic-bezier(0.65, 0, 0.35, 1) both;
+  animation: vtDimIn 420ms cubic-bezier(0.65, 0, 0.35, 1) both;
 }
 
 html[data-vt-dir="close"]::view-transition-old(root) {
   z-index: 2;
-  animation: vtCircleClose 600ms cubic-bezier(0.65, 0, 0.35, 1) both;
+  animation: vtCircleClose 420ms cubic-bezier(0.65, 0, 0.35, 1) both;
 }
 
 ::view-transition-group(vt-ring) {

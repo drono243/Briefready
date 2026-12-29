@@ -94,3 +94,53 @@ export function buildHttpErrorMessage(options: {
   const clientError = record && typeof record.error === 'string' ? record.error.trim() : '';
   return formatApiErrorMessage(clientError || baseMessage, code, requestId);
 }
+
+export class RequestTimeoutError extends Error {
+  constructor(message = 'The request took too long and timed out. Please try again.') {
+    super(message);
+    this.name = 'RequestTimeoutError';
+  }
+}
+
+export function isTimeoutError(err: unknown): boolean {
+  return err instanceof RequestTimeoutError;
+}
+
+export async function fetchWithTimeout(
+  input: RequestInfo | URL,
+  init: RequestInit & { timeoutMs?: number } = {}
+): Promise<Response> {
+  const { timeoutMs = 45_000, signal: outerSignal, ...rest } = init;
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onOuterAbort = () => {
+    controller.abort(outerSignal?.reason);
+  };
+
+  if (outerSignal) {
+    if (outerSignal.aborted) {
+      controller.abort(outerSignal.reason);
+    } else {
+      outerSignal.addEventListener('abort', onOuterAbort, { once: true });
+    }
+  }
+
+  const timer = globalThis.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    return await fetch(input, { ...rest, signal: controller.signal });
+  } catch (err) {
+    if (timedOut) {
+      throw new RequestTimeoutError();
+    }
+    throw err;
+  } finally {
+    globalThis.clearTimeout(timer);
+    outerSignal?.removeEventListener('abort', onOuterAbort);
+  }
+}
+

@@ -320,7 +320,7 @@ export function LandingMeeting({ onTrySampleMeeting }: LandingMeetingProps) {
       ref={sectionRef}
       id="meeting-to-brief"
       aria-labelledby="meeting-section-title"
-      className="w-full max-w-[1280px] mx-auto px-5 sm:px-8 lg:px-12 py-16 sm:py-20 lg:py-24 scroll-mt-[96px]"
+      className="w-full max-w-[1280px] mx-auto px-5 sm:px-8 lg:px-12 py-16 sm:py-20 lg:py-24 scroll-mt-[108px]"
     >
       {/* Centered editorial header — distinct from Bento's split row */}
       <div className="border-t border-line pt-10 flex flex-col items-center text-center max-w-[680px] mx-auto">

@@ -52,7 +52,9 @@ import type { ResolvedAccount } from './lib/auth.ts';
 import { trackEvent } from './lib/analytics.ts';
 import {
   buildHttpErrorMessage,
+  fetchWithTimeout,
   formatApiErrorMessage,
+  isTimeoutError,
   parseJsonResponse,
 } from './lib/apiError.ts';
 import { verifyRequirementEvidence } from './lib/evidenceVerify.ts';
@@ -145,7 +147,11 @@ import { deriveProjectNameFromRequest, downloadProjectExport } from './lib/proje
 import type { NotesFilter, RailTab } from './lib/notesFilter.ts';
 import { applyTheme, getInitialTheme, readSavedTheme, type ThemeMode } from './lib/theme.ts';
 import { humanizeNoteLabel } from './lib/topics.ts';
-import { scrollToSectionId, scrollToTopAndFocusInput } from './lib/scroll.ts';
+import {
+  scrollToSectionId,
+  scrollToSectionWhenReady,
+  scrollToTopAndFocusInput,
+} from './lib/scroll.ts';
 import { Header } from './components/Header.tsx';
 import { IntakeView } from './components/IntakeView.tsx';
 import { LoadingScreen } from './components/LoadingScreen.tsx';
@@ -202,8 +208,10 @@ const ProjectContextBar = lazy(() =>
 const ProjectFormModal = lazy(() =>
   import('./components/ProjectModal.tsx').then((m) => ({ default: m.ProjectFormModal }))
 );
-const Organizers = lazy(() => import('./pages/Organizers.tsx'));
+const loadOrganizers = () => import('./pages/Organizers.tsx');
+const Organizers = lazy(loadOrganizers);
 const About = lazy(() => import('./pages/About.tsx'));
+const Pricing = lazy(() => import('./pages/Pricing.tsx'));
 const Contact = lazy(() => import('./pages/Contact.tsx'));
 const Privacy = lazy(() => import('./pages/Privacy.tsx'));
 const Terms = lazy(() => import('./pages/Terms.tsx'));
@@ -360,6 +368,7 @@ export default function App() {
     hasPendingSectionHash()
   );
   const landingSentinelRef = useRef<HTMLDivElement>(null);
+  const cancelPendingSectionScrollRef = useRef<(() => void) | null>(null);
   const [config, setConfig] = useState<AppConfig>({
     reviewModel: 'gemini-3.5-flash-lite',
     fileModel: 'gemini-helium',
@@ -1232,11 +1241,12 @@ export default function App() {
       setAnnouncement('Reading the request');
 
       try {
-        const response = await fetch('/api/review', {
+        const response = await fetchWithTimeout('/api/review', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ text: candidate }),
           signal: task.controller.signal,
+          timeoutMs: 45_000,
         });
 
         const parsed = await parseJsonResponse<ReviewResult>(response);
@@ -1441,10 +1451,13 @@ export default function App() {
         if (err instanceof DOMException && err.name === 'AbortError') {
           return;
         }
+        const timedOut = isTimeoutError(err);
         const errObj = {
           message: formatApiErrorMessage(
-            'Could not connect to run the review. Check your internet connection and tap Retry. Your text is still saved here.',
-            'E-NET'
+            timedOut
+              ? 'The review took too long and timed out. Tap Retry to try again — your text is still saved here.'
+              : 'Could not connect to run the review. Check your internet connection and tap Retry. Your text is still saved here.',
+            timedOut ? 'E-504' : 'E-NET'
           ),
           canRetry: true,
         };
@@ -2155,10 +2168,11 @@ export default function App() {
       }));
 
       try {
-        const response = await fetch('/api/followup', {
+        const response = await fetchWithTimeout('/api/followup', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: controller.signal,
+          timeoutMs: 45_000,
           body: JSON.stringify({
             originalText: current.requestText,
             newText: replyText,
@@ -2255,10 +2269,13 @@ export default function App() {
         if (err instanceof DOMException && err.name === 'AbortError') {
           return;
         }
+        const timedOut = isTimeoutError(err);
         setComposerError({
           message: formatApiErrorMessage(
-            'Network error while reading the reply. Check your connection and try again.',
-            'E-NET'
+            timedOut
+              ? 'Comparing this reply took too long and timed out. Tap Retry — your text is still here.'
+              : 'Network error while reading the reply. Check your connection and try again.',
+            timedOut ? 'E-504' : 'E-NET'
           ),
           canRetry: true,
         });
@@ -2491,20 +2508,44 @@ export default function App() {
         currentPending.sourceLabel
       );
 
-      setReview({ ...currentReview, items: nextItems, conflicts: nextConflicts });
-      setAskQuestions((prev) => {
-        const ids = new Set(prev.map((q) => q.id));
+      const nextReview: ReviewResult = { ...currentReview, items: nextItems, conflicts: nextConflicts };
+      const nextAskQuestions = (() => {
+        const ids = new Set(askQuestions.map((q) => q.id));
         const merged = [
           ...addedQuestions.filter((q) => !ids.has(q.id)),
-          ...prev,
+          ...askQuestions,
         ];
         return pruneResolvedQuestions(merged, nextItems, settledTopics);
-      });
+      })();
+      const nextChecklist = syncChecklistWithItems(checklistRef.current, nextItems);
+      const nextPending = remaining.length > 0 ? { ...currentPending, proposals: remaining } : null;
+
+      setReview(nextReview);
+      setAskQuestions(nextAskQuestions);
       if (suggestedClose) {
         setCloseConflictSuggestion(suggestedClose);
       }
-      setChecklist((prev) => syncChecklistWithItems(prev, nextItems));
-      setPendingFollowup(remaining.length > 0 ? { ...currentPending, proposals: remaining } : null);
+      setChecklist(nextChecklist);
+      setPendingFollowup(nextPending);
+      if (activeProjectIdRef.current && activeReviewIdRef.current && !viewingReadOnlyReviewRef.current) {
+        const pid = activeProjectIdRef.current;
+        const rid = activeReviewIdRef.current;
+        const latest = latestWorkspaceStateRef.current;
+        void loadProjectStore()
+          .then((store) =>
+            store.updateReview(pid, rid, {
+              review: nextReview,
+              briefTitle: latest.briefTitle,
+              briefOverrides: latest.briefOverrides,
+              checklist: nextChecklist,
+              askQuestions: nextAskQuestions,
+              railTab: latest.railTab,
+              pendingFollowup: nextPending,
+              lastScopeCheck: latest.lastScopeCheck,
+            })
+          )
+          .catch(() => {});
+      }
       scheduleApprovalUndo(snapshot);
       setAnnouncement(`Approved change: ${proposal.label}. Undo available for 6 seconds.`);
     },
@@ -2555,22 +2596,72 @@ export default function App() {
       currentPending.sourceLabel
     );
 
-    setReview({ ...currentReview, items: sorted, conflicts: nextConflicts });
-    setAskQuestions((prev) => {
-      const ids = new Set(prev.map((q) => q.id));
+    const nextReview: ReviewResult = { ...currentReview, items: sorted, conflicts: nextConflicts };
+    const nextAskQuestions = (() => {
+      const ids = new Set(askQuestions.map((q) => q.id));
       const merged = [
         ...addedQuestions.filter((q) => !ids.has(q.id)),
-        ...prev,
+        ...askQuestions,
       ];
       return pruneResolvedQuestions(merged, sorted, settledTopics);
-    });
+    })();
+    const nextChecklist = syncChecklistWithItems(checklistRef.current, sorted);
+
+    // Clear any queued debounced save and persist atomically to IndexedDB immediately.
+    if (workspaceSaveTimerRef.current !== null) {
+      window.clearTimeout(workspaceSaveTimerRef.current);
+      workspaceSaveTimerRef.current = null;
+    }
+
+    reviewRef.current = nextReview;
+    checklistRef.current = nextChecklist;
+    pendingFollowupRef.current = null;
+
+    setReview(nextReview);
+    setAskQuestions(nextAskQuestions);
     if (suggestedClose) {
       setCloseConflictSuggestion(suggestedClose);
     }
-    setChecklist((prev) => syncChecklistWithItems(prev, sorted));
+    setChecklist(nextChecklist);
     setPendingFollowup(null);
+
+    if (activeProjectIdRef.current && activeReviewIdRef.current && !viewingReadOnlyReviewRef.current) {
+      const pid = activeProjectIdRef.current;
+      const rid = activeReviewIdRef.current;
+      const latest = latestWorkspaceStateRef.current;
+      void loadProjectStore()
+        .then((store) =>
+          store.updateReview(pid, rid, {
+            review: nextReview,
+            briefTitle: latest.briefTitle,
+            briefOverrides: latest.briefOverrides,
+            checklist: nextChecklist,
+            askQuestions: nextAskQuestions,
+            railTab: latest.railTab,
+            pendingFollowup: null,
+            lastScopeCheck: latest.lastScopeCheck,
+          })
+        )
+        .then((saved) => {
+          if (
+            activeProjectIdRef.current === pid &&
+            activeReviewIdRef.current === rid
+          ) {
+            setDraftSaved(Boolean(saved));
+          }
+        })
+        .catch(() => {
+          if (
+            activeProjectIdRef.current === pid &&
+            activeReviewIdRef.current === rid
+          ) {
+            setDraftSaved(false);
+          }
+        });
+    }
+
     scheduleApprovalUndo(snapshot);
-    setAnnouncement(`Approved ${count} changes. Undo available for 6 seconds.`);
+    setAnnouncement(`Approved ${count} ${count === 1 ? 'change' : 'changes'}. Undo available for 6 seconds.`);
   }, [askQuestions, scheduleApprovalUndo]);
 
   const handleUndoApproval = useCallback(() => {
@@ -2578,10 +2669,32 @@ export default function App() {
     setApprovalUndo((prev) => {
       if (!prev) return null;
       if (approvalUndoTimerRef.current !== null) window.clearTimeout(approvalUndoTimerRef.current);
+      reviewRef.current = prev.review;
+      checklistRef.current = prev.checklist;
+      pendingFollowupRef.current = prev.pendingFollowup;
       setReview(prev.review);
       setChecklist(prev.checklist);
       setAskQuestions(prev.askQuestions);
       setPendingFollowup(prev.pendingFollowup);
+      if (activeProjectIdRef.current && activeReviewIdRef.current && !viewingReadOnlyReviewRef.current) {
+        const pid = activeProjectIdRef.current;
+        const rid = activeReviewIdRef.current;
+        const latest = latestWorkspaceStateRef.current;
+        void loadProjectStore()
+          .then((store) =>
+            store.updateReview(pid, rid, {
+              review: prev.review,
+              briefTitle: latest.briefTitle,
+              briefOverrides: latest.briefOverrides,
+              checklist: prev.checklist,
+              askQuestions: prev.askQuestions,
+              railTab: latest.railTab,
+              pendingFollowup: prev.pendingFollowup,
+              lastScopeCheck: latest.lastScopeCheck,
+            })
+          )
+          .catch(() => {});
+      }
       setAnnouncement('Undid last approved change.');
       return null;
     });
@@ -2999,10 +3112,11 @@ export default function App() {
       setAnnouncement('Checking message against locked scope');
 
       try {
-        const response = await fetch('/api/scope-check', {
+        const response = await fetchWithTimeout('/api/scope-check', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: controller.signal,
+          timeoutMs: 45_000,
           body: JSON.stringify({
             newText: candidate,
             lockedItems: latest.items.map((item) => ({
@@ -3065,10 +3179,13 @@ export default function App() {
         );
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
+        const timedOut = isTimeoutError(err);
         setScopeCheckError({
           message: formatApiErrorMessage(
-            'Network error while checking against scope. Check your connection and try again.',
-            'E-NET'
+            timedOut
+              ? 'Scope check took too long and timed out. Tap Retry — your message is still here.'
+              : 'Network error while checking against scope. Check your connection and try again.',
+            timedOut ? 'E-504' : 'E-NET'
           ),
           canRetry: true,
         });
@@ -3252,19 +3369,18 @@ export default function App() {
     };
   }, [isToolPage, showWorkspaceShell, shouldMountLanding]);
 
-  // If landing loaded directly with a section hash (e.g. /#how-it-works), scroll once LandingSections mounts.
+  // If landing loaded directly with a section hash (e.g. /#how-it-works), scroll once the section mounts.
   useEffect(() => {
     if (!isToolPage || showWorkspaceShell) return;
     const rawHash = window.location.hash.replace(/^#/, '');
     if (!rawHash || rawHash === 'hero-intake') return;
-    const scrollToHash = () => scrollToSectionId(rawHash);
-    if (document.getElementById(rawHash)) {
-      scrollToHash();
-      return;
+    setShouldMountLanding(true);
+    void loadLandingSections();
+    if (rawHash === 'meeting-to-brief') {
+      void import('./landing/LandingMeeting.tsx');
     }
-    window.addEventListener('briefready:landing-mounted', scrollToHash, { once: true });
-    return () => window.removeEventListener('briefready:landing-mounted', scrollToHash);
-  }, [isToolPage, showWorkspaceShell, shouldMountLanding]);
+    return scrollToSectionWhenReady(rawHash);
+  }, [isToolPage, showWorkspaceShell]);
 
   // Track when the hero leaves the viewport so Header fades in the "Try it" pill.
   useEffect(() => {
@@ -3307,6 +3423,7 @@ export default function App() {
         projects: 'projects-heading',
         organizers: 'organizers-heading',
         about: 'about-heading',
+        pricing: 'pricing-heading',
         contact: 'contact-heading',
         privacy: 'privacy-heading',
         terms: 'terms-heading',
@@ -3503,11 +3620,89 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, [route, navigateRoute, openReviewById, executeNewRequest]);
 
+  const handlePrefetchOrganizers = useCallback(() => {
+    void loadOrganizers();
+  }, []);
+
   const handleToggleOrganizers = useCallback(
     (sourceEl?: HTMLElement | null) => {
-      navigateRoute(route === 'organizers' ? 'tool' : 'organizers', { sourceEl });
+      if (route === 'organizers') {
+        navigateRoute('tool', { sourceEl });
+        return;
+      }
+      // Preload chunk before circular view transition so stale page text never lingers underneath.
+      void loadOrganizers().finally(() => {
+        navigateRoute('organizers', { sourceEl });
+      });
     },
     [navigateRoute, route]
+  );
+
+  const handleGoHome = useCallback(
+    (sourceEl?: HTMLElement | null) => {
+      void flushPendingWorkspaceSave();
+      void flushPendingIntakeSave();
+      const leavingReviewOrProject = Boolean(
+        reviewRef.current ||
+          activeReviewIdRef.current ||
+          activeProjectIdRef.current ||
+          ocrStateRef.current ||
+          meetingStateRef.current
+      );
+      resetTransientWorkspaceState();
+      savedToolScrollYRef.current = 0;
+
+      if (leavingReviewOrProject) {
+        const freshId = generateLocalDraftId();
+        setCurrentDraftId(freshId);
+        currentDraftIdRef.current = freshId;
+        setText('');
+        setOcrState(null);
+        setMeetingState(null);
+      }
+      setView('intake');
+      setReview(null);
+      setActiveReviewId(null);
+      setActiveProject(null);
+      setProjectReviews([]);
+      setViewingReadOnlyReview(false);
+      setCreatingNewReview(false);
+      setActiveProjectFlag(false);
+      setError(null);
+      setDraftSaved(false);
+      setAnnouncement('');
+
+      const syncRootUrl = () => {
+        if (window.location.pathname !== '/' || window.location.hash) {
+          window.history.pushState({ route: 'tool' }, '', '/');
+        }
+        setRoute('tool');
+        syncDocumentMeta('tool');
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      };
+
+      if (route === 'organizers') {
+        navigateRoute('tool', {
+          sourceEl: sourceEl ?? organizersBtnRef.current,
+          push: false,
+          afterNavigate: syncRootUrl,
+        });
+        return;
+      }
+
+      syncRootUrl();
+      requestAnimationFrame(() => {
+        document.getElementById('client-request-input')?.focus({ preventScroll: true });
+      });
+    },
+    [
+      flushPendingIntakeSave,
+      flushPendingWorkspaceSave,
+      navigateRoute,
+      resetTransientWorkspaceState,
+      route,
+      setActiveProjectFlag,
+    ]
   );
 
   const handleTryToolFromOrganizers = useCallback(
@@ -3534,36 +3729,89 @@ export default function App() {
     [navigateRoute, showWorkspaceShell]
   );
 
+  const handlePrefetchHomeSection = useCallback((sectionId: string) => {
+    void loadLandingSections();
+    if (sectionId === 'meeting-to-brief') {
+      void import('./landing/LandingMeeting.tsx');
+    }
+  }, []);
+
+  const queueScrollToHomeSection = useCallback(
+    (sectionId: string) => {
+      cancelPendingSectionScrollRef.current?.();
+      setShouldMountLanding(true);
+      handlePrefetchHomeSection(sectionId);
+      const nextUrl = `/#${sectionId}`;
+      if (`${window.location.pathname}${window.location.hash}` !== nextUrl) {
+        window.history.pushState({ route: 'tool' }, '', nextUrl);
+      }
+      cancelPendingSectionScrollRef.current = scrollToSectionWhenReady(sectionId);
+    },
+    [handlePrefetchHomeSection]
+  );
+
+  const exitWorkspaceForHomeSection = useCallback(() => {
+    void flushPendingWorkspaceSave();
+    void flushPendingIntakeSave();
+    resetTransientWorkspaceState();
+    savedToolScrollYRef.current = 0;
+    setView('intake');
+    setReview(null);
+    setActiveReviewId(null);
+    setActiveProject(null);
+    setProjectReviews([]);
+    setViewingReadOnlyReview(false);
+    setCreatingNewReview(false);
+    setActiveProjectFlag(false);
+    setError(null);
+    setDraftSaved(false);
+    setAnnouncement('');
+  }, [
+    flushPendingIntakeSave,
+    flushPendingWorkspaceSave,
+    resetTransientWorkspaceState,
+    setActiveProjectFlag,
+  ]);
+
   const handleNavigateHomeFromOrganizers = useCallback(
     (
       sourceEl?: HTMLElement | null,
       targetSection?:
         | 'hero-intake'
         | 'how-it-works'
+        | 'meeting-to-brief'
+        | 'tutorial'
         | 'what-you-get'
         | 'after-the-first-reply'
         | 'trust'
     ) => {
       if (targetSection === 'hero-intake') {
         savedToolScrollYRef.current = 0;
+      } else if (targetSection) {
+        setShouldMountLanding(true);
+        handlePrefetchHomeSection(targetSection);
       }
       navigateRoute('tool', {
         sourceEl,
         afterNavigate: () => {
           if (showWorkspaceShell) {
-            window.scrollTo({ top: 0, behavior: 'auto' });
-            requestAnimationFrame(() => {
-              document.getElementById('workspace-verdict-heading')?.focus({ preventScroll: true });
-            });
-          } else if (targetSection === 'hero-intake') {
+            exitWorkspaceForHomeSection();
+          }
+          if (targetSection === 'hero-intake') {
             scrollToTopAndFocusInput();
           } else if (targetSection) {
-            window.setTimeout(() => scrollToSectionId(targetSection), 60);
+            queueScrollToHomeSection(targetSection);
           }
         },
       });
     },
-    [navigateRoute, showWorkspaceShell]
+    [
+      exitWorkspaceForHomeSection,
+      handlePrefetchHomeSection,
+      navigateRoute,
+      queueScrollToHomeSection,
+      showWorkspaceShell,
+    ]
   );
 
   const handleNavigatePage = useCallback(
@@ -3572,44 +3820,45 @@ export default function App() {
       options?: { sourceEl?: HTMLElement | null; sectionId?: string }
     ) => {
       const sectionId = options?.sectionId;
+      if (targetRoute === 'tool' && sectionId === 'hero-intake') {
+        cancelPendingSectionScrollRef.current?.();
+        handleGoHome(options?.sourceEl);
+        return;
+      }
       if (targetRoute === 'tool' && sectionId) {
-        if (sectionId === 'hero-intake') {
-          savedToolScrollYRef.current = 0;
-        }
+        setShouldMountLanding(true);
+        handlePrefetchHomeSection(sectionId);
         if (route === 'tool') {
           if (showWorkspaceShell) {
-            requestAnimationFrame(() => {
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-              document.getElementById('workspace-verdict-heading')?.focus({ preventScroll: true });
-            });
-          } else if (sectionId === 'hero-intake') {
-            scrollToTopAndFocusInput();
-          } else {
-            scrollToSectionId(sectionId);
+            exitWorkspaceForHomeSection();
           }
+          queueScrollToHomeSection(sectionId);
           return;
         }
         navigateRoute('tool', {
           sourceEl: options?.sourceEl,
           afterNavigate: () => {
             if (showWorkspaceShell) {
-              window.scrollTo({ top: 0, behavior: 'auto' });
-              requestAnimationFrame(() => {
-                document.getElementById('workspace-verdict-heading')?.focus({ preventScroll: true });
-              });
-            } else if (sectionId === 'hero-intake') {
-              scrollToTopAndFocusInput();
-            } else {
-              window.setTimeout(() => scrollToSectionId(sectionId), 60);
+              exitWorkspaceForHomeSection();
             }
+            queueScrollToHomeSection(sectionId);
           },
         });
         return;
       }
 
+      cancelPendingSectionScrollRef.current?.();
       navigateRoute(targetRoute, { sourceEl: options?.sourceEl });
     },
-    [navigateRoute, route, showWorkspaceShell]
+    [
+      exitWorkspaceForHomeSection,
+      handleGoHome,
+      handlePrefetchHomeSection,
+      navigateRoute,
+      queueScrollToHomeSection,
+      route,
+      showWorkspaceShell,
+    ]
   );
 
   const handleOpenProject = useCallback(
@@ -3925,6 +4174,9 @@ export default function App() {
           onNavigateRoute={handleNavigatePage}
           onToggleOrganizers={handleToggleOrganizers}
           onNavigateHomeFromOrganizers={handleNavigateHomeFromOrganizers}
+          onGoHome={handleGoHome}
+          onPrefetchOrganizers={handlePrefetchOrganizers}
+          onPrefetchHomeSection={handlePrefetchHomeSection}
           organizersBtnRef={organizersBtnRef}
           account={account}
           onSignOut={handleSignOut}
@@ -3965,6 +4217,13 @@ export default function App() {
               />
             ) : route === 'about' ? (
               <About
+                onNavigate={handleNavigatePage}
+                onOpenHowItDecides={handleOpenHowItDecides}
+                theme={theme}
+                onToggleTheme={handleToggleTheme}
+              />
+            ) : route === 'pricing' ? (
+              <Pricing
                 onNavigate={handleNavigatePage}
                 onOpenHowItDecides={handleOpenHowItDecides}
                 theme={theme}

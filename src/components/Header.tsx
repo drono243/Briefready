@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
-import { ArrowLeft, Award, FolderOpen, Info, LogIn, LogOut, UserPlus } from 'lucide-react';
+import { ArrowLeft, Award, CreditCard, FolderOpen, Info, LogIn, LogOut, UserPlus } from 'lucide-react';
 import type { ResolvedAccount } from '../lib/auth.ts';
 import type { AppRoute } from '../lib/routeTransition.ts';
 import type { ThemeMode } from '../lib/theme.ts';
@@ -7,6 +7,15 @@ import { isPlainLeftClick } from '../lib/siteConfig.ts';
 import { ThemeToggle } from './ThemeToggle.tsx';
 import { BrandMark } from './BrandMark.tsx';
 import { prefersReducedMotion, scrollToSectionId, scrollToTopAndFocusInput } from '../lib/scroll.ts';
+
+type SpySectionId =
+  | 'hero-intake'
+  | 'tutorial'
+  | 'meeting-to-brief'
+  | 'how-it-works'
+  | 'what-you-get'
+  | 'after-the-first-reply'
+  | 'trust';
 
 interface HeaderProps {
   showNewRequest: boolean;
@@ -28,18 +37,14 @@ interface HeaderProps {
   ) => void;
   onToggleOrganizers?: (sourceEl?: HTMLElement | null) => void;
   onNavigateHomeFromOrganizers?: (sourceEl?: HTMLElement | null, targetSection?: SpySectionId) => void;
+  onGoHome?: (sourceEl?: HTMLElement | null) => void;
+  onPrefetchOrganizers?: () => void;
+  onPrefetchHomeSection?: (sectionId: string) => void;
   organizersBtnRef?: RefObject<HTMLButtonElement | null>;
   account?: ResolvedAccount | null;
   onSignOut?: () => void;
   authBtnRef?: RefObject<HTMLAnchorElement | null>;
 }
-
-type SpySectionId =
-  | 'hero-intake'
-  | 'how-it-works'
-  | 'what-you-get'
-  | 'after-the-first-reply'
-  | 'trust';
 
 function MorphMenuIcon({ open }: { open: boolean }) {
   return (
@@ -58,11 +63,19 @@ function MorphMenuIcon({ open }: { open: boolean }) {
   );
 }
 
-function RowThumbnail({
-  kind,
-}: {
-  kind: 'try' | 'story' | 'bento' | 'followup' | 'conflicts' | 'scope' | 'trust' | 'rules';
-}) {
+type ThumbKind =
+  | 'try'
+  | 'tutorial'
+  | 'meeting'
+  | 'story'
+  | 'bento'
+  | 'followup'
+  | 'conflicts'
+  | 'scope'
+  | 'trust'
+  | 'rules';
+
+function RowThumbnail({ kind }: { kind: ThumbKind }) {
   if (kind === 'try') {
     return (
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -71,6 +84,27 @@ function RowThumbnail({
         <path className="nav-thumb-line" d="M8 12.5H14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
         <path className="nav-thumb-line" d="M8 16.5H11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
         <path d="M13.5 17.5L15 15L16.5 17.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+
+  if (kind === 'tutorial') {
+    return (
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect x="3.5" y="5.5" width="17" height="13" rx="3" stroke="currentColor" strokeWidth="1.5" />
+        <path d="M10.25 9.25L15.25 12L10.25 14.75V9.25Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+
+  if (kind === 'meeting') {
+    return (
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path className="nav-thumb-line" d="M5 10V14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        <path className="nav-thumb-line" d="M9 7V17" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        <path className="nav-thumb-line" d="M13 9.5V14.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        <path className="nav-thumb-line" d="M17 6.5V17.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        <path className="nav-thumb-line" d="M20.5 10.5V13.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
       </svg>
     );
   }
@@ -175,7 +209,7 @@ interface NavRowItem {
   id: string;
   label: string;
   description: string;
-  kind: 'try' | 'story' | 'bento' | 'followup' | 'conflicts' | 'scope' | 'trust' | 'rules';
+  kind: ThumbKind;
   href?: string;
   spyId?: SpySectionId;
   primary?: boolean;
@@ -215,6 +249,22 @@ const NAV_ROWS: NavRowItem[] = [
     href: '#hero-intake',
     spyId: 'hero-intake',
     primary: true,
+  },
+  {
+    id: 'row-tutorial',
+    label: 'Tutorial',
+    description: 'Watch the short walkthrough',
+    kind: 'tutorial',
+    href: '#tutorial',
+    spyId: 'tutorial',
+  },
+  {
+    id: 'row-meetings',
+    label: 'Meetings',
+    description: 'From call audio to brief',
+    kind: 'meeting',
+    href: '#meeting-to-brief',
+    spyId: 'meeting-to-brief',
   },
   {
     id: 'row-how',
@@ -266,6 +316,9 @@ export const Header = memo(function Header({
   onNavigateRoute,
   onToggleOrganizers,
   onNavigateHomeFromOrganizers,
+  onGoHome,
+  onPrefetchOrganizers,
+  onPrefetchHomeSection,
   organizersBtnRef,
   account = null,
   onSignOut,
@@ -294,7 +347,6 @@ export const Header = memo(function Header({
 
   const finishClose = (returnFocus = false, afterClose?: () => void) => {
     if (afterClose) {
-      // Navigating to a new target: do not snap back to the pre-open scroll position.
       savedBodyScrollRef.current = null;
     }
     setRendered(false);
@@ -479,6 +531,8 @@ export const Header = memo(function Header({
 
     const ids: SpySectionId[] = [
       'hero-intake',
+      'tutorial',
+      'meeting-to-brief',
       'how-it-works',
       'what-you-get',
       'after-the-first-reply',
@@ -509,7 +563,6 @@ export const Header = memo(function Header({
 
           if (visibleMap.size === 0) return;
 
-          // Pick the section whose top is closest to the reading anchor (~180px from top) or highest ratio.
           let bestId: SpySectionId | null = null;
           let bestScore = -Infinity;
           for (const [id, ratio] of visibleMap.entries()) {
@@ -566,6 +619,8 @@ export const Header = memo(function Header({
     if (row.kind === 'followup') {
       if (showNewRequest && onOpenFollowupComposer) {
         closeMenu(false, () => onOpenFollowupComposer());
+      } else if (onNavigateRoute) {
+        closeMenu(false, () => onNavigateRoute('tool', { sectionId: 'after-the-first-reply' }));
       } else {
         closeMenu(false, () => scrollToSectionId('after-the-first-reply'));
       }
@@ -575,6 +630,8 @@ export const Header = memo(function Header({
     if (row.kind === 'conflicts') {
       if (onOpenConflicts) {
         closeMenu(false, () => onOpenConflicts());
+      } else if (onNavigateRoute) {
+        closeMenu(false, () => onNavigateRoute('tool', { sectionId: 'tile-conflicts' }));
       } else {
         closeMenu(false, () => scrollToSectionId('tile-conflicts'));
       }
@@ -584,14 +641,24 @@ export const Header = memo(function Header({
     if (row.kind === 'scope') {
       if (onOpenScope) {
         closeMenu(false, () => onOpenScope());
+      } else if (onNavigateRoute) {
+        closeMenu(false, () => onNavigateRoute('tool', { sectionId: 'tile-scope-lock' }));
       } else {
         closeMenu(false, () => scrollToSectionId('tile-scope-lock'));
       }
       return;
     }
 
+    if (row.spyId && row.spyId !== 'hero-intake') {
+      onPrefetchHomeSection?.(row.spyId);
+    }
+
     if (showNewRequest) {
       closeMenu(false, () => {
+        if (onNavigateRoute && row.spyId && row.spyId !== 'hero-intake') {
+          onNavigateRoute('tool', { sectionId: row.spyId });
+          return;
+        }
         onNewRequest();
         if (row.kind === 'try') {
           requestAnimationFrame(() => scrollToTopAndFocusInput());
@@ -606,15 +673,15 @@ export const Header = memo(function Header({
 
     if (isSubpage) {
       closeMenu(false, () => {
-        if (onNavigateHomeFromOrganizers) {
+        if (onNavigateRoute) {
+          onNavigateRoute('tool', {
+            sectionId: row.kind === 'try' ? 'hero-intake' : row.spyId,
+          });
+        } else if (onNavigateHomeFromOrganizers) {
           onNavigateHomeFromOrganizers(
             window.innerWidth >= 768 ? organizersBtnRef?.current : triggerMobileRef.current,
             row.kind === 'try' ? 'hero-intake' : row.spyId
           );
-        } else if (onNavigateRoute) {
-          onNavigateRoute('tool', {
-            sectionId: row.kind === 'try' ? 'hero-intake' : row.spyId,
-          });
         } else {
           onToggleOrganizers?.();
         }
@@ -625,6 +692,8 @@ export const Header = memo(function Header({
     closeMenu(false, () => {
       if (row.kind === 'try') {
         scrollToTopAndFocusInput();
+      } else if (row.spyId && onNavigateRoute) {
+        onNavigateRoute('tool', { sectionId: row.spyId });
       } else if (row.spyId) {
         scrollToSectionId(row.spyId);
       }
@@ -646,7 +715,7 @@ export const Header = memo(function Header({
     <>
       <nav aria-label="Primary" className="contents">
         {/* Desktop Floating Capsule (>= 768px) — all controls merged into one centered pill */}
-        <div className="hidden md:block fixed top-4 left-1/2 -translate-x-1/2 z-40 max-w-[calc(100vw-2rem)]">
+        <div className="hidden md:block fixed top-4 left-1/2 -translate-x-1/2 z-[45] max-w-[calc(100vw-2rem)]">
           <div
             className={`flex h-[56px] rounded-full py-2 pr-2 pl-5 items-center gap-2 lg:gap-2.5 capsule-surface transition-[border-color] duration-200 ${
               scrolled ? 'capsule-surface-scrolled' : ''
@@ -658,7 +727,9 @@ export const Header = memo(function Header({
                 if (!isPlainLeftClick(e)) return;
                 e.preventDefault();
                 closeMenu(false);
-                if (isOrganizersPage && onToggleOrganizers) {
+                if (onGoHome) {
+                  onGoHome(e.currentTarget);
+                } else if (isOrganizersPage && onToggleOrganizers) {
                   onToggleOrganizers(organizersBtnRef?.current ?? e.currentTarget);
                 } else if (isSubpage && onNavigateRoute) {
                   onNavigateRoute('tool', { sourceEl: e.currentTarget, sectionId: 'hero-intake' });
@@ -675,23 +746,42 @@ export const Header = memo(function Header({
             </a>
 
             {onNavigateRoute && (
-              <a
-                href="/about"
-                aria-current={activeRoute === 'about' ? 'page' : undefined}
-                onClick={(e) => {
-                  if (!isPlainLeftClick(e)) return;
-                  e.preventDefault();
-                  closeMenu(false);
-                  onNavigateRoute('about', { sourceEl: e.currentTarget });
-                }}
-                className={`hidden lg:inline-flex items-center h-[36px] px-2.5 rounded-full text-[14px] whitespace-nowrap transition-colors duration-150 shrink-0 ${
-                  activeRoute === 'about'
-                    ? 'text-ink font-medium'
-                    : 'text-ink-2 hover:text-ink'
-                }`}
-              >
-                About
-              </a>
+              <>
+                <a
+                  href="/about"
+                  aria-current={activeRoute === 'about' ? 'page' : undefined}
+                  onClick={(e) => {
+                    if (!isPlainLeftClick(e)) return;
+                    e.preventDefault();
+                    closeMenu(false);
+                    onNavigateRoute('about', { sourceEl: e.currentTarget });
+                  }}
+                  className={`hidden lg:inline-flex items-center h-[36px] px-2.5 rounded-full text-[14px] whitespace-nowrap transition-colors duration-150 shrink-0 ${
+                    activeRoute === 'about'
+                      ? 'text-ink font-medium'
+                      : 'text-ink-2 hover:text-ink'
+                  }`}
+                >
+                  About
+                </a>
+                <a
+                  href="/pricing"
+                  aria-current={activeRoute === 'pricing' ? 'page' : undefined}
+                  onClick={(e) => {
+                    if (!isPlainLeftClick(e)) return;
+                    e.preventDefault();
+                    closeMenu(false);
+                    onNavigateRoute('pricing', { sourceEl: e.currentTarget });
+                  }}
+                  className={`hidden lg:inline-flex items-center h-[36px] px-2.5 rounded-full text-[14px] whitespace-nowrap transition-colors duration-150 shrink-0 ${
+                    activeRoute === 'pricing'
+                      ? 'text-ink font-medium'
+                      : 'text-ink-2 hover:text-ink'
+                  }`}
+                >
+                  Pricing
+                </a>
+              </>
             )}
 
             <button
@@ -743,6 +833,8 @@ export const Header = memo(function Header({
               <button
                 ref={organizersBtnRef}
                 type="button"
+                onMouseEnter={() => onPrefetchOrganizers?.()}
+                onFocus={() => onPrefetchOrganizers?.()}
                 onClick={(e) => {
                   closeMenu(false);
                   setAccountMenuOpen(false);
@@ -846,10 +938,7 @@ export const Header = memo(function Header({
                           href="/projects"
                           role="menuitem"
                           onKeyDown={(e) => {
-                            if (e.key === 'ArrowDown' || e.key === 'End') {
-                              e.preventDefault();
-                              accountItemRefs.current[1]?.focus();
-                            } else if (e.key === 'ArrowUp' || e.key === 'Home') {
+                            if (e.key === 'ArrowDown' || e.key === 'End' || e.key === 'ArrowUp' || e.key === 'Home') {
                               e.preventDefault();
                               accountItemRefs.current[1]?.focus();
                             }
@@ -877,10 +966,7 @@ export const Header = memo(function Header({
                           type="button"
                           role="menuitem"
                           onKeyDown={(e) => {
-                            if (e.key === 'ArrowUp' || e.key === 'Home') {
-                              e.preventDefault();
-                              accountItemRefs.current[0]?.focus();
-                            } else if (e.key === 'ArrowDown' || e.key === 'End') {
+                            if (e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'ArrowDown' || e.key === 'End') {
                               e.preventDefault();
                               accountItemRefs.current[0]?.focus();
                             }
@@ -908,7 +994,7 @@ export const Header = memo(function Header({
 
         {/* Mobile Floating Capsule (< 768px) */}
         <div
-          className={`md:hidden fixed top-4 left-5 right-5 z-40 h-[52px] rounded-full py-1.5 pr-1.5 pl-4 flex items-center justify-between gap-2 capsule-surface transition-[border-color] duration-200 ${
+          className={`md:hidden fixed top-4 left-5 right-5 z-[45] h-[52px] rounded-full py-1.5 pr-1.5 pl-4 flex items-center justify-between gap-2 capsule-surface transition-[border-color] duration-200 ${
             scrolled ? 'capsule-surface-scrolled' : ''
           }`}
         >
@@ -918,7 +1004,9 @@ export const Header = memo(function Header({
               if (!isPlainLeftClick(e)) return;
               e.preventDefault();
               closeMenu(false);
-              if (isOrganizersPage && onToggleOrganizers) {
+              if (onGoHome) {
+                onGoHome(e.currentTarget);
+              } else if (isOrganizersPage && onToggleOrganizers) {
                 onToggleOrganizers(e.currentTarget);
               } else if (isSubpage && onNavigateRoute) {
                 onNavigateRoute('tool', { sourceEl: e.currentTarget, sectionId: 'hero-intake' });
@@ -950,17 +1038,17 @@ export const Header = memo(function Header({
           </div>
         </div>
 
-        {/* Mobile 40% background-token scrim */}
+        {/* Mobile opaque-tinted scrim */}
         {rendered && (
           <div
             aria-hidden="true"
             onClick={() => closeMenu(false)}
-            className="md:hidden fixed inset-0 z-30"
+            className="md:hidden fixed inset-0 z-40 backdrop-blur-[4px]"
             style={{ backgroundColor: 'var(--capsule-scrim)' }}
           />
         )}
 
-        {/* Stacked Dropdown Rows (no container background) */}
+        {/* Stacked Dropdown Rows (solid opaque surface on mobile, frosted capsule on desktop) */}
         {rendered && (
           <div
             ref={panelRef}
@@ -968,7 +1056,7 @@ export const Header = memo(function Header({
             style={{
               ['--nav-desktop-left' as string]: `${desktopLeft}px`,
             }}
-            className="fixed z-50 top-[76px] left-5 right-5 md:top-[80px] md:left-[var(--nav-desktop-left)] md:right-auto md:w-[288px] max-h-[calc(100vh-96px)] overflow-y-auto md:overflow-visible"
+            className="fixed z-50 top-[76px] left-5 right-5 md:top-[80px] md:left-[var(--nav-desktop-left)] md:right-auto md:w-[288px] max-h-[calc(100vh-96px)] overflow-y-auto md:overflow-visible pb-4 md:pb-0"
           >
             <ul className="flex flex-col gap-2 list-none p-0 m-0">
               {onNavigateRoute && !account && !isAuthPage && (
@@ -1083,6 +1171,8 @@ export const Header = memo(function Header({
                 >
                   <button
                     type="button"
+                    onMouseEnter={() => onPrefetchOrganizers?.()}
+                    onFocus={() => onPrefetchOrganizers?.()}
                     onClick={(e) => {
                       const el = e.currentTarget;
                       closeMenu(false, () => onToggleOrganizers(el));
@@ -1106,28 +1196,52 @@ export const Header = memo(function Header({
               )}
 
               {onNavigateRoute && (
-                <li
-                  className={`lg:hidden ${
-                    closing ? 'animate-nav-row-exit' : reduced ? '' : 'animate-nav-row-enter'
-                  }`}
-                >
-                  <a
-                    href="/about"
-                    aria-current={activeRoute === 'about' ? 'page' : undefined}
-                    onClick={(e) => {
-                      if (!isPlainLeftClick(e)) return;
-                      e.preventDefault();
-                      const el = e.currentTarget;
-                      closeMenu(false, () => onNavigateRoute('about', { sourceEl: el }));
-                    }}
-                    className={`nav-stack-row w-full h-[52px] rounded-[16px] capsule-surface px-4 flex items-center gap-3 text-[15px] font-medium cursor-pointer transition-[border-color] duration-150 ${
-                      activeRoute === 'about' ? 'border-ink text-ink' : 'text-ink hover:border-line-strong'
+                <>
+                  <li
+                    className={`lg:hidden ${
+                      closing ? 'animate-nav-row-exit' : reduced ? '' : 'animate-nav-row-enter'
                     }`}
                   >
-                    <Info size={16} strokeWidth={1.75} aria-hidden="true" className="text-ink-3 shrink-0" />
-                    <span>About</span>
-                  </a>
-                </li>
+                    <a
+                      href="/about"
+                      aria-current={activeRoute === 'about' ? 'page' : undefined}
+                      onClick={(e) => {
+                        if (!isPlainLeftClick(e)) return;
+                        e.preventDefault();
+                        const el = e.currentTarget;
+                        closeMenu(false, () => onNavigateRoute('about', { sourceEl: el }));
+                      }}
+                      className={`nav-stack-row w-full h-[52px] rounded-[16px] capsule-surface px-4 flex items-center gap-3 text-[15px] font-medium cursor-pointer transition-[border-color] duration-150 ${
+                        activeRoute === 'about' ? 'border-ink text-ink' : 'text-ink hover:border-line-strong'
+                      }`}
+                    >
+                      <Info size={16} strokeWidth={1.75} aria-hidden="true" className="text-ink-3 shrink-0" />
+                      <span>About</span>
+                    </a>
+                  </li>
+                  <li
+                    className={`lg:hidden ${
+                      closing ? 'animate-nav-row-exit' : reduced ? '' : 'animate-nav-row-enter'
+                    }`}
+                  >
+                    <a
+                      href="/pricing"
+                      aria-current={activeRoute === 'pricing' ? 'page' : undefined}
+                      onClick={(e) => {
+                        if (!isPlainLeftClick(e)) return;
+                        e.preventDefault();
+                        const el = e.currentTarget;
+                        closeMenu(false, () => onNavigateRoute('pricing', { sourceEl: el }));
+                      }}
+                      className={`nav-stack-row w-full h-[52px] rounded-[16px] capsule-surface px-4 flex items-center gap-3 text-[15px] font-medium cursor-pointer transition-[border-color] duration-150 ${
+                        activeRoute === 'pricing' ? 'border-ink text-ink' : 'text-ink hover:border-line-strong'
+                      }`}
+                    >
+                      <CreditCard size={16} strokeWidth={1.75} aria-hidden="true" className="text-ink-3 shrink-0" />
+                      <span>Pricing</span>
+                    </a>
+                  </li>
+                </>
               )}
 
               {showNewRequest && (
@@ -1151,7 +1265,7 @@ export const Header = memo(function Header({
 
               {NAV_ROWS.map((row, idx) => {
                 const isActive = Boolean(!showNewRequest && row.spyId && activeSection === row.spyId);
-                const delayMs = closing || reduced ? 0 : idx * 40;
+                const delayMs = closing || reduced ? 0 : idx * 35;
                 const rowClass = `nav-stack-row w-full h-[64px] rounded-[16px] capsule-surface p-[10px] pr-4 flex items-center gap-3 text-left cursor-pointer transition-[border-color] duration-150 ${
                   row.primary ? 'border-ink' : 'hover:border-line-strong'
                 } ${closing ? 'animate-nav-row-exit' : reduced ? '' : 'animate-nav-row-enter'}`;
@@ -1190,6 +1304,12 @@ export const Header = memo(function Header({
                         }}
                         href={row.href}
                         aria-current={isActive ? 'location' : undefined}
+                        onMouseEnter={() => {
+                          if (row.spyId && row.spyId !== 'hero-intake') onPrefetchHomeSection?.(row.spyId);
+                        }}
+                        onFocus={() => {
+                          if (row.spyId && row.spyId !== 'hero-intake') onPrefetchHomeSection?.(row.spyId);
+                        }}
                         onKeyDown={(e) => {
                           if (e.key === ' ') {
                             e.preventDefault();

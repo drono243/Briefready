@@ -334,10 +334,10 @@ export default function Projects({
         {/* Honest local storage notice */}
         <div className="rounded-[16px] border border-line bg-surface-sunk px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-[13px] leading-[19px] text-ink-2">
           <p>
-            Projects are saved only in this browser. Open a project menu (&hellip;) and choose <span className="font-medium text-ink">Export backup</span> to save a copy.
+            Saved locally in this browser &mdash; export a JSON backup from any project menu (&hellip;) to move devices.
           </p>
           <span className="text-[13px] leading-[18px] font-medium text-ink-3 whitespace-nowrap">
-            Browser-only &middot; Export anytime
+            Local-first &middot; Export anytime
           </span>
         </div>
 

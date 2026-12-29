@@ -93,7 +93,7 @@ export default function Contact({
       subtitle={
         supportEmail
           ? `Questions about BriefReady, unexpected review results, or product feedback? Reach ${SITE_CONFIG.teamName} directly below.`
-          : 'Questions about BriefReady, unexpected review results, or product feedback? Public GitHub Issues are available below; direct support email is not configured in this deployment.'
+          : 'Questions about BriefReady, unexpected review results, or product feedback? Use the feedback form below or open an issue on GitHub.'
       }
       onNavigate={onNavigate}
       onOpenHowItDecides={onOpenHowItDecides}
@@ -127,24 +127,10 @@ export default function Contact({
             </a>
           </div>
         ) : (
-          <InfoCallout title="Direct support email unavailable">
+          <InfoCallout title="Reach the team">
             <p>
-              No public support email address has been configured for this deployment (
-              <code className="text-[13px] font-medium px-1.5 py-0.5 rounded bg-surface-sunk border border-line text-ink">
-                VITE_SUPPORT_EMAIL
-              </code>{' '}
-              is currently unset). Public bug reports and product feedback can be submitted via
-              GitHub Issues below; direct email inquiries are unavailable until an operator sets{' '}
-              <code className="text-[13px] font-medium px-1.5 py-0.5 rounded bg-surface-sunk border border-line text-ink">
-                VITE_SUPPORT_EMAIL
-              </code>{' '}
-              to a monitored inbox (for example in Vercel project settings) and redeploys.
-            </p>
-            <p className="text-ink-3">
-              Expected variable format:{' '}
-              <code className="text-[13px] font-medium text-ink-2">
-                {SITE_CONFIG.supportEmailPlaceholder}
-              </code>
+              Use the feedback form below or open an issue on GitHub to report bugs, ask
+              questions, or share suggestions.
             </p>
           </InfoCallout>
         )}
@@ -166,8 +152,8 @@ export default function Contact({
               <p className="font-medium text-ink">Feedback received</p>
               <p className="text-ink-2">
                 {submittedInfo.delivery === 'webhook'
-                  ? 'Your note was forwarded to the operator feedback webhook.'
-                  : 'Your note was logged on the server (set FEEDBACK_WEBHOOK_URL to forward submissions automatically).'}
+                  ? 'Your note has been sent to the team.'
+                  : 'Your feedback has been saved for review.'}
               </p>
               <p className="text-[13px] font-medium text-ink-3 tabular-nums">Reference: {submittedInfo.id}</p>
               <button
@@ -355,9 +341,12 @@ export default function Contact({
                 Email about partnerships
               </a>
             ) : (
-              <span className="text-[13px] leading-[18px] text-ink-3">
-                Direct email unavailable until support email is configured.
-              </span>
+              <a
+                href="#quick-feedback"
+                className="text-[13px] leading-[18px] font-medium text-ink underline underline-offset-4 hover:opacity-80"
+              >
+                Use the feedback form above
+              </a>
             )}
           </div>
         </div>

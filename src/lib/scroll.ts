@@ -3,11 +3,48 @@ export function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-export function scrollToSectionId(id: string): void {
+export function scrollToSectionId(id: string): boolean {
   const target = document.getElementById(id);
-  if (!target) return;
+  if (!target) return false;
   const behavior: ScrollBehavior = prefersReducedMotion() ? 'auto' : 'smooth';
   target.scrollIntoView({ behavior, block: 'start' });
+  return true;
+}
+
+export function scrollToSectionWhenReady(id: string, timeoutMs = 4000): () => void {
+  let cancelled = false;
+  let rafId: number | null = null;
+  let timerId: number | null = null;
+  const deadline = performance.now() + timeoutMs;
+
+  const cleanup = () => {
+    cancelled = true;
+    if (rafId !== null) window.cancelAnimationFrame(rafId);
+    if (timerId !== null) window.clearTimeout(timerId);
+    window.removeEventListener('briefready:landing-mounted', attempt);
+  };
+
+  const attempt = () => {
+    if (cancelled) return;
+    const target = document.getElementById(id);
+    if (target) {
+      cleanup();
+      const behavior: ScrollBehavior = prefersReducedMotion() ? 'auto' : 'smooth';
+      target.scrollIntoView({ behavior, block: 'start' });
+      return;
+    }
+    if (performance.now() >= deadline) {
+      cleanup();
+      return;
+    }
+    rafId = window.requestAnimationFrame(() => {
+      timerId = window.setTimeout(attempt, 40);
+    });
+  };
+
+  window.addEventListener('briefready:landing-mounted', attempt);
+  attempt();
+  return cleanup;
 }
 
 export function scrollToTopAndFocusInput(): void {

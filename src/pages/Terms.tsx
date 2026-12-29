@@ -247,7 +247,7 @@ export default function Terms({
               >
                 Contact page
               </a>{' '}
-              for available channels (no direct support email is configured in this deployment).
+              for available channels.
             </>
           )}
         </p>

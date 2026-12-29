@@ -4,7 +4,7 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('BriefReady critical flows', () => {
-  test('home loads cleanly with zero console or page errors and no My Projects in navbar', async ({ page }) => {
+  test('home loads cleanly with previous navbar, For organizers, tutorial section, and page order', async ({ page }) => {
     const errors: string[] = [];
     page.on('console', (msg) => {
       if (msg.type() === 'error') errors.push(msg.text());
@@ -13,10 +13,109 @@ test.describe('BriefReady critical flows', () => {
 
     await page.goto('/');
     await expect(page.getByText('BriefReady').filter({ visible: true }).first()).toBeVisible();
-    // My Projects must not appear directly in the navbar; it lives inside the profile menu.
+
     const nav = page.locator('nav[aria-label="Primary"]');
+    const isDesktop = (page.viewportSize()?.width ?? 1280) >= 768;
+
+    // My Projects must live inside the profile menu / mobile menu, not directly in the navbar.
     await expect(nav.getByRole('link', { name: /my projects/i })).toHaveCount(0);
+
+    if (isDesktop) {
+      await expect(nav.getByRole('button', { name: 'Explore', exact: true })).toBeVisible();
+      await expect(nav.getByRole('button', { name: /for organizers/i })).toBeVisible();
+      await nav.getByRole('button', { name: 'Explore', exact: true }).click();
+      const panel = page.locator('#explore-nav-panel');
+      await expect(panel).toBeVisible();
+      await expect(panel.getByRole('link', { name: /tutorial/i })).toBeVisible();
+      await expect(panel.getByRole('link', { name: /meetings/i })).toBeVisible();
+      await expect(panel.getByRole('link', { name: /how it works/i })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(panel).toBeHidden();
+    } else {
+      await page.getByRole('button', { name: 'Menu', exact: true }).click();
+      const panel = page.locator('#explore-nav-panel');
+      await expect(panel).toBeVisible();
+      await expect(panel.getByRole('button', { name: /for organizers/i })).toBeVisible();
+      await expect(panel.getByRole('link', { name: /tutorial/i })).toBeVisible();
+      await expect(panel.getByRole('link', { name: /meetings/i })).toBeVisible();
+      await expect(panel.getByRole('link', { name: /how it works/i })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(panel).toBeHidden();
+    }
+
+    // Verify landing section order: hero -> tutorial -> meeting-to-brief -> how-it-works.
+    await expect(page.locator('#tutorial')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#meeting-to-brief')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#how-it-works')).toBeVisible({ timeout: 10_000 });
+
+    const sectionOrder = await page.evaluate(() => {
+      const ids = ['hero-intake', 'tutorial', 'meeting-to-brief', 'how-it-works'];
+      return ids.map((id) => {
+        const el = document.getElementById(id);
+        return { id, top: el ? el.getBoundingClientRect().top + window.scrollY : -1 };
+      });
+    });
+    expect(sectionOrder[0].top).toBeGreaterThanOrEqual(0);
+    expect(sectionOrder[1].top).toBeGreaterThan(sectionOrder[0].top);
+    expect(sectionOrder[2].top).toBeGreaterThan(sectionOrder[1].top);
+    expect(sectionOrder[3].top).toBeGreaterThan(sectionOrder[2].top);
+
+    // Verify tutorial section content and native video attributes.
+    const tutorial = page.locator('#tutorial');
+    await expect(tutorial.getByRole('heading', { name: 'See how it works' })).toBeVisible();
+    await expect(tutorial.locator('ol li')).toHaveCount(5);
+    const video = tutorial.locator('video');
+    if ((await video.count()) > 0) {
+      await expect(video).toHaveAttribute('src', '/tutorial.mp4');
+      await expect(video).toHaveAttribute('controls', '');
+      await expect(video).toHaveAttribute('playsinline', '');
+      await expect(video).toHaveAttribute('preload', 'metadata');
+      await expect(video).not.toHaveAttribute('autoplay', '');
+    }
+
+    // Verify no horizontal overflow.
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth + 1
+    );
+    expect(overflow).toBe(true);
     expect(errors).toEqual([]);
+  });
+
+  test('Explore/Menu links and For organizers work on first click across desktop and mobile', async ({ page }) => {
+    await page.goto('/about');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+
+    const isDesktop = (page.viewportSize()?.width ?? 1280) >= 768;
+    const clickMenuLink = async (labelPattern: RegExp) => {
+      const triggerName = isDesktop ? 'Explore' : 'Menu';
+      await page.getByRole('button', { name: triggerName, exact: true }).click();
+      await page.locator('#explore-nav-panel').getByRole('link', { name: labelPattern }).click();
+      await expect(page.locator('#explore-nav-panel')).toBeHidden();
+    };
+
+    await clickMenuLink(/^tutorial/i);
+    await expect(page.locator('#tutorial')).toBeVisible({ timeout: 10_000 });
+    await page.waitForTimeout(450);
+    const tutorialTop = await page.locator('#tutorial-section-title').evaluate((el) => el.getBoundingClientRect().top);
+    expect(tutorialTop).toBeGreaterThanOrEqual(72);
+
+    await clickMenuLink(/^meetings/i);
+    await expect(page.locator('#meeting-to-brief')).toBeVisible({ timeout: 10_000 });
+    await page.waitForTimeout(450);
+    const meetingTop = await page.locator('#meeting-to-brief h2').first().evaluate((el) => el.getBoundingClientRect().top);
+    expect(meetingTop).toBeGreaterThanOrEqual(72);
+
+    await clickMenuLink(/^how it works/i);
+    await expect(page.locator('#how-it-works')).toBeVisible({ timeout: 10_000 });
+
+    if (isDesktop) {
+      await page.getByRole('button', { name: /for organizers/i }).click();
+    } else {
+      await page.getByRole('button', { name: 'Menu', exact: true }).click();
+      await page.locator('#explore-nav-panel').getByRole('button', { name: /for organizers/i }).click();
+    }
+    await page.waitForURL('/organizers');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   });
 
   test('demo login, profile menu My projects link, and sign out work with zero auth network calls', async ({ page }) => {

@@ -22,13 +22,21 @@ async function startServer() {
     );
     app.use(
       express.static(distPath, {
+        acceptRanges: true,
         setHeaders: (res, filePath) => {
           if (filePath.endsWith('.html')) {
             res.setHeader('Cache-Control', 'no-cache');
+          } else if (filePath.endsWith('.mp4')) {
+            res.setHeader('Content-Type', 'video/mp4');
+            res.setHeader('Accept-Ranges', 'bytes');
           }
         },
       })
     );
+    // Missing video files must return 404 so <video onError> hides the player cleanly.
+    app.get(/\.(?:mp4|webm|m4v|mov)$/i, (_req, res) => {
+      res.status(404).end();
+    });
     app.get('*', (_req, res) => {
       res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distPath, 'index.html'));

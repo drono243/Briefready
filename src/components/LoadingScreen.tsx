@@ -24,7 +24,7 @@ export function LoadingScreen({
       role="status"
       aria-live="polite"
       aria-busy="true"
-      className={`${layoutClass} w-full flex flex-col items-center justify-center gap-5 px-6 bg-canvas text-ink ${className}`.trim()}
+      className={`${layoutClass} w-full flex flex-col items-center justify-center gap-5 px-6 bg-canvas text-ink animate-[loadingFadeIn_180ms_ease-out] motion-reduce:animate-none ${className}`.trim()}
     >
       <InfinitySquareSnake decorative className="text-xl text-ink" />
       <div className="flex flex-col items-center gap-1.5 text-center">

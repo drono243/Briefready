@@ -80,11 +80,38 @@ export const Footer = memo(function Footer({
                 </li>
                 <li>
                   <a
+                    href="/#meeting-to-brief"
+                    onClick={(e) => handleRouteLink(e, 'tool', 'meeting-to-brief')}
+                    className="text-ink-2 hover:text-ink transition-colors duration-150"
+                  >
+                    Meetings
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="/#tutorial"
+                    onClick={(e) => handleRouteLink(e, 'tool', 'tutorial')}
+                    className="text-ink-2 hover:text-ink transition-colors duration-150"
+                  >
+                    Tutorial
+                  </a>
+                </li>
+                <li>
+                  <a
                     href="/about"
                     onClick={(e) => handleRouteLink(e, 'about')}
                     className="text-ink-2 hover:text-ink transition-colors duration-150"
                   >
                     About
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="/pricing"
+                    onClick={(e) => handleRouteLink(e, 'pricing')}
+                    className="text-ink-2 hover:text-ink transition-colors duration-150"
+                  >
+                    Pricing
                   </a>
                 </li>
                 <li>

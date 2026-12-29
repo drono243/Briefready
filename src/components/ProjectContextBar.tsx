@@ -110,8 +110,9 @@ export const ProjectContextBar = memo(function ProjectContextBar({
           </div>
 
           {project.clientName && (
-            <span className="text-[13px] leading-[18px] text-ink-3 truncate max-w-[200px]">
-              &middot; {project.clientName}
+            <span className="inline-flex items-center gap-2 text-[13px] leading-[18px] text-ink-3 truncate max-w-full sm:max-w-[200px]">
+              <span aria-hidden="true" className="hidden sm:inline text-ink-3">&middot;</span>
+              <span className="truncate">{project.clientName}</span>
             </span>
           )}
 

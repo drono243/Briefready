@@ -170,7 +170,7 @@ export function LandingStory() {
     <section
       ref={sectionRef}
       id="how-it-works"
-      className="relative w-full lg:h-[115vh] scroll-mt-[96px]"
+      className="relative w-full lg:h-[115vh] scroll-mt-[108px]"
     >
       {/* Desktop: sticky container inside 115vh outer section (no GSAP pin) */}
       <div className="hidden lg:block lg:sticky lg:top-[96px] lg:py-4">

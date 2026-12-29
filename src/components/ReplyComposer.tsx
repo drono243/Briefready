@@ -120,7 +120,7 @@ export const ReplyComposer = memo(function ReplyComposer({
   return (
     <section
       aria-label={`Add client reply ${replyNumber}`}
-      className="card-surface rounded-[24px] p-5 sm:p-6 space-y-4 animate-nav-row-enter"
+      className="card-surface rounded-[24px] p-5 sm:p-6 space-y-4 animate-nav-row-enter scroll-mt-[108px]"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-[15px] leading-[22px] font-medium text-ink">
