@@ -49,6 +49,25 @@ export const ReplyComposer = memo(function ReplyComposer({
   const [text, setText] = useState(initialText);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadMounted, setUploadMounted] = useState(false);
+  const [loadingStage, setLoadingStage] = useState('Reading the reply...');
+
+  useEffect(() => {
+    if (!isLoading) {
+      setLoadingStage('Reading the reply...');
+      return;
+    }
+    setLoadingStage('Reading the reply...');
+    const t1 = window.setTimeout(() => {
+      setLoadingStage('Comparing against current brief...');
+    }, 1100);
+    const t2 = window.setTimeout(() => {
+      setLoadingStage('Checking conflicts and updates...');
+    }, 2400);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [isLoading]);
 
   // Sync local text when replyNumber changes (e.g. a reply was just submitted) or reopened with a reset draft.
   useEffect(() => {
@@ -120,7 +139,7 @@ export const ReplyComposer = memo(function ReplyComposer({
   return (
     <section
       aria-label={`Add client reply ${replyNumber}`}
-      className="card-surface rounded-[24px] p-5 sm:p-6 space-y-4 animate-nav-row-enter scroll-mt-[108px]"
+      className="card-surface rounded-[24px] p-5 sm:p-6 space-y-4 animate-nav-row-enter scroll-mt-[120px]"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-[15px] leading-[22px] font-medium text-ink">
@@ -135,7 +154,7 @@ export const ReplyComposer = memo(function ReplyComposer({
 
       {isLoading ? (
         <div role="status" aria-live="polite" className="space-y-4 py-1">
-          <p className="text-[15px] leading-[22px] text-ink-2">Reading the reply</p>
+          <p className="text-[15px] leading-[22px] text-ink-2">{loadingStage}</p>
           <div className="space-y-3">
             <div className="h-4 rounded-full bg-surface-sunk w-[88%] animate-skeleton" />
             <div className="h-4 rounded-full bg-surface-sunk w-[72%] animate-skeleton" />

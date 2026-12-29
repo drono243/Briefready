@@ -784,7 +784,7 @@ export const NotesRail = memo(function NotesRail({
       <div
         role="tablist"
         aria-label="Workspace views"
-        className="relative grid grid-cols-4 gap-1 p-1 rounded-full border border-line bg-surface-sunk w-full"
+        className="relative grid grid-cols-4 gap-1 p-1 rounded-full border border-line bg-surface-sunk w-full scroll-mt-[120px]"
       >
         <div
           aria-hidden="true"

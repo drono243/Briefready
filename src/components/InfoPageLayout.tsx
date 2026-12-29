@@ -206,7 +206,7 @@ export function InfoPageLayout({
             </nav>
 
             <div className="mt-10 lg:mt-12 lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-12 items-start">
-              <aside className="hidden lg:block sticky top-[96px]">
+              <aside className="hidden lg:block sticky top-[112px]">
                 <nav aria-label="On this page" className="space-y-0.5">
                   <p className="px-3 pb-2 text-[13px] leading-[18px] font-medium text-ink-3">
                     On this page

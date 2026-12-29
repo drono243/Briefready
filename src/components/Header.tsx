@@ -221,7 +221,7 @@ export const NAV_FEATURE_ROWS: NavRowItem[] = [
     label: 'Follow-up update',
     description: 'Update the brief from a reply',
     kind: 'followup',
-    href: '#after-the-first-reply',
+    href: '/#after-the-first-reply',
     spyId: 'after-the-first-reply',
   },
   {
@@ -229,14 +229,14 @@ export const NAV_FEATURE_ROWS: NavRowItem[] = [
     label: 'Conflict warnings',
     description: 'Catch requests that clash',
     kind: 'conflicts',
-    href: '#tile-conflicts',
+    href: '/#tile-conflicts',
   },
   {
     id: 'row-scope-lock',
     label: 'Scope lock',
     description: 'Lock it, then check changes',
     kind: 'scope',
-    href: '#tile-scope-lock',
+    href: '/#tile-scope-lock',
   },
 ];
 
@@ -246,7 +246,7 @@ const NAV_ROWS: NavRowItem[] = [
     label: 'Try the tool',
     description: 'Paste a client request',
     kind: 'try',
-    href: '#hero-intake',
+    href: '/#hero-intake',
     spyId: 'hero-intake',
     primary: true,
   },
@@ -255,7 +255,7 @@ const NAV_ROWS: NavRowItem[] = [
     label: 'Tutorial',
     description: 'Watch the short walkthrough',
     kind: 'tutorial',
-    href: '#tutorial',
+    href: '/#tutorial',
     spyId: 'tutorial',
   },
   {
@@ -263,7 +263,7 @@ const NAV_ROWS: NavRowItem[] = [
     label: 'Meetings',
     description: 'From call audio to brief',
     kind: 'meeting',
-    href: '#meeting-to-brief',
+    href: '/#meeting-to-brief',
     spyId: 'meeting-to-brief',
   },
   {
@@ -271,7 +271,7 @@ const NAV_ROWS: NavRowItem[] = [
     label: 'How it works',
     description: 'One message in three steps',
     kind: 'story',
-    href: '#how-it-works',
+    href: '/#how-it-works',
     spyId: 'how-it-works',
   },
   {
@@ -279,7 +279,7 @@ const NAV_ROWS: NavRowItem[] = [
     label: 'What you get',
     description: 'Brief, checklist, questions',
     kind: 'bento',
-    href: '#what-you-get',
+    href: '/#what-you-get',
     spyId: 'what-you-get',
   },
   ...NAV_FEATURE_ROWS,
@@ -288,7 +288,7 @@ const NAV_ROWS: NavRowItem[] = [
     label: 'Why you can trust it',
     description: 'Quotes checked by code',
     kind: 'trust',
-    href: '#trust',
+    href: '/#trust',
     spyId: 'trust',
   },
   {
@@ -1056,7 +1056,7 @@ export const Header = memo(function Header({
             style={{
               ['--nav-desktop-left' as string]: `${desktopLeft}px`,
             }}
-            className="fixed z-50 top-[76px] left-5 right-5 md:top-[80px] md:left-[var(--nav-desktop-left)] md:right-auto md:w-[288px] max-h-[calc(100vh-96px)] overflow-y-auto md:overflow-visible pb-4 md:pb-0"
+            className="fixed z-50 top-[76px] bottom-0 left-0 right-0 px-5 pt-4 pb-8 md:top-[80px] md:bottom-auto md:left-[var(--nav-desktop-left)] md:right-auto md:px-0 md:pt-0 md:pb-0 md:w-[288px] md:max-h-[calc(100vh-96px)] overflow-y-auto md:overflow-visible"
           >
             <ul className="flex flex-col gap-2 list-none p-0 m-0">
               {onNavigateRoute && !account && !isAuthPage && (

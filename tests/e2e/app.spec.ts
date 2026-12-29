@@ -6,10 +6,17 @@ import { test, expect } from '@playwright/test';
 test.describe('BriefReady critical flows', () => {
   test('home loads cleanly with previous navbar, For organizers, tutorial section, and page order', async ({ page }) => {
     const errors: string[] = [];
+    const externalFontRequests: string[] = [];
+    const videoRequests: string[] = [];
     page.on('console', (msg) => {
       if (msg.type() === 'error') errors.push(msg.text());
     });
     page.on('pageerror', (err) => errors.push(err.message));
+    page.on('request', (req) => {
+      const url = req.url();
+      if (/fonts\.(googleapis|gstatic)\.com/i.test(url)) externalFontRequests.push(url);
+      if (/\/tutorial\.mp4/i.test(url)) videoRequests.push(url);
+    });
 
     await page.goto('/');
     await expect(page.getByText('BriefReady').filter({ visible: true }).first()).toBeVisible();
@@ -60,18 +67,22 @@ test.describe('BriefReady critical flows', () => {
     expect(sectionOrder[2].top).toBeGreaterThan(sectionOrder[1].top);
     expect(sectionOrder[3].top).toBeGreaterThan(sectionOrder[2].top);
 
-    // Verify tutorial section content and native video attributes.
+    // Verify tutorial section content and lazy video loading (zero eager MP4 requests).
     const tutorial = page.locator('#tutorial');
     await expect(tutorial.getByRole('heading', { name: 'See how it works' })).toBeVisible();
     await expect(tutorial.locator('ol li')).toHaveCount(5);
+    expect(videoRequests).toEqual([]);
+    expect(externalFontRequests).toEqual([]);
+
+    const playBtn = tutorial.getByRole('button', { name: /play walkthrough video/i });
+    await expect(playBtn).toBeVisible();
+    await playBtn.click();
     const video = tutorial.locator('video');
-    if ((await video.count()) > 0) {
-      await expect(video).toHaveAttribute('src', '/tutorial.mp4');
-      await expect(video).toHaveAttribute('controls', '');
-      await expect(video).toHaveAttribute('playsinline', '');
-      await expect(video).toHaveAttribute('preload', 'metadata');
-      await expect(video).not.toHaveAttribute('autoplay', '');
-    }
+    await expect(video).toHaveAttribute('src', '/tutorial.mp4');
+    await expect(video).toHaveAttribute('controls', '');
+    await expect(video).toHaveAttribute('playsinline', '');
+    await expect(video).toHaveAttribute('preload', 'none');
+    await expect(video).not.toHaveAttribute('autoplay', '');
 
     // Verify no horizontal overflow.
     const overflow = await page.evaluate(
@@ -214,5 +225,52 @@ test.describe('BriefReady critical flows', () => {
       );
     });
     expect(railFits).toBe(true);
+
+    // On mobile, verify menu drawer is 100% opaque top-to-bottom and anchor links are prefixed with /.
+    const isMobile = (page.viewportSize()?.width ?? 1280) < 768;
+    if (isMobile) {
+      await page.getByRole('button', { name: 'Menu', exact: true }).click();
+      const panel = page.locator('#explore-nav-panel');
+      await expect(panel).toBeVisible();
+      const drawerCheck = await panel.evaluate((el) => {
+        const bg = getComputedStyle(el).backgroundColor;
+        const links = Array.from(el.querySelectorAll('a[href*="#"]')).map((a) => a.getAttribute('href') || '');
+        return {
+          bg,
+          bottomGap: Math.abs(window.innerHeight - el.getBoundingClientRect().bottom),
+          allPrefixed: links.every((h) => h.startsWith('/#')),
+        };
+      });
+      expect(drawerCheck.bg).not.toBe('rgba(0, 0, 0, 0)');
+      expect(drawerCheck.bottomGap).toBeLessThanOrEqual(2);
+      expect(drawerCheck.allPrefixed).toBe(true);
+      await page.keyboard.press('Escape');
+      await expect(panel).toBeHidden();
+    }
+  });
+
+  test('static routes avoid workspace splash flash and /organizers reveals section 01 immediately', async ({ page }) => {
+    for (const path of ['/pricing', '/contact']) {
+      await page.goto(path);
+      await expect(page.getByText(/preparing your workspace/i)).toHaveCount(0);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    }
+
+    await page.goto('/organizers');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    const firstRevealOpacity = await page
+      .locator('#org-tour [data-org-reveal]')
+      .first()
+      .evaluate((el) => getComputedStyle(el).opacity);
+    expect(firstRevealOpacity).toBe('1');
+
+    const isDesktop = (page.viewportSize()?.width ?? 1280) >= 768;
+    if (isDesktop) {
+      const honestBtn = page
+        .locator('aside nav[aria-label="Page sections"]')
+        .getByRole('button', { name: /honest limits/i });
+      await honestBtn.click();
+      await expect(honestBtn).toHaveAttribute('aria-current', 'location');
+    }
   });
 });

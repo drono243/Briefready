@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Play } from 'lucide-react';
 
 const TUTORIAL_STEPS = [
   {
@@ -29,13 +30,25 @@ const TUTORIAL_STEPS = [
 ] as const;
 
 export function LandingTutorial() {
+  const [videoStarted, setVideoStarted] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    if (!videoStarted || videoFailed) return;
+    const node = videoRef.current;
+    if (!node) return;
+    const playPromise = node.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {});
+    }
+  }, [videoStarted, videoFailed]);
 
   return (
     <section
       id="tutorial"
       aria-labelledby="tutorial-section-title"
-      className="w-full max-w-[1280px] mx-auto px-5 sm:px-8 lg:px-12 py-14 sm:py-16 lg:py-20 scroll-mt-[108px]"
+      className="w-full max-w-[1280px] mx-auto px-5 sm:px-8 lg:px-12 py-14 sm:py-16 lg:py-20 scroll-mt-[120px]"
     >
       <div className="border-t border-line pt-10 flex flex-col items-center text-center max-w-[680px] mx-auto">
         <h2
@@ -52,17 +65,39 @@ export function LandingTutorial() {
       {!videoFailed && (
         <div className="mt-8 sm:mt-10 mx-auto max-w-[1040px]">
           <div className="aspect-video w-full rounded-[24px] border border-line bg-surface-sunk overflow-hidden">
-            <video
-              controls
-              playsInline
-              preload="metadata"
-              src="/tutorial.mp4"
-              aria-label="BriefReady walkthrough video"
-              onError={() => setVideoFailed(true)}
-              className="w-full h-full object-contain bg-surface-sunk focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-            >
-              Your browser does not support embedded video playback.
-            </video>
+            {videoStarted ? (
+              <video
+                ref={videoRef}
+                controls
+                playsInline
+                preload="none"
+                src="/tutorial.mp4"
+                aria-label="BriefReady walkthrough video"
+                onError={() => setVideoFailed(true)}
+                className="w-full h-full object-contain bg-surface-sunk focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                Your browser does not support embedded video playback.
+              </video>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setVideoStarted(true)}
+                aria-label="Play walkthrough video"
+                className="group relative w-full h-full flex flex-col items-center justify-center gap-4 px-6 bg-surface-sunk text-ink cursor-pointer transition-colors duration-200 hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
+              >
+                <span className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-full border border-line-strong bg-primary-fill text-primary-text inline-flex items-center justify-center shadow-sm transition-transform duration-200 group-hover:scale-105 group-active:scale-95">
+                  <Play size={26} fill="currentColor" strokeWidth={1.75} aria-hidden="true" className="translate-x-[1.5px]" />
+                </span>
+                <span className="flex flex-col items-center gap-1">
+                  <span className="text-[16px] leading-[22px] font-medium tracking-[-0.01em] text-ink">
+                    Watch the walkthrough
+                  </span>
+                  <span className="text-[13px] leading-[18px] font-medium text-ink-3 tabular-nums">
+                    BriefReady walkthrough · 0:30
+                  </span>
+                </span>
+              </button>
+            )}
           </div>
         </div>
       )}

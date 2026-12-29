@@ -166,8 +166,9 @@ export function computeVerdict(
 
   if (blockerCount <= 2) {
     const noun = blockerCount === 1 ? 'decision' : 'decisions';
+    const verb = blockerCount === 1 ? 'changes' : 'change';
     const listText = names.join(' and ');
-    const baseSupport = `${blockerCount} ${noun} still change your price or deadline: ${listText}.`;
+    const baseSupport = `${blockerCount} ${noun} still ${verb} your price or deadline: ${listText}.`;
     return {
       blockerCount,
       conflictCount: openConflictCount,

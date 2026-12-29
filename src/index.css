@@ -1,5 +1,21 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "Hanken Grotesk";
+  font-style: normal;
+  font-weight: 300 500;
+  font-display: swap;
+  src: url("/fonts/hanken-grotesk-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Instrument Sans";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("/fonts/instrument-sans-latin.woff2") format("woff2");
+}
+
 /*
   BriefReady Dual-Theme Token System
   All colors live on html[data-theme]. No hex values inside components.
@@ -225,7 +241,7 @@ html[data-theme="dark"] {
   }
 
   [id] {
-    scroll-margin-top: 108px;
+    scroll-margin-top: 120px;
   }
 
   ::selection {
@@ -346,13 +362,21 @@ html.theme-transition *::after {
     border-color: var(--capsule-border-scrolled);
   }
 
-  /* Solid opaque surface for mobile navigation drawer rows so underlying text never bleeds through */
+  /* 100% opaque mobile navigation drawer top-to-bottom so high-contrast buttons never bleed through */
   @media (max-width: 767px) {
+    #explore-nav-panel {
+      background-color: var(--bg);
+      background-image: none;
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line-strong);
+      box-shadow: var(--shadow-popover);
+    }
+
     #explore-nav-panel .capsule-surface {
-      background-color: var(--surface-raised);
+      background-color: var(--surface);
       background-image: none;
       border: 1px solid var(--line-strong);
-      box-shadow: var(--shadow-popover);
+      box-shadow: none;
       backdrop-filter: none;
       -webkit-backdrop-filter: none;
     }

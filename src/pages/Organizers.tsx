@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowRight,
   BarChart3,
@@ -370,9 +370,17 @@ const KEEP_IMPROVING: string[] = [
   'Clearer wording in place of jargon',
 ];
 
-function Reveal({ children, className = '' }: { children: ReactNode; className?: string }) {
+function Reveal({
+  children,
+  className = '',
+  immediate = false,
+}: {
+  children: ReactNode;
+  className?: string;
+  immediate?: boolean;
+}) {
   return (
-    <div data-org-reveal="" className={`org-reveal ${className}`}>
+    <div data-org-reveal="" className={`org-reveal ${immediate ? 'is-visible' : ''} ${className}`}>
       {children}
     </div>
   );
@@ -415,6 +423,7 @@ export default function Organizers({
   onToggleTheme,
 }: OrganizersProps) {
   const [activeId, setActiveId] = useState<string>(SECTION_LINKS[0].id);
+  const manualJumpUntilRef = useRef<number>(0);
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(min-width: 1024px)').matches
@@ -452,6 +461,13 @@ export default function Organizers({
         return;
       }
 
+      const viewportBottom = window.innerHeight || document.documentElement.clientHeight || 900;
+      nodes.forEach((n) => {
+        if (n.getBoundingClientRect().top < viewportBottom) {
+          n.classList.add('is-visible');
+        }
+      });
+
       const io = new IntersectionObserver(
         (entries) => {
           for (const entry of entries) {
@@ -464,7 +480,11 @@ export default function Organizers({
         { rootMargin: '0px 0px -8% 0px', threshold: 0.05 }
       );
 
-      nodes.forEach((n) => io.observe(n));
+      nodes.forEach((n) => {
+        if (!n.classList.contains('is-visible')) {
+          io.observe(n);
+        }
+      });
       return () => io.disconnect();
     } catch {
       showAll();
@@ -487,6 +507,7 @@ export default function Organizers({
             if (entry.isIntersecting) visible.set(entry.target.id, entry.intersectionRatio);
             else visible.delete(entry.target.id);
           }
+          if (performance.now() < manualJumpUntilRef.current) return;
           if (visible.size === 0) return;
           let best = SECTION_LINKS[0].id;
           let bestTop = Infinity;
@@ -521,13 +542,14 @@ export default function Organizers({
     const reduced =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const headerOffset = 104;
+    const headerOffset = 112;
+    manualJumpUntilRef.current = performance.now() + 750;
+    setActiveId(id);
     const targetTop = Math.max(0, Math.round(el.getBoundingClientRect().top + window.scrollY - headerOffset));
     window.scrollTo({ top: targetTop, behavior: reduced ? 'auto' : 'smooth' });
     if (window.location.hash !== `#${id}`) {
       window.history.replaceState(window.history.state, '', `#${id}`);
     }
-    setActiveId(id);
   };
 
   return (
@@ -604,7 +626,7 @@ export default function Organizers({
         {/* Main 2-column grid with sticky desktop index */}
         <div className="mt-10 lg:mt-14 lg:grid lg:grid-cols-[176px_minmax(0,1fr)] lg:gap-12 items-start">
           {isDesktop && (
-            <aside className="hidden lg:block sticky top-[96px]">
+            <aside className="hidden lg:block sticky top-[112px]">
               <nav aria-label="Page sections" className="space-y-1">
                 <p className="px-3 pb-2 text-[13px] leading-[18px] font-medium text-ink-3">
                   On this page
@@ -633,8 +655,8 @@ export default function Organizers({
 
           <div className="min-w-0 space-y-20">
             {/* 2. Take the tour */}
-            <section id="org-tour" className="scroll-mt-[108px] space-y-6">
-              <Reveal>
+            <section id="org-tour" className="scroll-mt-[120px] space-y-6">
+              <Reveal immediate>
                 <div className="flex flex-wrap items-end justify-between gap-3">
                   <SectionHeading
                     kicker="01 · Walkthrough"
@@ -645,7 +667,7 @@ export default function Organizers({
                 </div>
               </Reveal>
 
-              <Reveal>
+              <Reveal immediate>
                 <div className="card-surface rounded-xl p-5 sm:p-6 space-y-5">
                   <div className="rounded-lg border border-line bg-paper p-4 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">

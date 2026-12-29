@@ -56,9 +56,9 @@ const TELEMETRY_CONNECT_ORIGINS = getTelemetryCspOrigins();
 const PRODUCTION_CSP = [
   "default-src 'self'",
   "script-src 'self' 'wasm-unsafe-eval'",
-  "style-src 'self' https://fonts.googleapis.com",
+  "style-src 'self'",
   "style-src-attr 'unsafe-inline'",
-  "font-src 'self' https://fonts.gstatic.com",
+  "font-src 'self'",
   "img-src 'self' data:",
   "media-src 'self' blob: data:",
   ["connect-src 'self'", ...TELEMETRY_CONNECT_ORIGINS].join(' '),

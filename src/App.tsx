@@ -47,6 +47,7 @@ import {
   isReviewTaskCurrent,
   startReviewTask,
   subscribeReviewTasks,
+  updateReviewTaskStatus,
 } from './lib/reviewTaskRegistry.ts';
 import type { ResolvedAccount } from './lib/auth.ts';
 import { trackEvent } from './lib/analytics.ts';
@@ -154,7 +155,6 @@ import {
 } from './lib/scroll.ts';
 import { Header } from './components/Header.tsx';
 import { IntakeView } from './components/IntakeView.tsx';
-import { LoadingScreen } from './components/LoadingScreen.tsx';
 import type { PaperScrollTarget } from './components/AnnotatedPaper.tsx';
 
 const ACTIVE_PROJECT_FLAG_KEY = 'briefready_has_active_project_v1';
@@ -1194,7 +1194,7 @@ export default function App() {
       const task = startReviewTask(
         targetDraftId,
         'analyse',
-        'Reading and checking your request...'
+        'Reading request...'
       );
       if (!task) return; // Block double-clicks for this exact review ID.
 
@@ -1238,7 +1238,17 @@ export default function App() {
         setView('loading');
         syncReviewUrl(targetDraftId, 'loading', 'push');
       }
-      setAnnouncement('Reading the request');
+      setAnnouncement('Reading request...');
+      const stageTimer1 = window.setTimeout(() => {
+        if (!isReviewTaskCurrent(targetDraftId, task.token)) return;
+        updateReviewTaskStatus(targetDraftId, task.token, 'Matching exact quotes...');
+        setAnnouncement('Matching exact quotes...');
+      }, 1100);
+      const stageTimer2 = window.setTimeout(() => {
+        if (!isReviewTaskCurrent(targetDraftId, task.token)) return;
+        updateReviewTaskStatus(targetDraftId, task.token, 'Checking quote blockers...');
+        setAnnouncement('Checking quote blockers...');
+      }, 2600);
 
       try {
         const response = await fetchWithTimeout('/api/review', {
@@ -1480,6 +1490,8 @@ export default function App() {
           setAnnouncement('');
         }
       } finally {
+        window.clearTimeout(stageTimer1);
+        window.clearTimeout(stageTimer2);
         finishReviewTask(targetDraftId, task.token);
         inFlightRef.current = Boolean(getActiveReviewTask(currentDraftIdRef.current));
         if (currentDraftIdRef.current === targetDraftId) {
@@ -2415,7 +2427,90 @@ export default function App() {
     const filtered = currentItems.filter(
       (item) => !(item.topic === proposal.topic && item.status === 'missing')
     );
-    return [...filtered, newItem];
+
+    // If an approved follow-up explicitly excludes a feature from scope/Phase 1,
+    // mark any superseded confirmed positive feature note as unclear so both aren't active.
+    const EXCLUSION_RE =
+      /\b(no|not|without|exclude[sd]?|drop(?:ped)?|remove[sd]?|cut|defer(?:red)?|out of scope|phase\s*2\s*only|skip(?:ped)?|don['’]?t need|do not need)\b/i;
+    const HEDGE_RE = /\b(not sure|not decided|not certain|not clear|not yet|not known|whether or not)\b/i;
+    const STOP_WORDS = new Set([
+      'no', 'not', 'without', 'need', 'needs', 'needed', 'want', 'wants', 'wanted',
+      'include', 'included', 'includes', 'exclude', 'excluded', 'excludes',
+      'phase', 'one', 'two', 'only', 'just', 'for', 'the', 'and', 'from', 'with',
+      'this', 'that', 'will', 'are', 'have', 'has', 'had', 'client', 'said', 'says',
+      'actually', 'maybe', 'keep', 'scope', 'out', 'drop', 'dropped', 'remove',
+      'removed', 'cut', 'defer', 'deferred', 'skip', 'skipped', 'feature', 'features',
+      'page', 'pages', 'item', 'items', 'add', 'added', 'build', 'site', 'website',
+      'project', 'please', 'thanks', 'sorry', 'now', 'later', 'first', 'second',
+      'version', 'mvp', 'confirmed', 'unclear', 'part', 'into', 'our', 'your', 'they',
+      'them', 'their', 'about', 'after', 'before', 'during', 'also', 'can', 'could',
+      'should', 'would', 'won', 'don', 'doesn', 'didn', 'isn', 'aren', 'wasn', 'weren',
+    ]);
+    const extractKeywords = (raw: string): Set<string> => {
+      const tokens = raw
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
+      return new Set(tokens);
+    };
+    const isScopeLikeProposal =
+      proposal.topic === 'features' ||
+      proposal.topic === 'pages' ||
+      /feature|scope|page|deliverable/i.test(proposal.category ?? '');
+    const isExclusionProposal =
+      isScopeLikeProposal &&
+      (EXCLUSION_RE.test(proposal.label) || EXCLUSION_RE.test(proposal.quote)) &&
+      !HEDGE_RE.test(proposal.label) &&
+      !HEDGE_RE.test(proposal.quote);
+
+    const reconciled = isExclusionProposal
+      ? (() => {
+          const exclWords = extractKeywords(`${proposal.label} ${proposal.quote}`);
+          if (exclWords.size === 0) return filtered;
+          const supersededReason = `Superseded by follow-up exclusion: "${proposal.quote}"`;
+          return filtered.map((item) => {
+            if (item.status !== 'confirmed') return item;
+            if (EXCLUSION_RE.test(item.label) || EXCLUSION_RE.test(item.quote ?? '')) return item;
+            const compatibleTopic =
+              item.topic === proposal.topic ||
+              item.topic === 'features' ||
+              item.topic === 'pages' ||
+              /feature|scope|page|deliverable/i.test(item.category ?? '');
+            if (!compatibleTopic) return item;
+            const itemWords = extractKeywords(item.label);
+            if (itemWords.size === 0) return item;
+            let overlap = 0;
+            for (const word of itemWords) {
+              if (exclWords.has(word)) overlap += 1;
+            }
+            const matches =
+              itemWords.size === 1
+                ? overlap >= 1
+                : overlap >= 2 || overlap / itemWords.size >= 0.6;
+            if (!matches) return item;
+            return {
+              ...item,
+              status: 'unclear' as const,
+              reason: supersededReason,
+              evidenceReason: supersededReason,
+              history: [
+                ...(item.history ?? []),
+                {
+                  at: now,
+                  from: item.status,
+                  to: 'unclear' as const,
+                  sourceId: proposal.sourceId,
+                  quote: proposal.quote,
+                  by: 'model' as const,
+                },
+              ],
+            };
+          });
+        })()
+      : filtered;
+
+    return [...reconciled, newItem];
   };
 
   const scheduleApprovalUndo = useCallback((snapshot: ApprovalUndoSnapshot) => {
@@ -4186,12 +4281,9 @@ export default function App() {
         {route !== 'tool' ? (
           <Suspense
             fallback={
-              <LoadingScreen
-                message={
-                  route === 'projects'
-                    ? 'Loading your projects...'
-                    : 'Preparing your workspace...'
-                }
+              <div
+                className="min-h-screen bg-canvas pt-[104px] sm:pt-[116px]"
+                aria-hidden="true"
               />
             }
           >
@@ -4269,7 +4361,7 @@ export default function App() {
             )}
           </Suspense>
         ) : (
-          <main className="relative flex-1 w-full pt-[88px]" aria-busy={view === 'loading'}>
+          <main className="relative flex-1 w-full pt-[96px] sm:pt-[104px]" aria-busy={view === 'loading'}>
             {!showWorkspaceShell ? (
               <>
                 <IntakeView
