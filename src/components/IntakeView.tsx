@@ -15,6 +15,7 @@ import { MAX_REQUEST_CHARS, SAMPLE_REQUESTS } from '../types/review.ts';
 import type { OcrPage, OcrStoredFile } from '../types/ocr.ts';
 import type { MeetingSegment, MeetingStoredAudio } from '../types/meeting.ts';
 import { ProofMarkIcon, UploadIcon } from './ProofMarks.tsx';
+import { isPlainLeftClick } from '../lib/siteConfig.ts';
 import {
   cancelReviewTask,
   finishReviewTask,
@@ -84,6 +85,7 @@ interface IntakeViewProps {
   onBackgroundTextExtracted?: (targetReviewId: string, text: string) => void;
   onClearSourcesSilent?: () => void;
   projectHeaderSlot?: React.ReactNode;
+  onNavigatePrivacy?: (sourceEl?: HTMLElement | null) => void;
 }
 
 export const IntakeView = memo(function IntakeView({
@@ -115,6 +117,7 @@ export const IntakeView = memo(function IntakeView({
   onBackgroundTextExtracted,
   onClearSourcesSilent,
   projectHeaderSlot,
+  onNavigatePrivacy,
 }: IntakeViewProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -728,6 +731,21 @@ export const IntakeView = memo(function IntakeView({
               </span>
             </div>
           </div>
+
+          <p className="hero-enter hero-enter-input -mt-3 px-1 text-[12px] sm:text-[13px] leading-[19px] text-ink-3">
+            Submitted text, scans, and audio go to Gemini via our server. Projects stay saved in this browser.{' '}
+            <a
+              href="/privacy"
+              onClick={(e) => {
+                if (!onNavigatePrivacy || !isPlainLeftClick(e)) return;
+                e.preventDefault();
+                onNavigatePrivacy(e.currentTarget);
+              }}
+              className="text-ink-2 underline underline-offset-4 hover:text-ink transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink rounded-sm"
+            >
+              Privacy
+            </a>
+          </p>
 
           {recorderOpen && (
             <Suspense fallback={null}>

@@ -784,7 +784,7 @@ export const NotesRail = memo(function NotesRail({
       <div
         role="tablist"
         aria-label="Workspace views"
-        className="relative grid grid-cols-4 gap-1 p-1 rounded-full border border-line bg-surface-sunk w-full scroll-mt-[120px]"
+        className="relative grid grid-cols-4 gap-1 p-1 rounded-full border border-line bg-surface-sunk w-full scroll-mt-[132px]"
       >
         <div
           aria-hidden="true"
@@ -1024,7 +1024,7 @@ export const NotesRail = memo(function NotesRail({
             <section
               id="notes-conflicts-group"
               aria-labelledby="notes-group-conflicts"
-              className="space-y-2.5 scroll-mt-24"
+              className="space-y-2.5 scroll-mt-[132px]"
             >
               <div className="flex items-baseline justify-between gap-2 pb-1.5 border-b border-line">
                 <h3

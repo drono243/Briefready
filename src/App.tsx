@@ -2345,8 +2345,109 @@ export default function App() {
       };
     };
 
+    const EXCLUSION_RE =
+      /\b(no|not|without|exclude[sd]?|drop(?:ped)?|remove[sd]?|cut|defer(?:red)?|out of scope|phase\s*2\s*only|skip(?:ped)?|don['’]?t need|do not need)\b/i;
+    const HEDGE_RE = /\b(not sure|not decided|not certain|not clear|not yet|not known|whether or not)\b/i;
+    const STOP_WORDS = new Set([
+      'no', 'not', 'without', 'need', 'needs', 'needed', 'want', 'wants', 'wanted',
+      'include', 'included', 'includes', 'exclude', 'excluded', 'excludes',
+      'phase', 'one', 'two', 'only', 'just', 'for', 'the', 'and', 'from', 'with',
+      'this', 'that', 'will', 'are', 'have', 'has', 'had', 'client', 'said', 'says',
+      'actually', 'maybe', 'keep', 'scope', 'out', 'drop', 'dropped', 'remove',
+      'removed', 'cut', 'defer', 'deferred', 'skip', 'skipped', 'feature', 'features',
+      'page', 'pages', 'item', 'items', 'add', 'added', 'build', 'site', 'website',
+      'project', 'please', 'thanks', 'sorry', 'now', 'later', 'first', 'second',
+      'version', 'mvp', 'confirmed', 'unclear', 'part', 'into', 'our', 'your', 'they',
+      'them', 'their', 'about', 'after', 'before', 'during', 'also', 'can', 'could',
+      'should', 'would', 'won', 'don', 'doesn', 'didn', 'isn', 'aren', 'wasn', 'weren',
+    ]);
+    const DISTINCTIVE_FEATURE_WORDS = new Set([
+      'portal', 'chat', 'booking', 'bookings', 'payment', 'payments', 'checkout',
+      'cart', 'ecommerce', 'store', 'shop', 'admin', 'cms', 'blog', 'forum',
+      'dashboard', 'analytics', 'newsletter', 'search', 'calendar', 'login',
+      'auth', 'account', 'accounts', 'notifications', 'multilingual', 'translation',
+      'reviews', 'subscription', 'subscriptions', 'invoice', 'invoicing',
+    ]);
+    const extractKeywords = (raw: string): Set<string> => {
+      const tokens = raw
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
+      return new Set(tokens);
+    };
+
+    const reconcileExcludedConfirmedItems = (
+      items: ReviewItem[],
+      excludeItemId?: string
+    ): ReviewItem[] => {
+      const proposalTopic =
+        proposal.kind === 'update'
+          ? items.find((i) => i.id === proposal.itemId)?.topic
+          : proposal.topic;
+      const proposalCategory = proposal.kind === 'update' ? '' : (proposal.category ?? '');
+      const isScopeLikeProposal =
+        proposalTopic === 'features' ||
+        proposalTopic === 'pages' ||
+        /feature|scope|page|deliverable/i.test(proposalCategory);
+      const combinedText = `${proposal.label ?? ''} ${proposal.quote ?? ''}`;
+      const isExclusionProposal =
+        isScopeLikeProposal &&
+        EXCLUSION_RE.test(combinedText) &&
+        !HEDGE_RE.test(combinedText);
+      if (!isExclusionProposal) return items;
+
+      const exclWords = extractKeywords(combinedText);
+      if (exclWords.size === 0) return items;
+      const supersededReason = `Superseded by follow-up exclusion: "${proposal.quote}"`;
+
+      return items.map((item) => {
+        if (excludeItemId && item.id === excludeItemId) return item;
+        if (item.status !== 'confirmed') return item;
+        if (EXCLUSION_RE.test(item.label) || EXCLUSION_RE.test(item.quote ?? '')) return item;
+        const compatibleTopic =
+          item.topic === proposalTopic ||
+          item.topic === 'features' ||
+          item.topic === 'pages' ||
+          /feature|scope|page|deliverable/i.test(item.category ?? '');
+        if (!compatibleTopic) return item;
+        const itemWords = extractKeywords(item.label);
+        if (itemWords.size === 0) return item;
+        let overlap = 0;
+        let matchedDistinctive = false;
+        for (const word of itemWords) {
+          if (exclWords.has(word)) {
+            overlap += 1;
+            if (DISTINCTIVE_FEATURE_WORDS.has(word)) matchedDistinctive = true;
+          }
+        }
+        const matches =
+          itemWords.size === 1
+            ? overlap >= 1
+            : overlap >= 2 || overlap / itemWords.size >= 0.6 || matchedDistinctive;
+        if (!matches) return item;
+        return {
+          ...item,
+          status: 'unclear' as const,
+          reason: supersededReason,
+          evidenceReason: supersededReason,
+          history: [
+            ...(item.history ?? []),
+            {
+              at: now,
+              from: item.status,
+              to: 'unclear' as const,
+              sourceId: proposal.sourceId,
+              quote: proposal.quote,
+              by: 'model' as const,
+            },
+          ],
+        };
+      });
+    };
+
     if (proposal.kind === 'update') {
-      return currentItems.map((item) => {
+      const updated = currentItems.map((item) => {
         if (item.id !== proposal.itemId) return item;
         const nextLabel = proposal.label || item.label;
         const ev = buildProposalEvidence(
@@ -2383,6 +2484,7 @@ export default function App() {
           history: [...(item.history ?? []), entry],
         };
       });
+      return reconcileExcludedConfirmedItems(updated, proposal.itemId);
     }
 
     const ev = buildProposalEvidence(
@@ -2431,85 +2533,7 @@ export default function App() {
 
     // If an approved follow-up explicitly excludes a feature from scope/Phase 1,
     // mark any superseded confirmed positive feature note as unclear so both aren't active.
-    const EXCLUSION_RE =
-      /\b(no|not|without|exclude[sd]?|drop(?:ped)?|remove[sd]?|cut|defer(?:red)?|out of scope|phase\s*2\s*only|skip(?:ped)?|don['’]?t need|do not need)\b/i;
-    const HEDGE_RE = /\b(not sure|not decided|not certain|not clear|not yet|not known|whether or not)\b/i;
-    const STOP_WORDS = new Set([
-      'no', 'not', 'without', 'need', 'needs', 'needed', 'want', 'wants', 'wanted',
-      'include', 'included', 'includes', 'exclude', 'excluded', 'excludes',
-      'phase', 'one', 'two', 'only', 'just', 'for', 'the', 'and', 'from', 'with',
-      'this', 'that', 'will', 'are', 'have', 'has', 'had', 'client', 'said', 'says',
-      'actually', 'maybe', 'keep', 'scope', 'out', 'drop', 'dropped', 'remove',
-      'removed', 'cut', 'defer', 'deferred', 'skip', 'skipped', 'feature', 'features',
-      'page', 'pages', 'item', 'items', 'add', 'added', 'build', 'site', 'website',
-      'project', 'please', 'thanks', 'sorry', 'now', 'later', 'first', 'second',
-      'version', 'mvp', 'confirmed', 'unclear', 'part', 'into', 'our', 'your', 'they',
-      'them', 'their', 'about', 'after', 'before', 'during', 'also', 'can', 'could',
-      'should', 'would', 'won', 'don', 'doesn', 'didn', 'isn', 'aren', 'wasn', 'weren',
-    ]);
-    const extractKeywords = (raw: string): Set<string> => {
-      const tokens = raw
-        .toLowerCase()
-        .replace(/[^a-z0-9\s]/g, ' ')
-        .split(/\s+/)
-        .filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
-      return new Set(tokens);
-    };
-    const isScopeLikeProposal =
-      proposal.topic === 'features' ||
-      proposal.topic === 'pages' ||
-      /feature|scope|page|deliverable/i.test(proposal.category ?? '');
-    const isExclusionProposal =
-      isScopeLikeProposal &&
-      (EXCLUSION_RE.test(proposal.label) || EXCLUSION_RE.test(proposal.quote)) &&
-      !HEDGE_RE.test(proposal.label) &&
-      !HEDGE_RE.test(proposal.quote);
-
-    const reconciled = isExclusionProposal
-      ? (() => {
-          const exclWords = extractKeywords(`${proposal.label} ${proposal.quote}`);
-          if (exclWords.size === 0) return filtered;
-          const supersededReason = `Superseded by follow-up exclusion: "${proposal.quote}"`;
-          return filtered.map((item) => {
-            if (item.status !== 'confirmed') return item;
-            if (EXCLUSION_RE.test(item.label) || EXCLUSION_RE.test(item.quote ?? '')) return item;
-            const compatibleTopic =
-              item.topic === proposal.topic ||
-              item.topic === 'features' ||
-              item.topic === 'pages' ||
-              /feature|scope|page|deliverable/i.test(item.category ?? '');
-            if (!compatibleTopic) return item;
-            const itemWords = extractKeywords(item.label);
-            if (itemWords.size === 0) return item;
-            let overlap = 0;
-            for (const word of itemWords) {
-              if (exclWords.has(word)) overlap += 1;
-            }
-            const matches =
-              itemWords.size === 1
-                ? overlap >= 1
-                : overlap >= 2 || overlap / itemWords.size >= 0.6;
-            if (!matches) return item;
-            return {
-              ...item,
-              status: 'unclear' as const,
-              reason: supersededReason,
-              evidenceReason: supersededReason,
-              history: [
-                ...(item.history ?? []),
-                {
-                  at: now,
-                  from: item.status,
-                  to: 'unclear' as const,
-                  sourceId: proposal.sourceId,
-                  quote: proposal.quote,
-                  by: 'model' as const,
-                },
-              ],
-            };
-          });
-        })()
-      : filtered;
+    const reconciled = reconcileExcludedConfirmedItems(filtered);
 
     return [...reconciled, newItem];
   };
@@ -4401,6 +4425,7 @@ export default function App() {
                   onBackgroundTextExtracted={handleBackgroundTextExtracted}
                   onClearSourcesSilent={handleClearSourcesSilent}
                   projectHeaderSlot={projectContextBarNode}
+                  onNavigatePrivacy={(sourceEl) => handleNavigatePage('privacy', { sourceEl })}
                 />
                 {shouldMountLanding ? (
                   <Suspense fallback={<div className="min-h-[1200px]" aria-hidden="true" />}>

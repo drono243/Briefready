@@ -588,7 +588,7 @@ export const BriefPanel = memo(function BriefPanel({
       <section
         id="deliverables-checklist-section"
         aria-labelledby="deliverables-checklist-heading"
-        className="pt-5 border-t border-line space-y-4 scroll-mt-6"
+        className="pt-5 border-t border-line space-y-4 scroll-mt-[132px]"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3
