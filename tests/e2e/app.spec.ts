@@ -94,6 +94,7 @@ test.describe('BriefReady critical flows', () => {
   });
 
   test('Explore/Menu links and For organizers work on first click across desktop and mobile', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/about');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
